@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Путеводитель</title>
+    <link rel="manifest" href="/manifest.json">
+    <meta name="theme-color" content="#ffffff" id="theme-color-meta">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <link rel="apple-touch-icon" href="/icons/icon-192.png">
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <!-- Top Header -->
+    <header class="top-header">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px;">
+            <h1 class="header-title">Путеводитель</h1>
+            <div id="trip-code-display" class="trip-code-badge" style="display: none;" onclick="app.copyTripCode()">
+                <div id="network-indicator" style="width: 6px; height: 6px; border-radius: 50%; background-color: #9ca3af; margin-right: 6px; transition: background-color 0.3s;" title="Подключение"></div>
+                Код: <span id="trip-code-text"></span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:12px; height:12px; margin-left:4px;"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+            </div>
+        </div>
+        <button id="theme-toggle" aria-label="Переключить тему">
+            <svg class="icon sun-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+            <svg class="icon moon-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+        </button>
+    </header>
+
+    <!-- Main Content Area -->
+    <main id="content" class="markdown-body">
+        <div class="loading">Загрузка путеводителя...</div>
+    </main>
+
+    <!-- Bottom Navigation Bar -->
+    <nav class="bottom-nav">
+        <button class="nav-item" onclick="app.togglePanel('toc')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
+            <span>Оглавление</span>
+        </button>
+        <button class="nav-item" onclick="app.togglePanel('search')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <span>Поиск</span>
+        </button>
+        <button class="nav-item" onclick="app.togglePanel('bookmarks')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
+            <span>Закладки</span>
+        </button>
+        <button class="nav-item" onclick="app.togglePanel('notes')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+            <span>Заметки</span>
+        </button>
+    </nav>
+
+    <!-- Panels (Overlays) -->
+    <div id="toc-overlay" class="toc-overlay" onclick="app.closeAllPanels()"></div>
+    <div id="toc-panel" class="side-panel">
+        <div class="panel-header">
+            <h2>Оглавление</h2>
+            <button class="close-btn" onclick="app.closeAllPanels()">×</button>
+        </div>
+        <div class="panel-content" id="toc-panel-content">
+            <ul id="toc-list" class="toc-list"></ul>
+        </div>
+    </div>
+
+    <div id="search-panel" class="panel">
+        <div class="panel-header">
+            <h2>Поиск</h2>
+            <button class="close-btn" onclick="app.closeAllPanels()">×</button>
+        </div>
+        <div class="panel-content">
+            <input type="text" id="search-input" class="search-input" placeholder="Введите текст для поиска...">
+            <div id="search-results" class="search-results"></div>
+        </div>
+    </div>
+
+    <div id="bookmarks-panel" class="panel">
+        <div class="panel-header">
+            <h2>Закладки</h2>
+            <button class="close-btn" onclick="app.closeAllPanels()">×</button>
+        </div>
+        <div class="panel-content">
+            <ul id="bookmarks-list" class="bookmarks-list"></ul>
+            <div id="bookmarks-empty" class="empty-state">У вас пока нет закладок.</div>
+        </div>
+    </div>
+
+    <div id="notes-panel" class="panel">
+        <div class="panel-header">
+            <h2>Заметки</h2>
+            <button class="close-btn" onclick="app.closeAllPanels()">×</button>
+        </div>
+        <div class="panel-content">
+            <ul id="notes-list" class="notes-list"></ul>
+            <div id="notes-empty" class="empty-state">У вас пока нет заметок.</div>
+        </div>
+    </div>
+
+    <!-- Auth / Trip Modal -->
+    <div id="auth-modal" class="modal-overlay active" style="z-index: 200;">
+        <div class="modal-content">
+            <h3>Совместная поездка</h3>
+            <p id="auth-description" style="font-size: 14px; color: var(--text-muted); margin-bottom: 16px;">
+                Задайте имя, чтобы ваши заметки и закладки видели попутчики.
+            </p>
+            <input type="text" id="auth-username" class="search-input" placeholder="Имя (например, Аня)" style="margin-bottom: 12px;">
+            <input type="text" id="auth-tripcode" class="search-input" placeholder="Код поездки (пусто для новой)" style="margin-bottom: 24px; text-transform: uppercase;">
+            <div class="modal-actions" style="justify-content: space-between;">
+                <button class="btn-cancel" onclick="app.startTrip(true)">Создать новую</button>
+                <button class="btn-save" onclick="app.startTrip(false)">Присоединиться</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Note Edit Modal -->
+    <div id="note-edit-modal" class="modal-overlay">
+        <div class="modal-content">
+            <h3 id="note-modal-title">Редактировать заметку</h3>
+            <textarea id="note-textarea" placeholder="Ваша заметка к этому разделу..."></textarea>
+            <div class="modal-actions">
+                <button class="btn-cancel" onclick="app.closeNoteModal()">Отмена</button>
+                <button class="btn-save" onclick="app.saveNote()">Сохранить</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast"></div>
+
+    <!-- Scripts -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script type="module" src="/app.js"></script>
+</body>
+</html>

@@ -1,11 +1,20 @@
-<div align="center">
+# Travel Guide PWA
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Персональный путеводитель для совместных поездок. Работает в браузере (PWA), поддерживает офлайн и синхронизацию заметок/закладок.
 
-  <h1>Built with AI Studio</h2>
+## Как создать новую поездку (другая страна)
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+Чтобы переиспользовать этот шаблон для другой поездки, выполните следующие шаги:
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+1. Замените содержимое `public/guide.md` на ваш новый путеводитель в формате Markdown.
+2. Обновите файл `public/trip-config.json`:
+   - `title`: Полное название поездки
+   - `shortTitle`: Короткое название для шапки
+   - `subtitle`: Подзаголовок (опционально)
+   - `accentColor`: Основной акцентный цвет (для светлой темы)
+   - `accentColorDark`: Акцентный цвет для тёмной темы
+   - `guideFile`: Путь к markdown-файлу (обычно `/guide.md`)
+3. Вручную исправьте `name` и `short_name` в `public/manifest.json`. При необходимости, перегенерируйте иконки в папке `public/icons/`.
+4. Увеличьте версию кэша `CACHE_NAME` в файле `public/sw.js` (например, с `travel-guide-cache-v3` на `travel-guide-cache-v4`), чтобы очистить старый кэш у пользователей.
 
-</div>
+> **Примечание:** Базу данных Firestore и логику tripCode менять не нужно. Разные поездки используют разные коды, поэтому их данные не пересекаются в базе.

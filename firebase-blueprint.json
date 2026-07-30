@@ -1,0 +1,21 @@
+{
+  "trips": {
+    "__doc__": {
+      "createdAt": "timestamp"
+    },
+    "notes": {
+      "__doc__": {
+        "text": "string",
+        "authorName": "string",
+        "updatedAt": "timestamp"
+      }
+    },
+    "bookmarks": {
+      "__doc__": {
+        "title": "string",
+        "authorName": "string",
+        "updatedAt": "timestamp"
+      }
+    }
+  }
+}

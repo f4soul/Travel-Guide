@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Офлайн — Китай 2026</title>
+    <link rel="stylesheet" href="/style.css">
+    <style>
+        .offline-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            text-align: center;
+            padding: 20px;
+        }
+        .offline-icon {
+            margin-bottom: 20px;
+        }
+        .offline-icon svg {
+            width: 64px;
+            height: 64px;
+            color: var(--text-muted);
+        }
+    </style>
+</head>
+<body>
+    <div class="offline-container">
+        <div class="offline-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.707 10.707a1 1 0 0 0-1.414 0l-3 3a1 1 0 1 0 1.414 1.414L9 13.828V19a1 1 0 1 0 2 0v-5.172l1.293 1.293a1 1 0 0 0 1.414-1.414l-3-3z"/><path d="M12 4a8 8 0 1 0 8 8c0-4.418-3.582-8-8-8zm0 14a6 6 0 1 1 6-6c0 3.314-2.686 6-6 6z"/></svg>
+        </div>
+        <h2>Нет подключения к сети</h2>
+        <p style="color: var(--text-muted)">Вы находитесь в офлайн-режиме, а эта страница еще не была сохранена на вашем устройстве.</p>
+        <button class="btn-save" onclick="window.location.reload()" style="margin-top: 20px;">Попробовать снова</button>
+    </div>
+</body>
+</html>
