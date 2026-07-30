@@ -1,4 +1,4 @@
-const CACHE_NAME = 'travel-guide-cache-v4';
+const CACHE_NAME = 'travel-guide-cache-v5';
 
 // Only precache files we are 100% sure exist at these exact URLs 
 // (the ones in the public directory and the CDN)
@@ -9,6 +9,13 @@ const ASSETS_TO_CACHE = [
     '/guide.md',
     '/manifest.json',
     '/offline.html',
+    '/favicon.ico',
+    '/favicon.svg',
+    '/apple-touch-icon.png',
+    '/icons/icon-192.png',
+    '/icons/icon-512.png',
+    '/icons/icon-192-maskable.png',
+    '/icons/icon-512-maskable.png',
     'https://cdn.jsdelivr.net/npm/marked/marked.min.js'
 ];
 
