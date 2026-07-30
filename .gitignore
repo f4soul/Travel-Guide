@@ -1,4 +1,2 @@
--e 
 .env
 .env.local
-firebase-applet-config.json

@@ -238,6 +238,9 @@ const appLogic = {
             document.getElementById('content').innerHTML = htmlContent;
             
             appLogic.processHeaders();
+            
+            // Срабатывание скролла, чтобы обновить прогресс чтения
+            setTimeout(() => window.dispatchEvent(new Event('scroll')), 100);
         } catch (e) {
             document.getElementById('content').innerHTML = '<div class="empty-state" style="display:block">Не удалось загрузить путеводитель. Проверьте подключение, если вы зашли впервые.</div>';
             console.error(e);
@@ -341,6 +344,42 @@ const appLogic = {
     },
 
     setupEventListeners: () => {
+        let isReadingProgressTicking = false;
+        const scrollToTopBtn = document.getElementById('scroll-to-top');
+        const updateReadingProgress = () => {
+            const scrollTop = window.scrollY;
+            const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+            const progress = docHeight > 0 ? (scrollTop / docHeight) * 100 : 0;
+            const bar = document.getElementById('reading-progress-bar');
+            if (bar) bar.style.width = Math.min(100, Math.max(0, progress)) + '%';
+            
+            if (scrollToTopBtn) {
+                if (scrollTop > 300) {
+                    scrollToTopBtn.classList.add('visible');
+                } else {
+                    scrollToTopBtn.classList.remove('visible');
+                }
+            }
+            
+            isReadingProgressTicking = false;
+        };
+
+        const onScroll = () => {
+            if (!isReadingProgressTicking) {
+                window.requestAnimationFrame(updateReadingProgress);
+                isReadingProgressTicking = true;
+            }
+        };
+
+        window.addEventListener('scroll', onScroll, { passive: true });
+        setTimeout(updateReadingProgress, 100);
+
+        if (scrollToTopBtn) {
+            scrollToTopBtn.addEventListener('click', () => {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            });
+        }
+
         document.getElementById('theme-toggle').addEventListener('click', appLogic.toggleTheme);
         
         let touchStartX = 0;

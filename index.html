@@ -27,6 +27,8 @@
             <svg class="icon moon-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
         </button>
     </header>
+    <div class="reading-progress"><div class="reading-progress-bar" id="reading-progress-bar"></div></div>
+
 
     <!-- Main Content Area -->
     <main id="content" class="markdown-body">
@@ -98,6 +100,13 @@
         </div>
     </div>
 
+    <!-- Scroll to Top Button -->
+    <button id="scroll-to-top" class="scroll-to-top" aria-label="Вернуться к началу" title="Наверх">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="18 15 12 9 6 15"></polyline>
+        </svg>
+    </button>
+
     <!-- Auth / Trip Modal -->
     <div id="auth-modal" class="modal-overlay active" style="z-index: 200;">
         <div class="modal-content">
@@ -105,7 +114,7 @@
             <p id="auth-description" style="font-size: 14px; color: var(--text-muted); margin-bottom: 16px;">
                 Задайте имя, чтобы ваши заметки и закладки видели попутчики.
             </p>
-            <input type="text" id="auth-username" class="search-input" placeholder="Имя (например, Аня)" style="margin-bottom: 12px;">
+            <input type="text" id="auth-username" class="search-input" placeholder="Ваше имя" style="margin-bottom: 12px;">
             <input type="text" id="auth-tripcode" class="search-input" placeholder="Код поездки (пусто для новой)" style="margin-bottom: 24px; text-transform: uppercase;">
             <div class="modal-actions" style="justify-content: space-between;">
                 <button class="btn-cancel" onclick="app.startTrip(true)">Создать новую</button>

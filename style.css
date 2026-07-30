@@ -214,6 +214,25 @@ body {
 .action-btn.active-note svg { stroke: var(--accent-color); }
 .action-btn svg { width: 18px; height: 18px; }
 
+/* Reading Progress */
+.reading-progress {
+    position: fixed;
+    top: var(--header-height);
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: transparent;
+    z-index: 89;
+    pointer-events: none;
+}
+.reading-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent-color);
+    transform-origin: left;
+    transition: width 0.1s linear;
+}
+
 /* Bottom Nav */
 .bottom-nav {
     position: fixed;
@@ -226,7 +245,7 @@ body {
     justify-content: center;
     align-items: center;
     padding: 16px 32px;
-    gap: 32px;
+    gap: 24px;
     z-index: 100;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
     border: 1px solid var(--border-color);
@@ -358,6 +377,14 @@ body {
     scrollbar-width: thin;
     scrollbar-color: var(--text-muted) transparent;
 }
+.panel-content::-webkit-scrollbar {
+    width: 6px;
+    display: block;
+}
+.panel-content::-webkit-scrollbar-thumb {
+    background: var(--text-muted);
+    border-radius: 3px;
+}
 
 /* ToC List */
 .toc-list { list-style: none; padding: 0; margin: 0; }
@@ -382,7 +409,7 @@ body {
 .search-input {
     width: 100%;
     padding: 12px 16px;
-    font-size: 16px;
+    font-size: 14px;
     border: 1px solid var(--border-color);
     border-radius: 8px;
     background: var(--surface-color);
@@ -518,9 +545,10 @@ body {
     font-family: inherit;
 }
 .modal-content textarea:focus { border-color: var(--accent-color); }
-.modal-actions { display: flex; justify-content: flex-end; gap: 12px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px;}
+.search-input::placeholder { text-overflow: ellipsis; }
 .btn-cancel, .btn-save {
-    padding: 10px 20px;
+    padding: 10px 14px;
     border-radius: 8px;
     font-size: 14px;
     font-weight: 600;
@@ -561,6 +589,38 @@ body {
     100% { background-color: transparent; }
 }
 
+/* Scroll to Top Button */
+.scroll-to-top {
+    position: fixed;
+    bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom) + 32px);
+    right: 16px;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background-color: var(--surface-color);
+    border: 1px solid var(--border-color);
+    color: var(--text-color);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    z-index: 80;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(10px);
+    transition: opacity 0.3s, visibility 0.3s, transform 0.3s, background-color 0.2s, color 0.2s;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+.scroll-to-top.visible {
+    opacity: 0.5;
+    visibility: visible;
+    transform: translateY(0);
+}
+.scroll-to-top.visible:hover {
+    opacity: 1;
+    background-color: var(--surface-color);
+}
+
 @media (max-width: 480px) {
     .markdown-body {
         font-size: 16px;
@@ -574,6 +634,9 @@ body {
 @media (min-width: 768px) {
     :root {
         --sidebar-width: 100px;
+    }
+    body {
+        padding-left: var(--sidebar-width);
     }
     .bottom-nav {
         top: 0;
@@ -592,6 +655,7 @@ body {
         max-width: none;
         box-shadow: none;
         gap: 32px;
+        z-index: 105;
     }
     .nav-item {
         flex-direction: column;
@@ -601,9 +665,13 @@ body {
         left: var(--sidebar-width);
         width: calc(100% - var(--sidebar-width));
     }
+    .reading-progress {
+        left: var(--sidebar-width);
+        width: calc(100% - var(--sidebar-width));
+    }
     .markdown-body {
-        margin-left: var(--sidebar-width);
-        margin-right: 0;
+        margin-left: auto;
+        margin-right: auto;
         max-width: 800px;
         padding-left: 60px;
         padding-right: 60px;
@@ -621,6 +689,7 @@ body {
         border-right: 1px solid var(--border-color);
         border-top: none;
         transform: translateX(-100%);
+        z-index: 99;
     }
     .panel.open, .side-panel.open {
         transform: translateX(0);
@@ -629,6 +698,10 @@ body {
         border-radius: 0;
     }
     .toc-overlay {
-        left: var(--sidebar-width);
+        display: none !important;
+    }
+    .scroll-to-top {
+        bottom: 32px;
+        right: 32px;
     }
 }
