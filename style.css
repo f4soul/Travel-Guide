@@ -34,6 +34,11 @@
     -webkit-tap-highlight-color: transparent;
 }
 
+html {
+    overflow-x: hidden;
+    width: 100%;
+}
+
 body {
     margin: 0;
     padding: 0;
@@ -42,6 +47,8 @@ body {
     color: var(--text-color);
     line-height: 1.6;
     overflow-x: hidden;
+    width: 100%;
+    position: relative;
     transition: background-color 0.2s, color 0.2s;
     scrollbar-width: none;
     -ms-overflow-style: none;
@@ -57,6 +64,8 @@ body {
     max-width: 600px;
     margin: var(--header-height) auto 0;
     font-size: 18px;
+    overflow-wrap: break-word;
+    word-break: break-word;
 }
 .markdown-body h1, .markdown-body h2, .markdown-body h3 {
     margin-top: 0.5em;
@@ -66,7 +75,7 @@ body {
     color: var(--text-color);
 }
 .markdown-body h1 { 
-    font-size: clamp(1.8rem, 5vw + 1rem, 2.5rem); 
+    font-size: clamp(1.4rem, 4vw + 0.5rem, 2.2rem); 
     font-family: var(--font-serif);
     font-weight: 900;
     font-style: italic;
@@ -74,6 +83,7 @@ body {
     position: relative;
     padding-bottom: 16px;
     color: var(--accent-color);
+    line-height: 1.2;
 }
 .markdown-body h1::after {
     content: '';
@@ -85,16 +95,18 @@ body {
     background: linear-gradient(90deg, var(--accent-color), transparent);
 }
 .markdown-body h2 { 
-    font-size: clamp(1.3rem, 3vw + 1rem, 1.5rem); 
+    font-size: clamp(1.25rem, 3.5vw + 0.5rem, 1.7rem); 
     font-weight: 700;
     padding-bottom: 0;
     border-bottom: none;
     margin-top: 2.5em;
     margin-bottom: 1rem;
+    line-height: 1.3;
 }
 .markdown-body h3 { 
-    font-size: clamp(1.1rem, 2vw + 1rem, 1.25rem); 
+    font-size: clamp(1.1rem, 2.5vw + 0.5rem, 1.35rem); 
     font-weight: 600;
+    line-height: 1.4;
 }
 .markdown-body p, .markdown-body ul, .markdown-body ol { 
     margin-bottom: 1.5em; 
@@ -116,11 +128,14 @@ body {
     border-collapse: collapse;
     margin: 2em 0;
     font-size: 0.9em;
+    table-layout: fixed;
 }
 .markdown-body th, .markdown-body td {
     padding: 12px;
     border: 1px solid var(--border-color);
     text-align: left;
+    word-break: break-word;
+    hyphens: auto;
 }
 .markdown-body th { background: var(--surface-color); font-weight: 600; }
 .markdown-body hr {
@@ -136,6 +151,20 @@ body {
     border-radius: 6px;
     font-size: 0.85em;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+.markdown-body pre {
+    overflow-x: auto;
+    background: var(--surface-color);
+    padding: 16px;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+}
+.markdown-body img {
+    max-width: 100%;
+    height: auto;
+    border-radius: 8px;
+    display: block;
+    margin: 1.5em auto;
 }
 
 /* Header */
@@ -194,6 +223,9 @@ body {
     transform: translateY(-50%);
     display: flex;
     gap: 8px;
+}
+.markdown-body h1 .header-actions {
+    top: calc(50% - 8px); /* adjust for padding-bottom: 16px */
 }
 .action-btn {
     background: var(--bg-color);
@@ -625,6 +657,20 @@ body {
     .markdown-body {
         font-size: 16px;
         padding: 16px 18px calc(var(--bottom-nav-height) + 60px);
+    }
+    .markdown-body h1, .markdown-body h2, .markdown-body h3 {
+        padding-right: 72px; /* reduced for mobile */
+    }
+    .header-actions {
+        gap: 6px;
+    }
+    .action-btn {
+        width: 32px;
+        height: 32px;
+    }
+    .action-btn svg {
+        width: 16px;
+        height: 16px;
     }
     .panel-content {
         padding: 16px 16px calc(var(--bottom-nav-height) + 32px);
