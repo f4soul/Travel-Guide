@@ -832,9 +832,9 @@ const appLogic = {
         event.target.value = ''; // reset input
     },
 
-    downloadAttachment: async (fileId, name, type) => {
+        downloadAttachment: async (fileId, name, type) => {
         if (!appState.tripCode) return;
-        appLogic.showToast('Загрузка файла...');
+        appLogic.showToast('Открытие файла...');
         try {
             const fileRef = doc(db, 'trips', appState.tripCode, 'files', fileId);
             const fileDoc = await getDoc(fileRef);
@@ -850,6 +850,7 @@ const appLogic = {
                     base64 += chunkDoc.data().data;
                 }
             }
+            
             if (type.startsWith('image/')) {
                 // Show in lightbox
                 let lightbox = document.getElementById('image-lightbox');
@@ -861,20 +862,44 @@ const appLogic = {
                     setTimeout(() => imgEl.style.transform = 'scale(1)', 50);
                 }
             } else {
-                // Download
-                const a = document.createElement('a');
-                a.href = base64;
-                a.download = name;
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
+                // For PDFs and other files, use blob to avoid base64 URL length limits
+                const res = await fetch(base64);
+                const blob = await res.blob();
+                const url = URL.createObjectURL(blob);
+                
+                // If it's a PDF, try to open in new tab instead of forcing download
+                if (type === 'application/pdf') {
+                    window.open(url, '_blank');
+                } else {
+                    const a = document.createElement('a');
+                    a.style.display = 'none';
+                    a.href = url;
+                    a.download = name;
+                    document.body.appendChild(a);
+                    a.click();
+                    setTimeout(() => {
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
+                    }, 1000);
+                }
             }
+            appLogic.showToast('Готово');
         } catch (e) {
             console.error(e);
-            appLogic.showToast('Ошибка при скачивании файла');
+            appLogic.showToast('Ошибка при открытии файла');
         }
     },
     
+    closeLightbox: () => {
+        const lightbox = document.getElementById("image-lightbox");
+        if (lightbox) {
+            lightbox.style.opacity = "0";
+            lightbox.style.visibility = "hidden";
+            const img = lightbox.querySelector("img");
+            if (img) img.style.transform = "scale(0.9)";
+        }
+    },
+
     closeNoteModal: () => {
         document.getElementById('note-edit-modal').classList.remove('active');
         if (!appState.currentPanel) document.body.classList.remove('no-scroll');

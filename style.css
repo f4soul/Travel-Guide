@@ -348,6 +348,10 @@ body {
     transform: translateY(0);
 }
 
+
+
+
+
 .toc-overlay {
     position: fixed;
     top: 0; left: 0; right: 0; bottom: 0;
@@ -394,8 +398,8 @@ body {
     padding: 0 24px;
     border-bottom: 1px solid var(--border-color);
     background-color: var(--bg-color);
-    border-top-left-radius: 24px;
-    border-top-right-radius: 24px;
+    border-top-left-radius: 20px;
+    border-top-right-radius: 20px;
 }
 .panel-header h2 { font-size: 18px; font-weight: 700; margin: 0; }
 .close-btn {
@@ -763,7 +767,7 @@ body {
         padding-right: 60px;
         padding-bottom: 60px;
     }
-    .panel, .side-panel {
+    .side-panel {
         left: var(--sidebar-width);
         bottom: 0;
         top: 0;
@@ -777,10 +781,38 @@ body {
         transform: translateX(-100%);
         z-index: 99;
     }
-    .panel.open, .side-panel.open {
+    .side-panel.open {
         transform: translateX(0);
     }
-    .panel-header {
+
+
+
+
+    .panel {
+        z-index: 99;
+        background: transparent;
+        backdrop-filter: none;
+        pointer-events: none;
+    }
+    .panel-container {
+        position: absolute;
+        left: var(--sidebar-width);
+        bottom: 0;
+        top: 0;
+        width: 360px;
+        max-width: calc(100vw - var(--sidebar-width));
+        height: 100vh;
+        max-height: 100vh;
+        border-radius: 0;
+        border-right: 1px solid var(--border-color);
+        transform: translateX(-100%);
+        box-shadow: 10px 0 40px rgba(0,0,0,0.1);
+        pointer-events: auto;
+    }
+    .panel.open .panel-container {
+        transform: translateX(0);
+    }
+    .panel-container .panel-header {
         border-radius: 0;
     }
     .toc-overlay {
@@ -793,3 +825,33 @@ body {
 }
 
 body.no-scroll { overflow: hidden; }
+.lightbox-overlay {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.9);
+    z-index: 300;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.3s, visibility 0.3s;
+    cursor: zoom-out;
+}
+.lightbox-overlay img {
+    max-width: 90%;
+    max-height: 90%;
+    object-fit: contain;
+    transform: scale(0.9);
+    transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+    border-radius: 8px;
+}
+.lightbox-close {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    color: white;
+    font-size: 40px;
+    cursor: pointer;
+    line-height: 1;
+}
