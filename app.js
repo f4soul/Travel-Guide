@@ -832,7 +832,7 @@ const appLogic = {
         event.target.value = ''; // reset input
     },
 
-        downloadAttachment: async (fileId, name, type) => {
+            downloadAttachment: async (fileId, name, type) => {
         if (!appState.tripCode) return;
         appLogic.showToast('Открытие файла...');
         try {
@@ -867,21 +867,22 @@ const appLogic = {
                 const blob = await res.blob();
                 const url = URL.createObjectURL(blob);
                 
-                // If it's a PDF, try to open in new tab instead of forcing download
-                if (type === 'application/pdf') {
-                    window.open(url, '_blank');
-                } else {
-                    const a = document.createElement('a');
-                    a.style.display = 'none';
-                    a.href = url;
-                    a.download = name;
-                    document.body.appendChild(a);
-                    a.click();
-                    setTimeout(() => {
-                        document.body.removeChild(a);
-                        URL.revokeObjectURL(url);
-                    }, 1000);
-                }
+                const a = document.createElement('a');
+                a.style.display = 'none';
+                a.href = url;
+                a.download = name;
+                
+                // If it's a PDF, trying to open in new tab can be blocked by popup blockers in async context.
+                // We will force download by using the download attribute, which is more reliable across devices.
+                // Adding target _blank helps on some mobile browsers (like iOS Safari) to handle blobs better.
+                a.target = '_blank';
+                
+                document.body.appendChild(a);
+                a.click();
+                setTimeout(() => {
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                }, 1000);
             }
             appLogic.showToast('Готово');
         } catch (e) {
