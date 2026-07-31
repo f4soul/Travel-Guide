@@ -771,7 +771,7 @@ body {
         left: var(--sidebar-width);
         bottom: 0;
         top: 0;
-        width: 360px;
+        width: 380px;
         max-width: calc(100vw - var(--sidebar-width));
         height: 100vh;
         max-height: 100vh;
@@ -785,9 +785,6 @@ body {
         transform: translateX(0);
     }
 
-
-
-
     .panel {
         z-index: 99;
         background: transparent;
@@ -799,7 +796,7 @@ body {
         left: var(--sidebar-width);
         bottom: 0;
         top: 0;
-        width: 360px;
+        width: 380px;
         max-width: calc(100vw - var(--sidebar-width));
         height: 100vh;
         max-height: 100vh;
