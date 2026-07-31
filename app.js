@@ -138,7 +138,7 @@ const appLogic = {
         const authModal = document.getElementById('auth-modal');
         if (!appState.username || !appState.tripCode) {
             authModal.classList.add('active');
-            document.body.classList.add('no-scroll');
+            document.body.classList.add('no-scroll'); document.documentElement.classList.add('no-scroll');
             
             if (!navigator.onLine) {
                 const authDesc = document.getElementById('auth-description');
@@ -195,7 +195,7 @@ const appLogic = {
         localStorage.setItem('guide_tripcode', codeInput);
         
         document.getElementById('auth-modal').classList.remove('active');
-        document.body.classList.remove('no-scroll');
+        document.body.classList.remove('no-scroll'); document.documentElement.classList.remove('no-scroll');
         document.getElementById('trip-code-display').style.display = 'inline-flex';
         document.getElementById('trip-code-text').textContent = appState.tripCode;
         
@@ -630,7 +630,7 @@ const appLogic = {
             panel.classList.add('open');
             navItem.classList.add('active');
             appState.currentPanel = panelId;
-            document.body.classList.add('no-scroll');
+            document.body.classList.add('no-scroll'); document.documentElement.classList.add('no-scroll');
             
             if (panelId === 'toc') {
                 document.getElementById('toc-overlay').classList.add('active');
@@ -649,7 +649,7 @@ const appLogic = {
         const overlay = document.getElementById('toc-overlay');
         if(overlay) overlay.classList.remove('active');
         appState.currentPanel = null;
-        document.body.classList.remove('no-scroll');
+        document.body.classList.remove('no-scroll'); document.documentElement.classList.remove('no-scroll');
     },
 
     toggleBookmark: async (id, title) => {
@@ -730,7 +730,7 @@ const appLogic = {
         appLogic.renderNoteAttachments();
         
         document.getElementById('note-edit-modal').classList.add('active');
-        document.body.classList.add('no-scroll');
+        document.body.classList.add('no-scroll'); document.documentElement.classList.add('no-scroll');
         document.getElementById('note-textarea').focus();
     },
 
@@ -760,7 +760,7 @@ const appLogic = {
                 return `
                 <div style="position: relative; display: inline-block; height: 48px;">
                     <${wrapperTag} ${clickAction} style="cursor: pointer; display: block; height: 48px;"><img src="${imgSrc}" style="width: 48px; height: 48px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border-color); box-sizing: border-box;"></${wrapperTag}>
-                    <button type="button" onclick="app.removeAttachment(${index})" style="position: absolute; top: -6px; right: -6px; background: var(--bg-color); border: 1px solid var(--border-color); color: var(--text-color); border-radius: 50%; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; box-shadow: 0 2px 5px rgba(0,0,0,0.2);">
+                    <button type="button" onclick="event.stopPropagation(); app.removeAttachment(${index})" style="position: absolute; top: -6px; right: -6px; background: var(--bg-color); border: 1px solid var(--border-color); color: var(--text-color); border-radius: 50%; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; box-shadow: 0 2px 5px rgba(0,0,0,0.2);">
                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                     </button>
                 </div>`;
@@ -771,7 +771,7 @@ const appLogic = {
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path></svg>
                         <span style="max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${att.name}</span>
                     </${wrapperTag}>
-                    <button type="button" onclick="app.removeAttachment(${index})" style="background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 4px; display: flex;">
+                    <button type="button" onclick="event.stopPropagation(); app.removeAttachment(${index})" style="background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 4px; display: flex;">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                     </button>
                 </div>`;
@@ -903,7 +903,7 @@ const appLogic = {
 
     closeNoteModal: () => {
         document.getElementById('note-edit-modal').classList.remove('active');
-        if (!appState.currentPanel) document.body.classList.remove('no-scroll');
+        if (!appState.currentPanel) document.body.classList.remove('no-scroll'); document.documentElement.classList.remove('no-scroll');
     },
 
     deleteNoteDirectly: async (id) => {
@@ -918,23 +918,23 @@ const appLogic = {
         }
     },
 
-    saveNote: async () => {
-        const id = document.getElementById('note-edit-modal').dataset.currentId;
-        const text = document.getElementById('note-textarea').value.trim();
-        const headerData = appState.headersData.find(h => h.id === id);
-        
-        if (!appState.tripCode) return;
-        
-        // Wait if there are still uploading attachments
-        if (appState.pendingAttachments.some(a => a.uploading)) {
-            appLogic.showToast('Пожалуйста, дождитесь окончания загрузки файлов');
-            return;
-        }
-        
-        const noteRef = doc(db, 'trips', appState.tripCode, 'notes', id);
-        const validAttachments = appState.pendingAttachments.filter(a => a.fileId || a.url);
-        
+        saveNote: async () => {
         try {
+            const id = document.getElementById('note-edit-modal').dataset.currentId;
+            const text = document.getElementById('note-textarea').value.trim();
+            const headerData = appState.headersData.find(h => h.id === id);
+            
+            if (!appState.tripCode) return;
+            
+            // Wait if there are still uploading attachments
+            if (appState.pendingAttachments.some(a => a.uploading)) {
+                appLogic.showToast('Пожалуйста, дождитесь окончания загрузки файлов');
+                return;
+            }
+            
+            const noteRef = doc(db, 'trips', appState.tripCode, 'notes', id);
+            const validAttachments = appState.pendingAttachments.filter(a => a.fileId || a.url);
+            
             if (text || validAttachments.length > 0) {
                 await setDoc(noteRef, {
                     text: text,
@@ -951,7 +951,7 @@ const appLogic = {
             appLogic.closeNoteModal();
         } catch(e) {
             console.error(e);
-            appLogic.showToast('Ошибка при сохранении. Проверьте интернет.');
+            appLogic.showToast('Ошибка: ' + e.message);
         }
     },
 
