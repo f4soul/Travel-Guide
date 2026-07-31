@@ -11,6 +11,14 @@ service cloud.firestore {
       match /bookmarks/{bookmarkId} {
         allow read, write: if true;
       }
+      
+      match /files/{fileId} {
+        allow read, write: if true;
+        
+        match /chunks/{chunkId} {
+          allow read, write: if true;
+        }
+      }
     }
   }
 }

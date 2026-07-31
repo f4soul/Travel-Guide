@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getFirestore, enableIndexedDbPersistence, collection, doc, onSnapshot, setDoc, deleteDoc } from 'firebase/firestore';
+import { getFirestore, enableIndexedDbPersistence, collection, doc, onSnapshot, setDoc, deleteDoc, getDoc } from 'firebase/firestore';
 import defaultFirebaseConfig from './firebase-applet-config.json';
 
 const getFirebaseConfig = () => {
@@ -19,6 +19,38 @@ const fbApp = initializeApp(getFirebaseConfig());
 const dbConfig = getFirebaseConfig();
 const db = dbConfig.firestoreDatabaseId ? getFirestore(fbApp, dbConfig.firestoreDatabaseId) : getFirestore(fbApp);
 
+const getBase64 = (file) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.readAsDataURL(file);
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = error => reject(error);
+});
+
+const getThumbnailBase64 = (file) => new Promise((resolve) => {
+    if (!file.type.startsWith('image/')) {
+        resolve(null);
+        return;
+    }
+    const reader = new FileReader();
+    reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+            const canvas = document.createElement('canvas');
+            const maxW = 100, maxH = 100;
+            let width = img.width, height = img.height;
+            if (width > height) {
+                if (width > maxW) { height *= maxW / width; width = maxW; }
+            } else {
+                if (height > maxH) { width *= maxH / height; height = maxH; }
+            }
+            canvas.width = width; canvas.height = height;
+            canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+            resolve(canvas.toDataURL(file.type, 0.7));
+        };
+        img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+});
 
 enableIndexedDbPersistence(db).catch((err) => {
     console.error("Firebase persistence error:", err);
@@ -30,6 +62,7 @@ const appState = {
     tripCode: localStorage.getItem('guide_tripcode') || '',
     bookmarks: [], 
     notes: {}, 
+    pendingAttachments: [],
     currentPanel: null,
     headersData: [],
     unsubBookmarks: null,
@@ -99,11 +132,13 @@ const appLogic = {
         appLogic.setupNetworkIndicator();
         await appLogic.loadContent();
         appLogic.setupEventListeners();
+        appLogic.initGestures();
         appLogic.registerServiceWorker();
         
         const authModal = document.getElementById('auth-modal');
         if (!appState.username || !appState.tripCode) {
             authModal.classList.add('active');
+            document.body.classList.add('no-scroll');
             
             if (!navigator.onLine) {
                 const authDesc = document.getElementById('auth-description');
@@ -160,6 +195,7 @@ const appLogic = {
         localStorage.setItem('guide_tripcode', codeInput);
         
         document.getElementById('auth-modal').classList.remove('active');
+        document.body.classList.remove('no-scroll');
         document.getElementById('trip-code-display').style.display = 'inline-flex';
         document.getElementById('trip-code-text').textContent = appState.tripCode;
         
@@ -235,9 +271,25 @@ const appLogic = {
             
             marked.setOptions({ breaks: true });
             const htmlContent = marked.parse(markdownText);
-            document.getElementById('content').innerHTML = htmlContent;
+            
+            // Calculate reading time
+            const textOnly = markdownText
+                .replace(/<[^>]*>?/gm, '') // remove HTML tags
+                .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1') // replace Markdown links with just text
+                .replace(/[#*`_~>-]/g, '') // remove markdown symbols
+                .trim();
+            const wordCount = textOnly.split(/\s+/).filter(w => w.length > 0).length;
+            const readingTime = Math.max(1, Math.ceil(wordCount / 220));
+            
+            const readingTimeHtml = `<div style="display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: 14px; margin-bottom: 24px;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                <span>Время чтения: ~${readingTime} мин</span>
+            </div>`;
+            
+            document.getElementById('content').innerHTML = readingTimeHtml + htmlContent;
             
             appLogic.processHeaders();
+            appLogic.setupImageLightbox();
             
             // Срабатывание скролла, чтобы обновить прогресс чтения
             setTimeout(() => window.dispatchEvent(new Event('scroll')), 100);
@@ -245,6 +297,49 @@ const appLogic = {
             document.getElementById('content').innerHTML = '<div class="empty-state" style="display:block">Не удалось загрузить путеводитель. Проверьте подключение, если вы зашли впервые.</div>';
             console.error(e);
         }
+    },
+
+    setupImageLightbox: () => {
+        const content = document.getElementById('content');
+        const images = content.querySelectorAll('img');
+        
+        if (images.length === 0) return;
+        
+        // Create lightbox container if it doesn't exist
+        let lightbox = document.getElementById('image-lightbox');
+        if (!lightbox) {
+            lightbox = document.createElement('div');
+            lightbox.id = 'image-lightbox';
+            lightbox.style.cssText = `
+                position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+                background: rgba(0,0,0,0.9); z-index: 1000;
+                display: flex; align-items: center; justify-content: center;
+                opacity: 0; visibility: hidden; transition: all 0.3s;
+                cursor: zoom-out;
+            `;
+            const imgEl = document.createElement('img');
+            imgEl.style.cssText = 'max-width: 90%; max-height: 90%; object-fit: contain; border-radius: 8px; transform: scale(0.95); transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);';
+            lightbox.appendChild(imgEl);
+            document.body.appendChild(lightbox);
+            
+            lightbox.addEventListener('click', () => {
+                lightbox.style.opacity = '0';
+                lightbox.style.visibility = 'hidden';
+                imgEl.style.transform = 'scale(0.95)';
+            });
+        }
+        
+        const lightboxImg = lightbox.querySelector('img');
+        
+        images.forEach(img => {
+            img.style.cursor = 'zoom-in';
+            img.addEventListener('click', () => {
+                lightboxImg.src = img.src;
+                lightbox.style.opacity = '1';
+                lightbox.style.visibility = 'visible';
+                setTimeout(() => lightboxImg.style.transform = 'scale(1)', 50);
+            });
+        });
     },
 
     processHeaders: () => {
@@ -340,6 +435,56 @@ const appLogic = {
 
             el.classList.add('highlight-flash');
             setTimeout(() => el.classList.remove('highlight-flash'), 2000);
+        }
+    },
+
+    initGestures: () => {
+        let touchStartX = 0;
+        let touchStartY = 0;
+        const threshold = 50;
+
+        document.addEventListener('touchstart', e => {
+            touchStartX = e.changedTouches[0].screenX;
+            touchStartY = e.changedTouches[0].screenY;
+        }, {passive: true});
+
+        document.addEventListener('touchend', e => {
+            const touchEndX = e.changedTouches[0].screenX;
+            const touchEndY = e.changedTouches[0].screenY;
+            const diffX = touchEndX - touchStartX;
+            const diffY = touchEndY - touchStartY;
+            
+            // Horizontal swipe
+            if (Math.abs(diffX) > Math.abs(diffY) && Math.abs(diffX) > threshold) {
+                if (diffX > 0) {
+                    // Swipe right
+                    if (!appState.currentPanel && touchStartX < 40) {
+                        appLogic.togglePanel('toc'); // Swipe right from edge opens TOC
+                    }
+                } else {
+                    // Swipe left
+                    if (appState.currentPanel) {
+                        appLogic.closePanels(); // Swipe left closes side panels
+                    }
+                }
+            } else if (Math.abs(diffY) > Math.abs(diffX) && Math.abs(diffY) > threshold) {
+                // Vertical swipe down to close bottom panels
+                if (diffY > 0 && appState.currentPanel !== 'toc' && appState.currentPanel) {
+                    appLogic.closePanels(); 
+                }
+            }
+        }, {passive: true});
+
+        // Tap top header to scroll to top (if not clicking on a specific button)
+        const header = document.querySelector('.top-header');
+        if (header) {
+            header.addEventListener('click', (e) => {
+                // If they clicked the trip code badge or its children, ignore
+                if (e.target.closest('#trip-code-display') || e.target.closest('button')) {
+                    return;
+                }
+                window.scrollTo({top: 0, behavior: 'smooth'});
+            });
         }
     },
 
@@ -485,6 +630,7 @@ const appLogic = {
             panel.classList.add('open');
             navItem.classList.add('active');
             appState.currentPanel = panelId;
+            document.body.classList.add('no-scroll');
             
             if (panelId === 'toc') {
                 document.getElementById('toc-overlay').classList.add('active');
@@ -503,6 +649,7 @@ const appLogic = {
         const overlay = document.getElementById('toc-overlay');
         if(overlay) overlay.classList.remove('active');
         appState.currentPanel = null;
+        document.body.classList.remove('no-scroll');
     },
 
     toggleBookmark: async (id, title) => {
@@ -577,12 +724,160 @@ const appLogic = {
         document.getElementById('note-modal-title').textContent = title;
         document.getElementById('note-textarea').value = appState.notes[id] ? appState.notes[id].text : '';
         document.getElementById('note-edit-modal').dataset.currentId = id;
+        
+        // Initialize attachments
+        appState.pendingAttachments = appState.notes[id] && appState.notes[id].attachments ? [...appState.notes[id].attachments] : [];
+        appLogic.renderNoteAttachments();
+        
         document.getElementById('note-edit-modal').classList.add('active');
+        document.body.classList.add('no-scroll');
         document.getElementById('note-textarea').focus();
     },
 
+    renderNoteAttachments: () => {
+        const container = document.getElementById('note-attachments');
+        if (!container) return;
+        
+        if (appState.pendingAttachments.length === 0) {
+            container.innerHTML = '';
+            return;
+        }
+        
+        container.innerHTML = appState.pendingAttachments.map((att, index) => {
+            if (att.uploading) {
+                return `<div style="display: flex; align-items: center; gap: 4px; padding: 4px 8px; background: var(--surface-color); border: 1px solid var(--border-color); border-radius: 4px; font-size: 12px; color: var(--text-muted);">
+                    <svg class="spinner" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="animation: spin 1s linear infinite;"><line x1="12" y1="2" x2="12" y2="6"></line><line x1="12" y1="18" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="22" y2="12"></line><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line><line x1="16.24" y1="4.93" x2="19.07" y2="7.76"></line></svg>
+                    Загрузка...
+                </div>`;
+            }
+            
+            const isImage = att.type && att.type.startsWith('image/');
+            const clickAction = att.isFirestore ? `onclick="app.downloadAttachment('${att.fileId}', '${att.name}', '${att.type}')"` : `href="${att.url}" target="_blank"`;
+            const wrapperTag = att.isFirestore ? 'div' : 'a';
+
+            if (isImage) {
+                const imgSrc = att.thumbnail || att.url;
+                return `
+                <div style="position: relative; display: inline-block; height: 48px;">
+                    <${wrapperTag} ${clickAction} style="cursor: pointer; display: block; height: 48px;"><img src="${imgSrc}" style="width: 48px; height: 48px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border-color); box-sizing: border-box;"></${wrapperTag}>
+                    <button type="button" onclick="app.removeAttachment(${index})" style="position: absolute; top: -6px; right: -6px; background: var(--bg-color); border: 1px solid var(--border-color); color: var(--text-color); border-radius: 50%; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; box-shadow: 0 2px 5px rgba(0,0,0,0.2);">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                    </button>
+                </div>`;
+            } else {
+                return `
+                <div style="display: flex; align-items: center; gap: 6px; padding: 0 8px 0 12px; height: 48px; box-sizing: border-box; background: var(--surface-color); border: 1px solid var(--border-color); border-radius: 6px; font-size: 12px; color: var(--text-color);">
+                    <${wrapperTag} ${clickAction} style="display: flex; align-items: center; gap: 6px; color: inherit; text-decoration: none; cursor: pointer;">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path></svg>
+                        <span style="max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${att.name}</span>
+                    </${wrapperTag}>
+                    <button type="button" onclick="app.removeAttachment(${index})" style="background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 4px; display: flex;">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                    </button>
+                </div>`;
+            }
+        }).join('');
+    },
+
+    removeAttachment: (index) => {
+        appState.pendingAttachments.splice(index, 1);
+        appLogic.renderNoteAttachments();
+    },
+
+    handleFileUpload: async (event) => {
+        const files = event.target.files;
+        if (!files || files.length === 0 || !appState.tripCode) return;
+        
+        for (let i = 0; i < files.length; i++) {
+            const file = files[i];
+            const attObj = { name: file.name, type: file.type, uploading: true, localFile: file };
+            appState.pendingAttachments.push(attObj);
+        }
+        appLogic.renderNoteAttachments();
+        
+        for (let i = 0; i < appState.pendingAttachments.length; i++) {
+            const att = appState.pendingAttachments[i];
+            if (att.uploading) {
+                try {
+                    const fileId = Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+                    const base64 = await getBase64(att.localFile);
+                    const thumbnail = await getThumbnailBase64(att.localFile);
+                    const chunkSize = 800000;
+                    const numChunks = Math.ceil(base64.length / chunkSize);
+                    
+                    const fileRef = doc(db, 'trips', appState.tripCode, 'files', fileId);
+                    
+                    for (let c = 0; c < numChunks; c++) {
+                        const chunkRef = doc(db, 'trips', appState.tripCode, 'files', fileId, 'chunks', c.toString());
+                        await setDoc(chunkRef, { data: base64.substring(c * chunkSize, (c + 1) * chunkSize) });
+                    }
+                    
+                    await setDoc(fileRef, {
+                        name: att.name,
+                        type: att.type,
+                        numChunks: numChunks,
+                        size: att.localFile.size
+                    });
+                    
+                    appState.pendingAttachments[i] = { name: att.name, type: att.type, fileId: fileId, thumbnail: thumbnail, isFirestore: true };
+                } catch (e) {
+                    console.error("Upload failed", e);
+                    appState.pendingAttachments.splice(i, 1);
+                    i--; // adjust index since we removed an item
+                    appLogic.showToast('Ошибка загрузки файла');
+                }
+            }
+        }
+        appLogic.renderNoteAttachments();
+        event.target.value = ''; // reset input
+    },
+
+    downloadAttachment: async (fileId, name, type) => {
+        if (!appState.tripCode) return;
+        appLogic.showToast('Загрузка файла...');
+        try {
+            const fileRef = doc(db, 'trips', appState.tripCode, 'files', fileId);
+            const fileDoc = await getDoc(fileRef);
+            if (!fileDoc.exists()) {
+                appLogic.showToast('Файл не найден');
+                return;
+            }
+            const numChunks = fileDoc.data().numChunks;
+            let base64 = '';
+            for (let i = 0; i < numChunks; i++) {
+                const chunkDoc = await getDoc(doc(db, 'trips', appState.tripCode, 'files', fileId, 'chunks', i.toString()));
+                if (chunkDoc.exists()) {
+                    base64 += chunkDoc.data().data;
+                }
+            }
+            if (type.startsWith('image/')) {
+                // Show in lightbox
+                let lightbox = document.getElementById('image-lightbox');
+                if (lightbox) {
+                    const imgEl = lightbox.querySelector('img');
+                    imgEl.src = base64;
+                    lightbox.style.opacity = '1';
+                    lightbox.style.visibility = 'visible';
+                    setTimeout(() => imgEl.style.transform = 'scale(1)', 50);
+                }
+            } else {
+                // Download
+                const a = document.createElement('a');
+                a.href = base64;
+                a.download = name;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+            }
+        } catch (e) {
+            console.error(e);
+            appLogic.showToast('Ошибка при скачивании файла');
+        }
+    },
+    
     closeNoteModal: () => {
         document.getElementById('note-edit-modal').classList.remove('active');
+        if (!appState.currentPanel) document.body.classList.remove('no-scroll');
     },
 
     deleteNoteDirectly: async (id) => {
@@ -604,14 +899,22 @@ const appLogic = {
         
         if (!appState.tripCode) return;
         
+        // Wait if there are still uploading attachments
+        if (appState.pendingAttachments.some(a => a.uploading)) {
+            appLogic.showToast('Пожалуйста, дождитесь окончания загрузки файлов');
+            return;
+        }
+        
         const noteRef = doc(db, 'trips', appState.tripCode, 'notes', id);
+        const validAttachments = appState.pendingAttachments.filter(a => a.fileId || a.url);
         
         try {
-            if (text) {
+            if (text || validAttachments.length > 0) {
                 await setDoc(noteRef, {
                     text: text,
                     title: headerData ? headerData.title : 'Раздел',
                     authorName: appState.username,
+                    attachments: validAttachments,
                     updatedAt: Date.now()
                 });
                 appLogic.showToast('Заметка сохранена');
@@ -647,6 +950,27 @@ const appLogic = {
             const authorLabel = isSomeoneElse ? `<strong>${note.authorName}</strong>, ` : 'Вы, ';
             const timeStr = timeAgo(note.updatedAt);
             
+            let attachmentsHtml = '';
+            if (note.attachments && note.attachments.length > 0) {
+                attachmentsHtml = '<div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px;">' + 
+                    note.attachments.map(att => {
+                        const isImage = att.type && att.type.startsWith('image/');
+                        const clickAction = att.isFirestore ? `onclick="event.stopPropagation(); app.downloadAttachment('${att.fileId}', '${att.name}', '${att.type}')"` : `href="${att.url}" target="_blank" onclick="event.stopPropagation()"`;
+                        const wrapperTag = att.isFirestore ? 'div' : 'a';
+                        
+                        if (isImage) {
+                            const imgSrc = att.thumbnail || att.url;
+                            return `<${wrapperTag} ${clickAction} style="cursor: pointer; display: block; height: 48px;"><img src="${imgSrc}" style="width: 48px; height: 48px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border-color); box-sizing: border-box;"></${wrapperTag}>`;
+                        } else {
+                            return `<${wrapperTag} ${clickAction} style="display: flex; align-items: center; gap: 6px; padding: 0 12px; height: 48px; box-sizing: border-box; background: var(--surface-color); border: 1px solid var(--border-color); border-radius: 6px; font-size: 12px; color: var(--text-color); text-decoration: none; cursor: pointer;">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path></svg>
+                                <span style="max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${att.name}</span>
+                            </${wrapperTag}>`;
+                        }
+                    }).join('') + 
+                '</div>';
+            }
+            
             const li = document.createElement('li');
             li.innerHTML = `
                 <div style="display: flex; gap: 12px; align-items: flex-start; ${borderStyle}; width: 100%;">
@@ -654,6 +978,7 @@ const appLogic = {
                     <div style="flex: 1; min-width: 0;">
                         <h4 style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${note.title}</h4>
                         <p style="white-space: pre-wrap; word-break: break-word;">${note.text}</p>
+                        ${attachmentsHtml}
                         <div style="font-size: 11px; color: var(--text-muted); margin-top: 6px;">
                             ${authorLabel}${timeStr}
                         </div>
