@@ -752,19 +752,42 @@ const appLogic = {
             if (Math.abs(diffX) > Math.abs(diffY) && Math.abs(diffX) > threshold) {
                 if (diffX > 0) {
                     // Swipe right
-                    if (!appState.currentPanel && touchStartX < 40) {
-                        appLogic.togglePanel('toc'); // Swipe right from edge opens TOC
+                    if (touchStartX < 40) {
+                        const noteModal = document.getElementById('note-edit-modal');
+                        if (noteModal && noteModal.classList.contains('active')) {
+                            // If they came from list, go back to list, else just close
+                            const backBtn = document.getElementById('note-back-btn');
+                            if (backBtn && backBtn.style.display !== 'none') {
+                                appLogic.backToNotesList();
+                            } else {
+                                appLogic.closeNoteModal();
+                            }
+                        } else if (!appState.currentPanel) {
+                            appLogic.togglePanel('toc'); // Swipe right from edge opens TOC
+                        }
                     }
                 } else {
                     // Swipe left
                     if (appState.currentPanel) {
-                        appLogic.closePanels(); // Swipe left closes side panels
+                        appLogic.closeAllPanels(); // Swipe left closes side panels
                     }
                 }
             } else if (Math.abs(diffY) > Math.abs(diffX) && Math.abs(diffY) > threshold) {
-                // Vertical swipe down to close bottom panels
-                if (diffY > 0 && appState.currentPanel !== 'toc' && appState.currentPanel) {
-                    appLogic.closePanels(); 
+                // Vertical swipe down to close bottom panels and modals
+                if (diffY > 0) {
+                    const noteModal = document.getElementById('note-edit-modal');
+                    if (noteModal && noteModal.classList.contains('active')) {
+                        // Only close if not scrolling the notes container (or if it's already at the top)
+                        const container = document.getElementById('other-notes-container');
+                        const textarea = document.getElementById('note-textarea');
+                        const containerAtTop = !container || container.scrollTop <= 0;
+                        const textareaAtTop = !textarea || textarea.scrollTop <= 0;
+                        if (containerAtTop && textareaAtTop) {
+                            appLogic.closeNoteModal();
+                        }
+                    } else if (appState.currentPanel !== 'toc' && appState.currentPanel) {
+                        appLogic.closeAllPanels(); 
+                    }
                 }
             }
         }, {passive: true});
@@ -964,6 +987,7 @@ const appLogic = {
                 await setDoc(bookmarkRef, {
                     title,
                     authorName: appState.username,
+                    authorKey: appState.username.trim().toLowerCase(),
                     authorId: auth.currentUser?.uid || null,
                     updatedAt: Date.now()
                 });
@@ -1022,7 +1046,11 @@ const appLogic = {
     },
 
     
-    openNoteModal: (id, title, isReadOnly = false, legacyId = null) => {
+    openNoteModal: (id, title, isReadOnly = false, legacyId = null, fromList = false) => {
+        const backBtn = document.getElementById('note-back-btn');
+        if (backBtn) {
+            backBtn.style.display = fromList ? 'flex' : 'none';
+        }
         let notesList = appState.notes[id] || [];
         if (legacyId && appState.notes[legacyId]) {
             notesList = [...notesList, ...appState.notes[legacyId]];
@@ -1279,7 +1307,8 @@ const appLogic = {
                         await setDoc(chunkRef, { 
                             data: base64.substring(c * chunkSize, (c + 1) * chunkSize), 
                             authorId: auth.currentUser?.uid || null,
-                            authorName: appState.username
+                            authorName: appState.username,
+                            authorKey: appState.username.trim().toLowerCase()
                         });
                     }
                     
@@ -1289,7 +1318,8 @@ const appLogic = {
                         numChunks: numChunks,
                         size: att.localFile.size,
                         authorId: auth.currentUser?.uid || null,
-                        authorName: appState.username
+                        authorName: appState.username,
+                        authorKey: appState.username.trim().toLowerCase()
                     });
                     
                     appState.pendingAttachments[i] = { name: att.name, type: att.type, fileId: fileId, thumbnail: thumbnail, isFirestore: true };
@@ -1372,6 +1402,11 @@ const appLogic = {
             const img = lightbox.querySelector("img");
             if (img) img.style.transform = "scale(0.9)";
         }
+    },
+
+    backToNotesList: () => {
+        appLogic.closeNoteModal();
+        appLogic.togglePanel('notes');
     },
 
     closeNoteModal: () => {
@@ -1457,6 +1492,7 @@ const appLogic = {
                     text: text,
                     title: headerData ? headerData.title : 'Раздел',
                     authorName: appState.username,
+                    authorKey: appState.username.trim().toLowerCase(),
                     authorId: auth.currentUser?.uid || null,
                     attachments: validAttachments,
                     createdAt: Date.now(),
@@ -1543,7 +1579,7 @@ const appLogic = {
             `;
             li.onclick = () => {
                 appLogic.closeAllPanels();
-                appLogic.openNoteModal(data.sectionId, data.title);
+                appLogic.openNoteModal(data.sectionId, data.title, false, null, true);
             };
             
             list.appendChild(li);

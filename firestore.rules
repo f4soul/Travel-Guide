@@ -2,11 +2,11 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     
-    function isLinkedAuthor(tripCode, authorName) {
+    function isLinkedAuthor(tripCode, authorKey) {
       return request.auth != null && 
-             authorName != null &&
-             exists(/databases/$(database)/documents/trips/$(tripCode)/authors/$(authorName.lower())) &&
-             request.auth.uid in get(/databases/$(database)/documents/trips/$(tripCode)/authors/$(authorName.lower())).data.uids;
+             authorKey != null &&
+             exists(/databases/$(database)/documents/trips/$(tripCode)/authors/$(authorKey)) &&
+             request.auth.uid in get(/databases/$(database)/documents/trips/$(tripCode)/authors/$(authorKey)).data.uids;
     }
 
     match /trips/{tripCode} {
@@ -28,7 +28,7 @@ service cloud.firestore {
         allow update, delete: if request.auth != null && (
           resource.data.authorId == request.auth.uid || 
           !('authorId' in resource.data) ||
-          isLinkedAuthor(tripCode, resource.data.get('authorName', null))
+          isLinkedAuthor(tripCode, resource.data.get('authorKey', null))
         );
       }
       
@@ -38,7 +38,7 @@ service cloud.firestore {
         allow update, delete: if request.auth != null && (
           resource.data.authorId == request.auth.uid || 
           !('authorId' in resource.data) ||
-          isLinkedAuthor(tripCode, resource.data.get('authorName', null))
+          isLinkedAuthor(tripCode, resource.data.get('authorKey', null))
         );
       }
       
@@ -48,7 +48,7 @@ service cloud.firestore {
         allow update, delete: if request.auth != null && (
           resource.data.authorId == request.auth.uid || 
           !('authorId' in resource.data) ||
-          isLinkedAuthor(tripCode, resource.data.get('authorName', null))
+          isLinkedAuthor(tripCode, resource.data.get('authorKey', null))
         );
         
         match /chunks/{chunkId} {
@@ -57,7 +57,7 @@ service cloud.firestore {
           allow update, delete: if request.auth != null && (
             resource.data.authorId == request.auth.uid || 
             !('authorId' in resource.data) ||
-            isLinkedAuthor(tripCode, resource.data.get('authorName', null))
+            isLinkedAuthor(tripCode, resource.data.get('authorKey', null))
           );
         }
       }

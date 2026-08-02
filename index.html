@@ -181,7 +181,12 @@
     <div id="note-edit-modal" class="modal-overlay">
         <div class="modal-content" style="max-height: 90dvh; display: flex; flex-direction: column; padding: 16px; padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-shrink: 0;">
-                <h3 id="note-modal-title" style="margin: 0; font-size: 18px;">Заметки</h3>
+                <div style="display: flex; align-items: center; gap: 4px; margin-left: -4px;">
+                    <button id="note-back-btn" onclick="app.backToNotesList()" style="background:none; border:none; cursor:pointer; padding:4px; color:var(--text-color); display:flex; align-items:center; justify-content:center;">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
+                    </button>
+                    <h3 id="note-modal-title" style="margin: 0; font-size: 18px;">Заметки</h3>
+                </div>
                 <button onclick="app.closeNoteModal()" style="background:none; border:none; cursor:pointer; font-size:24px; line-height:1; color:var(--text-muted); padding:4px;">&times;</button>
             </div>
             
