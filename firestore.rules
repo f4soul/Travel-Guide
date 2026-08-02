@@ -4,19 +4,32 @@ service cloud.firestore {
     match /trips/{tripCode} {
       allow read, write: if true;
       
-      match /notes/{noteId} {
+      
+      match /meta/{metaDocId} {
         allow read, write: if true;
+      }
+      
+      match /notes/{noteId} {
+        allow read: if true;
+        allow create: if request.auth != null && request.resource.data.authorId == request.auth.uid;
+        allow update, delete: if request.auth != null && (resource.data.authorId == request.auth.uid || !('authorId' in resource.data));
       }
       
       match /bookmarks/{bookmarkId} {
-        allow read, write: if true;
+        allow read: if true;
+        allow create: if request.auth != null && request.resource.data.authorId == request.auth.uid;
+        allow update, delete: if request.auth != null && (resource.data.authorId == request.auth.uid || !('authorId' in resource.data));
       }
       
       match /files/{fileId} {
-        allow read, write: if true;
+        allow read: if true;
+        allow create: if request.auth != null && request.resource.data.authorId == request.auth.uid;
+        allow update, delete: if request.auth != null && (resource.data.authorId == request.auth.uid || !('authorId' in resource.data));
         
         match /chunks/{chunkId} {
-          allow read, write: if true;
+          allow read: if true;
+          allow create: if request.auth != null && request.resource.data.authorId == request.auth.uid;
+          allow update, delete: if request.auth != null && (resource.data.authorId == request.auth.uid || !('authorId' in resource.data));
         }
       }
     }

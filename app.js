@@ -1,4 +1,5 @@
 import { initializeApp } from 'firebase/app';
+import { getAuth, signInAnonymously } from 'firebase/auth';
 import { getFirestore, enableIndexedDbPersistence, collection, doc, onSnapshot, setDoc, deleteDoc, getDoc } from 'firebase/firestore';
 import defaultFirebaseConfig from './firebase-applet-config.json';
 
@@ -18,6 +19,7 @@ const getFirebaseConfig = () => {
 const fbApp = initializeApp(getFirebaseConfig());
 const dbConfig = getFirebaseConfig();
 const db = dbConfig.firestoreDatabaseId ? getFirestore(fbApp, dbConfig.firestoreDatabaseId) : getFirestore(fbApp);
+const auth = getAuth(fbApp);
 
 const getBase64 = (file) => new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -107,6 +109,48 @@ function getAvatarHtml(name) {
 }
 
 const appLogic = {
+
+    toggleFontSizePopup: (e) => {
+        if (e) {
+            e.stopPropagation();
+            e.preventDefault();
+        }
+        const popup = document.getElementById('fontsize-popup');
+        popup.classList.toggle('active');
+    },
+
+    setFontSize: (size) => {
+        document.documentElement.style.setProperty('--reading-font-size', size);
+        localStorage.setItem('guide_fontsize', size);
+        
+        // Update selected state in UI
+        const options = document.querySelectorAll('.fontsize-option');
+        options.forEach(opt => {
+            if (opt.dataset.size === size) {
+                opt.classList.add('selected');
+            } else {
+                opt.classList.remove('selected');
+            }
+        });
+        
+        // Close popup
+        document.getElementById('fontsize-popup').classList.remove('active');
+    },
+
+    initFontSize: () => {
+        const savedSize = localStorage.getItem('guide_fontsize') || '17px';
+        appLogic.setFontSize(savedSize);
+        
+        // Setup outside click listener
+        document.addEventListener('click', (e) => {
+            const popup = document.getElementById('fontsize-popup');
+            const toggle = document.getElementById('fontsize-toggle');
+            if (popup && popup.classList.contains('active') && !popup.contains(e.target) && e.target !== toggle) {
+                popup.classList.remove('active');
+            }
+        });
+    },
+
     loadConfig: async () => {
         try {
             const response = await fetch('/trip-config.json');
@@ -127,9 +171,37 @@ const appLogic = {
     },
 
     init: async () => {
+        try {
+            await signInAnonymously(auth);
+        } catch(e) {
+            console.error('Auth error', e);
+            setTimeout(() => {
+                if (e.code === 'auth/admin-restricted-operation') {
+                    appLogic.showToast('Для работы заметок включите Anonymous (Анонимный) провайдер в Firebase Console -> Authentication');
+                } else {
+                    appLogic.showToast('Ошибка авторизации: ' + e.message);
+                }
+            }, 1000);
+        }
         await appLogic.loadConfig();
         appLogic.initTheme();
+        appLogic.initFontSize();
         appLogic.setupNetworkIndicator();
+
+        // Setup outside click listener for panels (desktop support)
+        document.addEventListener('click', (e) => {
+            if (appState.currentPanel && window.innerWidth >= 768) {
+                const activePanel = document.getElementById(appState.currentPanel + '-panel');
+                if (activePanel) {
+                    const container = activePanel.querySelector('.panel-container') || activePanel;
+                    // If click is not inside the panel container, and not on a nav button
+                    if (!container.contains(e.target) && !e.target.closest('.nav-item') && !e.target.closest('.header-actions')) {
+                        appLogic.closeAllPanels();
+                    }
+                }
+            }
+        });
+
         await appLogic.loadContent();
         appLogic.setupEventListeners();
         appLogic.initGestures();
@@ -173,7 +245,7 @@ const appLogic = {
         updateStatus();
     },
 
-    startTrip: (isNew) => {
+    startTrip: async (isNew) => {
         const nameInput = document.getElementById('auth-username').value.trim();
         let codeInput = document.getElementById('auth-tripcode').value.trim().toUpperCase();
         
@@ -184,9 +256,31 @@ const appLogic = {
         
         if (isNew) {
             codeInput = generateTripCode();
+            try {
+                const infoRef = doc(db, 'trips', codeInput, 'meta', 'info');
+                await setDoc(infoRef, { createdAt: Date.now(), author: nameInput, authorId: auth.currentUser?.uid || null });
+            } catch (e) {
+                console.error("Error creating trip meta:", e);
+                // We'll proceed anyway or handle it
+            }
         } else if (!codeInput) {
             alert('Пожалуйста, введите код поездки');
             return;
+        } else {
+            try {
+                const infoRef = doc(db, 'trips', codeInput, 'meta', 'info');
+                const infoSnap = await getDoc(infoRef);
+                if (!infoSnap.exists()) {
+                    alert('Поездка с таким кодом не найдена, проверьте код');
+                    return;
+                }
+            } catch (e) {
+                console.error("Error checking trip meta:", e);
+                if (navigator.onLine) {
+                    alert('Ошибка при проверке кода поездки. Попробуйте еще раз.');
+                    return;
+                }
+            }
         }
         
         appState.username = nameInput;
@@ -288,14 +382,80 @@ const appLogic = {
             
             document.getElementById('content').innerHTML = readingTimeHtml + htmlContent;
             
+            
             appLogic.processHeaders();
             appLogic.setupImageLightbox();
+            appLogic.processChineseCharacters();
+
             
             // Срабатывание скролла, чтобы обновить прогресс чтения
             setTimeout(() => window.dispatchEvent(new Event('scroll')), 100);
         } catch (e) {
             document.getElementById('content').innerHTML = '<div class="empty-state" style="display:block">Не удалось загрузить путеводитель. Проверьте подключение, если вы зашли впервые.</div>';
             console.error(e);
+        }
+    },
+
+
+    processChineseCharacters: () => {
+        const content = document.getElementById('content');
+        if (!content) return;
+
+        const walk = document.createTreeWalker(content, NodeFilter.SHOW_TEXT, null, false);
+        let node;
+        const nodesToProcess = [];
+
+        while (node = walk.nextNode()) {
+            nodesToProcess.push(node);
+        }
+
+        const cnRegex = /([\p{Script=Han}]+)/gu;
+
+        nodesToProcess.forEach(textNode => {
+            const parent = textNode.parentNode;
+            if (!parent) return;
+            const tag = parent.tagName.toLowerCase();
+            if (['code', 'a', 'button', 'script', 'style'].includes(tag) || parent.closest('.cn-copy')) {
+                return;
+            }
+
+            const text = textNode.nodeValue;
+            if (cnRegex.test(text)) {
+                const fragment = document.createDocumentFragment();
+                let lastIndex = 0;
+                cnRegex.lastIndex = 0;
+                let match;
+
+                while ((match = cnRegex.exec(text)) !== null) {
+                    const before = text.substring(lastIndex, match.index);
+                    if (before) fragment.appendChild(document.createTextNode(before));
+                    
+                    const span = document.createElement('span');
+                    span.className = 'cn-copy';
+                    span.dataset.copy = match[1];
+                    span.textContent = match[1];
+                    fragment.appendChild(span);
+                    
+                    lastIndex = cnRegex.lastIndex;
+                }
+                
+                const after = text.substring(lastIndex);
+                if (after) fragment.appendChild(document.createTextNode(after));
+                
+                parent.replaceChild(fragment, textNode);
+            }
+        });
+        
+        if (!content.dataset.cnCopyListener) {
+            content.addEventListener('click', (e) => {
+                const cnTarget = e.target.closest('.cn-copy');
+                if (cnTarget && cnTarget.dataset.copy) {
+                    navigator.clipboard.writeText(cnTarget.dataset.copy).then(() => {
+                        appLogic.showToast('Скопировано: ' + cnTarget.dataset.copy);
+                    });
+                }
+            });
+            content.dataset.cnCopyListener = "true";
         }
     },
 
@@ -654,6 +814,10 @@ const appLogic = {
 
     toggleBookmark: async (id, title) => {
         if (!appState.tripCode) return;
+            if (!auth.currentUser) {
+                appLogic.showToast('Вы не авторизованы. Проверьте настройки Firebase.');
+                return;
+            }
         
         const bookmarkRef = doc(db, 'trips', appState.tripCode, 'bookmarks', id);
         const existing = appState.bookmarks.find(b => b.id === id);
@@ -666,6 +830,7 @@ const appLogic = {
                 await setDoc(bookmarkRef, {
                     title,
                     authorName: appState.username,
+                    authorId: auth.currentUser?.uid || null,
                     updatedAt: Date.now()
                 });
                 appLogic.showToast('Добавлено в закладки');
@@ -688,7 +853,8 @@ const appLogic = {
         
         empty.style.display = 'none';
         appState.bookmarks.forEach(b => {
-            const isSomeoneElse = b.authorName !== appState.username;
+            const isOwner = b.authorId === auth.currentUser?.uid || (!b.authorId && b.authorName === appState.username);
+            const isSomeoneElse = !isOwner;
             const borderStyle = isSomeoneElse ? 'border-left: 3px solid var(--accent-color); padding-left: 8px;' : '';
             const authorLabel = isSomeoneElse ? `<strong>${b.authorName}</strong>, ` : 'Вы, ';
             const timeStr = timeAgo(b.updatedAt);
@@ -709,6 +875,8 @@ const appLogic = {
                 </div>
             `;
             li.onclick = () => appLogic.scrollToSection(b.id);
+            if (!isOwner) { li.querySelector('.delete-list-btn').style.display = 'none'; }
+            if (!isOwner) { li.querySelector('.delete-list-btn').style.display = 'none'; }
             li.querySelector('.delete-list-btn').onclick = (e) => {
                 e.stopPropagation();
                 li.classList.add('list-item-removing');
@@ -720,8 +888,15 @@ const appLogic = {
         });
     },
 
-    openNoteModal: (id, title) => {
-        document.getElementById('note-modal-title').textContent = title;
+    openNoteModal: (id, title, isReadOnly = false) => {
+        const isActualReadonly = isReadOnly || (appState.notes[id] && appState.notes[id].authorId && appState.notes[id].authorId !== auth.currentUser?.uid) || (appState.notes[id] && !appState.notes[id].authorId && appState.notes[id].authorName !== appState.username);
+        document.getElementById('note-textarea').readOnly = isActualReadonly;
+        const attachBtn = document.getElementById('note-file-input').parentNode;
+        if (attachBtn) attachBtn.style.display = isActualReadonly ? 'none' : 'block';
+        const saveBtn = document.querySelector('#note-edit-modal .btn-save');
+        if (saveBtn) saveBtn.style.display = isActualReadonly ? 'none' : 'block';
+        appState.isModalReadOnly = isActualReadonly;
+        document.getElementById('note-modal-title').textContent = isActualReadonly ? 'Просмотр заметки' : title;
         document.getElementById('note-textarea').value = appState.notes[id] ? appState.notes[id].text : '';
         document.getElementById('note-edit-modal').dataset.currentId = id;
         
@@ -760,9 +935,9 @@ const appLogic = {
                 return `
                 <div style="position: relative; display: inline-block; height: 48px;">
                     <${wrapperTag} ${clickAction} style="cursor: pointer; display: block; height: 48px;"><img src="${imgSrc}" style="width: 48px; height: 48px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border-color); box-sizing: border-box;"></${wrapperTag}>
-                    <button type="button" onclick="event.stopPropagation(); app.removeAttachment(${index})" style="position: absolute; top: -6px; right: -6px; background: var(--bg-color); border: 1px solid var(--border-color); color: var(--text-color); border-radius: 50%; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; box-shadow: 0 2px 5px rgba(0,0,0,0.2);">
+                    ${appState.isModalReadOnly ? '' : `<button type="button" onclick="event.stopPropagation(); app.removeAttachment(${index})" style="position: absolute; top: -6px; right: -6px; background: var(--bg-color); border: 1px solid var(--border-color); color: var(--text-color); border-radius: 50%; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; box-shadow: 0 2px 5px rgba(0,0,0,0.2);">
                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-                    </button>
+                    </button>`}
                 </div>`;
             } else {
                 return `
@@ -771,15 +946,16 @@ const appLogic = {
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path></svg>
                         <span style="max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${att.name}</span>
                     </${wrapperTag}>
-                    <button type="button" onclick="event.stopPropagation(); app.removeAttachment(${index})" style="background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 4px; display: flex;">
+                    ${appState.isModalReadOnly ? '' : `<button type="button" onclick="event.stopPropagation(); app.removeAttachment(${index})" style="background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 4px; display: flex;">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-                    </button>
+                    </button>`}
                 </div>`;
             }
         }).join('');
     },
 
     removeAttachment: (index) => {
+        if (appState.isModalReadOnly) return;
         appState.pendingAttachments.splice(index, 1);
         appLogic.renderNoteAttachments();
     },
@@ -790,6 +966,10 @@ const appLogic = {
         
         for (let i = 0; i < files.length; i++) {
             const file = files[i];
+            if (file.size > 10 * 1024 * 1024) {
+                appLogic.showToast('Файл слишком большой, максимум 10 МБ');
+                continue;
+            }
             const attObj = { name: file.name, type: file.type, uploading: true, localFile: file };
             appState.pendingAttachments.push(attObj);
         }
@@ -809,14 +989,15 @@ const appLogic = {
                     
                     for (let c = 0; c < numChunks; c++) {
                         const chunkRef = doc(db, 'trips', appState.tripCode, 'files', fileId, 'chunks', c.toString());
-                        await setDoc(chunkRef, { data: base64.substring(c * chunkSize, (c + 1) * chunkSize) });
+                        await setDoc(chunkRef, { data: base64.substring(c * chunkSize, (c + 1) * chunkSize), authorId: auth.currentUser?.uid || null });
                     }
                     
                     await setDoc(fileRef, {
                         name: att.name,
                         type: att.type,
                         numChunks: numChunks,
-                        size: att.localFile.size
+                        size: att.localFile.size,
+                        authorId: auth.currentUser?.uid || null
                     });
                     
                     appState.pendingAttachments[i] = { name: att.name, type: att.type, fileId: fileId, thumbnail: thumbnail, isFirestore: true };
@@ -940,6 +1121,7 @@ const appLogic = {
                     text: text,
                     title: headerData ? headerData.title : 'Раздел',
                     authorName: appState.username,
+                    authorId: auth.currentUser?.uid || null,
                     attachments: validAttachments,
                     updatedAt: Date.now()
                 });
@@ -971,7 +1153,8 @@ const appLogic = {
         noteIds.sort((a, b) => (appState.notes[b].updatedAt || 0) - (appState.notes[a].updatedAt || 0)).forEach(id => {
             const note = appState.notes[id];
             
-            const isSomeoneElse = note.authorName !== appState.username;
+            const isOwner = note.authorId === auth.currentUser?.uid || (!note.authorId && note.authorName === appState.username);
+            const isSomeoneElse = !isOwner;
             const borderStyle = isSomeoneElse ? 'border-left: 3px solid var(--accent-color); padding-left: 8px;' : '';
             const authorLabel = isSomeoneElse ? `<strong>${note.authorName}</strong>, ` : 'Вы, ';
             const timeStr = timeAgo(note.updatedAt);
@@ -1016,7 +1199,7 @@ const appLogic = {
             `;
             li.onclick = () => {
                 appLogic.closeAllPanels();
-                appLogic.openNoteModal(id, note.title);
+                appLogic.openNoteModal(id, note.title, !isOwner);
             };
             li.querySelector('.delete-list-btn').onclick = (e) => {
                 e.stopPropagation();
@@ -1045,8 +1228,40 @@ const appLogic = {
             window.addEventListener('load', () => {
                 navigator.serviceWorker.register('/sw.js').then(registration => {
                     console.log('SW registered: ', registration.scope);
+                    
+                    // Check for updates
+                    registration.addEventListener('updatefound', () => {
+                        const newWorker = registration.installing;
+                        if (!newWorker) return;
+                        
+                        newWorker.addEventListener('statechange', () => {
+                            if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                                // New version available
+                                const banner = document.getElementById('update-banner');
+                                const btnUpdate = document.getElementById('update-banner-btn');
+                                const btnClose = document.getElementById('update-banner-close');
+                                
+                                banner.style.display = 'flex';
+                                
+                                btnUpdate.onclick = () => {
+                                    newWorker.postMessage({ type: 'SKIP_WAITING' });
+                                };
+                                
+                                btnClose.onclick = () => {
+                                    banner.style.display = 'none';
+                                };
+                            }
+                        });
+                    });
                 }).catch(err => {
                     console.log('SW registration failed: ', err);
+                });
+                
+                let refreshing;
+                navigator.serviceWorker.addEventListener('controllerchange', () => {
+                    if (refreshing) return;
+                    refreshing = true;
+                    window.location.reload();
                 });
             });
         }

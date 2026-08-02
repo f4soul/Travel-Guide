@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
     <title>Путеводитель</title>
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#ffffff" id="theme-color-meta">
@@ -12,6 +12,7 @@
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    
     <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -21,14 +22,23 @@
             <h1 class="header-title">Путеводитель</h1>
             <div id="trip-code-display" class="trip-code-badge" style="display: none;" onclick="app.copyTripCode()">
                 <div id="network-indicator" style="width: 6px; height: 6px; border-radius: 50%; background-color: #9ca3af; margin-right: 6px; transition: background-color 0.3s;" title="Подключение"></div>
-                Код: <span id="trip-code-text"></span>
+                <span id="trip-code-text"></span>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:12px; height:12px; margin-left:4px;"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
             </div>
         </div>
-        <button id="theme-toggle" aria-label="Переключить тему">
+        <div style="display: flex; align-items: center;">
+            <button id="fontsize-toggle" aria-label="Размер шрифта" style="background:none; border:none; color:var(--text-color); cursor:pointer; padding:8px; font-weight:600; font-size:18px; font-family:var(--font-serif); margin-right:4px;" onclick="app.toggleFontSizePopup(event)">Aa</button>
+            <button id="theme-toggle" aria-label="Переключить тему">
             <svg class="icon sun-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
             <svg class="icon moon-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
         </button>
+        </div>
+        <div id="fontsize-popup" class="fontsize-popup">
+            <button class="fontsize-option" data-size="15px" onclick="app.setFontSize('15px')">Мелкий</button>
+            <button class="fontsize-option" data-size="17px" onclick="app.setFontSize('17px')">Обычный</button>
+            <button class="fontsize-option" data-size="19px" onclick="app.setFontSize('19px')">Крупный</button>
+            <button class="fontsize-option" data-size="22px" onclick="app.setFontSize('22px')">Очень крупный</button>
+        </div>
     </header>
     <div class="reading-progress"><div class="reading-progress-bar" id="reading-progress-bar"></div></div>
 
@@ -37,6 +47,16 @@
     <main id="content" class="markdown-body">
         <div class="loading">Загрузка путеводителя...</div>
     </main>
+
+
+    <!-- Update Banner -->
+    <div id="update-banner" class="update-banner" style="display: none;">
+        <span>Доступна новая версия</span>
+        <div>
+            <button id="update-banner-btn" class="update-btn">Обновить</button>
+            <button id="update-banner-close" class="update-close" aria-label="Закрыть">×</button>
+        </div>
+    </div>
 
     <!-- Bottom Navigation Bar -->
     <nav class="bottom-nav">

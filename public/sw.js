@@ -1,4 +1,4 @@
-const CACHE_NAME = 'travel-guide-cache-v5';
+const CACHE_NAME = 'travel-guide-cache-v7';
 
 // Only precache files we are 100% sure exist at these exact URLs 
 // (the ones in the public directory and the CDN)
@@ -31,7 +31,6 @@ self.addEventListener('install', (event) => {
                 );
             })
     );
-    self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
@@ -103,3 +102,10 @@ self.addEventListener('fetch', (event) => {
     );
 });
 
+
+
+self.addEventListener('message', (event) => {
+    if (event.data && event.data.type === 'SKIP_WAITING') {
+        self.skipWaiting();
+    }
+});
