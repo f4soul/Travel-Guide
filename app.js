@@ -109,6 +109,12 @@ function getAvatarHtml(name) {
 }
 
 const appLogic = {
+    escapeHtml: (str) => {
+        if (!str) return '';
+        const div = document.createElement('div');
+        div.innerText = str;
+        return div.innerHTML;
+    },
 
     toggleFontSizePopup: (e) => {
         if (e) {
@@ -995,7 +1001,7 @@ const appLogic = {
                 }
                 return `<div style="background: var(--card-bg); padding: 8px 12px; border-radius: 8px; border-left: 3px solid var(--accent-color); font-size: 14px;">
                     <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 4px;"><strong>${n.authorName}</strong></div>
-                    <div style="white-space: pre-wrap; word-wrap: break-word;">${appLogic.escapeHTML(n.text)}</div>
+                    <div style="white-space: pre-wrap; word-wrap: break-word;">${appLogic.escapeHtml(n.text)}</div>
                     ${attHtml}
                 </div>`;
             }).join('');
