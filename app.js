@@ -193,6 +193,9 @@ const appLogic = {
                 }
             }, 1000);
         }
+        if (auth.currentUser?.uid && appState.username && appState.tripCode && localStorage.getItem('authorLinkPending') === 'true') {
+            appLogic.registerAuthor(appState.username, appState.tripCode);
+        }
         await appLogic.loadConfig();
         appLogic.initTheme();
         appLogic.initFontSize();
@@ -306,17 +309,8 @@ const appLogic = {
         localStorage.setItem('guide_username', nameInput);
         localStorage.setItem('guide_tripcode', codeInput);
 
-        if (auth.currentUser?.uid && navigator.onLine) {
-            try {
-                const authorKey = nameInput.trim().toLowerCase();
-                const authorRef = doc(db, 'trips', codeInput, 'authors', authorKey);
-                await setDoc(authorRef, {
-                    name: nameInput,
-                    uids: arrayUnion(auth.currentUser.uid)
-                }, { merge: true });
-            } catch (e) {
-                console.error("AUTH_UID_ERROR", e);
-            }
+        if (auth.currentUser?.uid) {
+            appLogic.registerAuthor(nameInput, codeInput);
         }
         
         document.getElementById('auth-modal').classList.remove('active');
@@ -329,6 +323,24 @@ const appLogic = {
         appLogic.setupFirebaseListeners();
     },
 
+    registerAuthor: async (name, code) => {
+        if (!auth.currentUser?.uid || !name || !code) return false;
+        try {
+            const authorKey = name.trim().toLowerCase();
+            const authorRef = doc(db, 'trips', code, 'authors', authorKey);
+            await setDoc(authorRef, {
+                name: name.trim(),
+                uids: arrayUnion(auth.currentUser.uid)
+            }, { merge: true });
+            localStorage.removeItem('authorLinkPending');
+            return true;
+        } catch (e) {
+            console.error("AUTH_UID_ERROR", e);
+            localStorage.setItem('authorLinkPending', 'true');
+            return false;
+        }
+    },
+    
     logout: () => {
         localStorage.removeItem('guide_tripcode');
         window.location.reload();
@@ -1367,7 +1379,7 @@ const appLogic = {
         if (!appState.currentPanel) document.body.classList.remove('no-scroll'); document.documentElement.classList.remove('no-scroll');
     },
 
-    deleteNoteDirectly: async (id) => {
+    deleteNoteDirectly: async (id, isRetry = false) => {
         if (!appState.tripCode) return;
         const noteRef = doc(db, 'trips', appState.tripCode, 'notes', id);
         try {
@@ -1378,6 +1390,11 @@ const appLogic = {
                 appLogic.cancelNoteEdit();
             }
         } catch(e) {
+            if (!isRetry && e.code === 'permission-denied') {
+                console.log("Permission denied on delete, retrying author registration...");
+                await appLogic.registerAuthor(appState.username, appState.tripCode);
+                return appLogic.deleteNoteDirectly(id, true);
+            }
             console.error("Firestore error in catch block:", e);
             appLogic.showToast('Ошибка при удалении. Проверьте интернет.');
         }
@@ -1412,11 +1429,25 @@ const appLogic = {
             
             if (editId) {
                 const noteRef = doc(db, 'trips', appState.tripCode, 'notes', editId);
-                await updateDoc(noteRef, {
-                    text: text,
-                    attachments: validAttachments,
-                    updatedAt: Date.now()
-                });
+                try {
+                    await updateDoc(noteRef, {
+                        text: text,
+                        attachments: validAttachments,
+                        updatedAt: Date.now()
+                    });
+                } catch(e) {
+                    if (e.code === 'permission-denied') {
+                        console.log("Permission denied on update, retrying author registration...");
+                        await appLogic.registerAuthor(appState.username, appState.tripCode);
+                        await updateDoc(noteRef, {
+                            text: text,
+                            attachments: validAttachments,
+                            updatedAt: Date.now()
+                        });
+                    } else {
+                        throw e;
+                    }
+                }
                 appLogic.showToast('Заметка обновлена');
                 appLogic.cancelNoteEdit();
             } else {
@@ -1445,81 +1476,79 @@ const appLogic = {
         const empty = document.getElementById('notes-empty');
         list.innerHTML = '';
         
-        let allNotes = [];
-        Object.values(appState.notes).forEach(notesArray => {
-            allNotes = allNotes.concat(notesArray);
-        });
-
-        if (allNotes.length === 0) {
+        let sections = Object.keys(appState.notes).filter(k => appState.notes[k].length > 0);
+        
+        if (sections.length === 0) {
             empty.style.display = 'block';
             return;
         }
         
         empty.style.display = 'none';
         
-        allNotes.sort((a, b) => (b.createdAt || b.updatedAt || 0) - (a.createdAt || a.updatedAt || 0)).forEach(note => {
-            const id = note.sectionId || note.id;
+        let sectionsData = sections.map(sectionId => {
+            const notes = [...appState.notes[sectionId]].sort((a, b) => (b.createdAt || b.updatedAt || 0) - (a.createdAt || a.updatedAt || 0));
+            const lastNote = notes[0];
+            return {
+                sectionId: sectionId,
+                title: lastNote.title || 'Раздел',
+                lastNote: lastNote,
+                notesCount: notes.length,
+                lastTime: lastNote.createdAt || lastNote.updatedAt || 0
+            };
+        });
+        
+        sectionsData.sort((a, b) => b.lastTime - a.lastTime);
+        
+        sectionsData.forEach(data => {
+            const lastNote = data.lastNote;
+            const timeStr = timeAgo(data.lastTime);
             
-            const isOwner = note.authorId === auth.currentUser?.uid || (note.authorName && appState.username && note.authorName.trim().toLowerCase() === appState.username.trim().toLowerCase());
-            const isSomeoneElse = !isOwner;
-            const borderStyle = isSomeoneElse ? 'border-left: 3px solid var(--accent-color); padding-left: 8px;' : '';
-            const authorLabel = isSomeoneElse ? `<strong>${note.authorName}</strong>, ` : 'Вы, ';
-            const timeStr = timeAgo(note.createdAt || note.updatedAt);
-            
-            let attachmentsHtml = '';
-            if (note.attachments && note.attachments.length > 0) {
-                attachmentsHtml = '<div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px;">' + 
-                    note.attachments.map(att => {
-                        const isImage = att.type && att.type.startsWith('image/');
-                        const clickAction = att.isFirestore ? `onclick="event.stopPropagation(); app.downloadAttachment('${att.fileId}', '${att.name}', '${att.type}')"` : `href="${att.url}" target="_blank" onclick="event.stopPropagation()"`;
-                        const wrapperTag = att.isFirestore ? 'div' : 'a';
-                        
-                        if (isImage) {
-                            const imgSrc = att.thumbnail || att.url;
-                            return `<${wrapperTag} ${clickAction} style="cursor: pointer; display: block; height: 48px;"><img src="${imgSrc}" style="width: 48px; height: 48px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border-color); box-sizing: border-box;"></${wrapperTag}>`;
-                        } else {
-                            return `<${wrapperTag} ${clickAction} style="display: flex; align-items: center; gap: 6px; padding: 0 12px; height: 48px; box-sizing: border-box; background: var(--surface-color); border: 1px solid var(--border-color); border-radius: 6px; font-size: 12px; color: var(--text-color); text-decoration: none; cursor: pointer;">
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path></svg>
-                                <span style="max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${att.name}</span>
-                            </${wrapperTag}>`;
-                        }
-                    }).join('') + 
-                '</div>';
+            let previewText = lastNote.text || '';
+            if (!previewText && lastNote.attachments && lastNote.attachments.length > 0) {
+                previewText = '📎 ' + lastNote.attachments.length + ' файл(ов)';
+            }
+            if (previewText.length > 60) {
+                previewText = previewText.substring(0, 60) + '…';
             }
             
+            const getPlural = (n, forms) => {
+                const n10 = n % 10;
+                const n100 = n % 100;
+                if (n10 === 1 && n100 !== 11) return forms[0];
+                if ([2, 3, 4].includes(n10) && ![12, 13, 14].includes(n100)) return forms[1];
+                return forms[2];
+            };
+            const notesLabel = `${data.notesCount} ${getPlural(data.notesCount, ['заметка', 'заметки', 'заметок'])}`;
+            
+            const badgeHtml = data.notesCount > 1 
+                ? `<div style="background: var(--surface-color); border: 1px solid var(--border-color); color: var(--text-muted); font-size: 11px; padding: 2px 8px; border-radius: 12px; margin-left: 8px; white-space: nowrap;">${notesLabel}</div>` 
+                : '';
+            
             const li = document.createElement('li');
+            li.style.cursor = 'pointer';
             li.innerHTML = `
-                <div style="display: flex; gap: 12px; align-items: flex-start; ${borderStyle}; width: 100%;">
-                    ${getAvatarHtml(note.authorName)}
+                <div style="display: flex; gap: 12px; align-items: center; width: 100%;">
+                    ${getAvatarHtml(lastNote.authorName)}
                     <div style="flex: 1; min-width: 0;">
-                        <h4 style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${note.title}</h4>
-                        <p style="white-space: pre-wrap; word-break: break-word;">${note.text}</p>
-                        ${attachmentsHtml}
-                        <div style="font-size: 11px; color: var(--text-muted); margin-top: 6px;">
-                            ${authorLabel}${timeStr}
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                            <h4 style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; font-size: 14px; font-weight: 600;">${data.title}</h4>
+                            <span style="font-size: 11px; color: var(--text-muted); flex-shrink: 0; margin-left: 8px;">${timeStr}</span>
+                        </div>
+                        <div style="display: flex; align-items: center; justify-content: space-between;">
+                            <p style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; font-size: 13px; color: var(--text-muted); flex: 1;">${previewText}</p>
+                            ${badgeHtml}
                         </div>
                     </div>
-                    <button class="delete-list-btn" aria-label="Удалить заметку">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px; height:16px;"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
-                    </button>
                 </div>
             `;
             li.onclick = () => {
                 appLogic.closeAllPanels();
-                appLogic.openNoteModal(id, note.title, !isOwner);
+                appLogic.openNoteModal(data.sectionId, data.title);
             };
-            if (!isOwner) { li.querySelector('.delete-list-btn').style.display = 'none'; }
-            li.querySelector('.delete-list-btn').onclick = (e) => {
-                e.stopPropagation();
-                li.classList.add('list-item-removing');
-                setTimeout(() => {
-                    appLogic.deleteNoteDirectly(note.id);
-                }, 250);
-            };
+            
             list.appendChild(li);
         });
     },
-
     showToast: (message) => {
         const toast = document.getElementById('toast');
         toast.textContent = message;
