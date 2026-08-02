@@ -18,26 +18,51 @@
 <body>
     <!-- Top Header -->
     <header class="top-header">
-        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px;">
-            <h1 class="header-title">Путеводитель</h1>
-            <div id="trip-code-display" class="trip-code-badge" style="display: none;" onclick="app.copyTripCode()">
+        <div style="display: flex; align-items: center; flex: 1; min-width: 0;">
+            <h1 class="header-title" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: 12px; margin-bottom: 0;">Путеводитель</h1>
+            <div id="trip-code-display" class="trip-code-badge mobile-push-right" style="display: none; cursor: pointer; user-select: none; align-items: center; flex-shrink: 0;" onclick="app.handleTripCodeClick(event)">
+                <svg class="mobile-only" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px; margin-right: 4px; opacity: 0.7;"><polyline points="6 9 12 15 18 9"></polyline></svg>
                 <div id="network-indicator" style="width: 6px; height: 6px; border-radius: 50%; background-color: #9ca3af; margin-right: 6px; transition: background-color 0.3s;" title="Подключение"></div>
                 <span id="trip-code-text"></span>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:12px; height:12px; margin-left:4px;"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
             </div>
         </div>
-        <div style="display: flex; align-items: center;">
-            <button id="fontsize-toggle" aria-label="Размер шрифта" style="background:none; border:none; color:var(--text-color); cursor:pointer; padding:8px; font-weight:600; font-size:18px; font-family:var(--font-serif); margin-right:4px;" onclick="app.toggleFontSizePopup(event)">Aa</button>
-            <button id="theme-toggle" aria-label="Переключить тему">
-            <svg class="icon sun-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
-            <svg class="icon moon-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
-        </button>
+        <div class="desktop-only" style="display: flex; align-items: center; flex-shrink: 0; gap: 8px;">
+            <button id="fontsize-toggle" aria-label="Размер шрифта" style="background:none; border:none; color:var(--text-color); cursor:pointer; padding:0; display:flex; align-items:center; justify-content:center; width:36px; height:36px; font-weight:600; font-size:18px; font-family:var(--font-serif);" onclick="app.toggleFontSizePopup(event)">Aa</button>
+            <button id="theme-toggle" aria-label="Переключить тему" style="background:none; border:none; color:var(--text-color); cursor:pointer; padding:0; display:flex; align-items:center; justify-content:center; width:36px; height:36px;">
+                <svg class="icon sun-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:20px; height:20px;"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+                <svg class="icon moon-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:20px; height:20px; display:none;"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+            </button>
+            <button id="logout-btn" aria-label="Сменить поездку" style="background:none; border:none; color:var(--text-muted); cursor:pointer; padding:0; display:none; opacity:0.7; align-items:center; justify-content:center; width:36px; height:36px;" onclick="app.logout()" title="Сменить поездку">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:20px; height:20px;"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+            </button>
         </div>
+        
         <div id="fontsize-popup" class="fontsize-popup">
             <button class="fontsize-option" data-size="15px" onclick="app.setFontSize('15px')">Мелкий</button>
             <button class="fontsize-option" data-size="17px" onclick="app.setFontSize('17px')">Обычный</button>
             <button class="fontsize-option" data-size="19px" onclick="app.setFontSize('19px')">Крупный</button>
             <button class="fontsize-option" data-size="22px" onclick="app.setFontSize('22px')">Очень крупный</button>
+        </div>
+        
+        <div id="trip-menu-popup" class="fontsize-popup mobile-only-flex" style="width: 220px; right: 24px; top: 60px; flex-direction: column;">
+            <button class="fontsize-option" style="display: flex; align-items: center; gap: 12px; justify-content: flex-start; padding: 12px 16px;" onclick="app.toggleFontSizePopup(event); document.getElementById('trip-menu-popup').classList.remove('active');">
+                <span style="font-weight: 600; font-size: 16px; width: 18px; text-align: center; font-family: var(--font-serif);">Aa</span>
+                Размер текста
+            </button>
+            <button class="fontsize-option" style="display: flex; align-items: center; gap: 12px; justify-content: flex-start; padding: 12px 16px;" onclick="app.toggleTheme()">
+                <svg class="icon sun-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px;"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+                <svg class="icon moon-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px; display:none;"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+                <span id="theme-text">Темная тема</span>
+            </button>
+            <button class="fontsize-option" style="display: flex; align-items: center; gap: 12px; justify-content: flex-start; padding: 12px 16px; color: var(--text-muted);" onclick="app.logout()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px;"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+                Выйти из поездки
+            </button>
+            <div style="border-top: 1px solid var(--border-color); margin: 4px 0;"></div>
+            <button class="fontsize-option" style="display: flex; align-items: center; gap: 12px; justify-content: flex-start; padding: 12px 16px; font-size: 13px; color: var(--text-muted);" onclick="app.copyTripCode()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px;"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                Скопировать код
+            </button>
         </div>
     </header>
     <div class="reading-progress"><div class="reading-progress-bar" id="reading-progress-bar"></div></div>

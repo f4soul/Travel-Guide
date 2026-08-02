@@ -145,8 +145,12 @@ const appLogic = {
         document.addEventListener('click', (e) => {
             const popup = document.getElementById('fontsize-popup');
             const toggle = document.getElementById('fontsize-toggle');
-            if (popup && popup.classList.contains('active') && !popup.contains(e.target) && e.target !== toggle) {
+            if (popup && popup.classList.contains('active') && !popup.contains(e.target) && e.target !== toggle && !e.target.closest('#fontsize-toggle')) {
                 popup.classList.remove('active');
+            }
+            const tripPopup = document.getElementById('trip-menu-popup');
+            if (tripPopup && tripPopup.classList.contains('active') && !e.target.closest('#trip-menu-popup') && !e.target.closest('#trip-code-display')) {
+                tripPopup.classList.remove('active');
             }
         });
     },
@@ -222,6 +226,8 @@ const appLogic = {
             authModal.classList.remove('active');
             appLogic.setupFirebaseListeners();
             document.getElementById('trip-code-display').style.display = 'inline-flex';
+            document.getElementById('logout-btn').style.display = 'flex';
+        
             document.getElementById('trip-code-text').textContent = appState.tripCode;
         }
     },
@@ -271,8 +277,14 @@ const appLogic = {
                 const infoRef = doc(db, 'trips', codeInput, 'meta', 'info');
                 const infoSnap = await getDoc(infoRef);
                 if (!infoSnap.exists()) {
-                    alert('Поездка с таким кодом не найдена, проверьте код');
-                    return;
+                    appLogic.showToast('Поездка не найдена, входим...');
+                    
+                    // Create meta info just in case
+                    try {
+                        await setDoc(infoRef, { createdAt: Date.now(), author: nameInput, authorId: auth.currentUser?.uid || null });
+                    } catch(e) {
+                        console.warn("Could not create meta for old trip", e);
+                    }
                 }
             } catch (e) {
                 console.error("Error checking trip meta:", e);
@@ -291,11 +303,59 @@ const appLogic = {
         document.getElementById('auth-modal').classList.remove('active');
         document.body.classList.remove('no-scroll'); document.documentElement.classList.remove('no-scroll');
         document.getElementById('trip-code-display').style.display = 'inline-flex';
+            document.getElementById('logout-btn').style.display = 'flex';
+        
         document.getElementById('trip-code-text').textContent = appState.tripCode;
         
         appLogic.setupFirebaseListeners();
     },
 
+    logout: () => {
+        localStorage.removeItem('guide_tripcode');
+        window.location.reload();
+    },
+    toggleTripMenu: (e) => {
+        if (e) { e.preventDefault(); e.stopPropagation(); }
+        const popup = document.getElementById('trip-menu-popup');
+        if (popup) {
+            popup.classList.toggle('active');
+            if (popup.classList.contains('active')) {
+                // Update theme text and icon in popup
+                const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+                popup.querySelector('.sun-icon').style.display = isDark ? 'none' : 'block';
+                popup.querySelector('.moon-icon').style.display = isDark ? 'block' : 'none';
+                popup.querySelector('#theme-text').textContent = isDark ? 'Светлая тема' : 'Темная тема';
+            }
+        }
+    },
+    
+    _lastTap: 0,
+    handleTripCodeClick: (e) => {
+        if (window.innerWidth >= 768) {
+            appLogic.copyTripCode();
+            return;
+        }
+        
+        const currentTime = new Date().getTime();
+        const tapLength = currentTime - appLogic._lastTap;
+        appLogic._lastTap = currentTime;
+        
+        if (tapLength < 300 && tapLength > 0) {
+            // Double tap
+            appLogic.copyTripCode();
+            const popup = document.getElementById('trip-menu-popup');
+            if (popup) popup.classList.remove('active');
+        } else {
+            // Single tap: toggle menu
+            setTimeout(() => {
+                const now = new Date().getTime();
+                if (now - appLogic._lastTap >= 300) {
+                    appLogic.toggleTripMenu(e);
+                }
+            }, 300);
+        }
+    },
+    
     copyTripCode: () => {
         navigator.clipboard.writeText(appState.tripCode).then(() => {
             appLogic.showToast('Код скопирован: ' + appState.tripCode);
@@ -332,8 +392,10 @@ const appLogic = {
         const body = document.documentElement;
         if (theme === 'dark') {
             body.setAttribute('data-theme', 'dark');
-            document.querySelector('.sun-icon').style.display = 'none';
-            document.querySelector('.moon-icon').style.display = 'block';
+            document.querySelectorAll('.sun-icon').forEach(el => el.style.display = 'none');
+            document.querySelectorAll('.moon-icon').forEach(el => el.style.display = 'block');
+            const themeText = document.getElementById('theme-text');
+            if (themeText) themeText.textContent = 'Светлая тема';
             document.getElementById('theme-color-meta').content = '#171412';
         }
     },
@@ -345,14 +407,16 @@ const appLogic = {
         if (isDark) {
             body.removeAttribute('data-theme');
             localStorage.setItem('guide_theme', 'light');
-            document.querySelector('.sun-icon').style.display = 'block';
-            document.querySelector('.moon-icon').style.display = 'none';
+            document.querySelectorAll('.sun-icon').forEach(el => el.style.display = 'block');
+            document.querySelectorAll('.moon-icon').forEach(el => el.style.display = 'none');
+            const themeText = document.getElementById('theme-text');
+            if (themeText) themeText.textContent = 'Темная тема';
             document.getElementById('theme-color-meta').content = '#faf8f5';
         } else {
             body.setAttribute('data-theme', 'dark');
             localStorage.setItem('guide_theme', 'dark');
-            document.querySelector('.sun-icon').style.display = 'none';
-            document.querySelector('.moon-icon').style.display = 'block';
+            document.querySelectorAll('.sun-icon').forEach(el => el.style.display = 'none');
+            document.querySelectorAll('.moon-icon').forEach(el => el.style.display = 'block');
             document.getElementById('theme-color-meta').content = '#171412';
         }
     },

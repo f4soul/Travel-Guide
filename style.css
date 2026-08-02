@@ -1320,3 +1320,13 @@ body.no-scroll, html.no-scroll { overflow: hidden; height: 100vh; touch-action: 
         width: 320px;
     }
 }
+
+/* Responsive Utilities */
+@media (max-width: 767px) {
+    .mobile-push-right { margin-left: auto !important; }
+    .desktop-only { display: none !important; }
+}
+@media (min-width: 768px) {
+    .mobile-only { display: none !important; }
+    .mobile-only-flex { display: none !important; }
+}
