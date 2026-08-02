@@ -179,7 +179,7 @@
 
     <!-- Note Edit Modal -->
     <div id="note-edit-modal" class="modal-overlay">
-        <div class="modal-content" style="max-height: 90vh; display: flex; flex-direction: column; padding: 16px;">
+        <div class="modal-content" style="max-height: 90vh; display: flex; flex-direction: column; padding: 16px; padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-shrink: 0;">
                 <h3 id="note-modal-title" style="margin: 0; font-size: 18px;">Заметки</h3>
                 <button onclick="app.closeNoteModal()" style="background:none; border:none; cursor:pointer; font-size:24px; line-height:1; color:var(--text-muted); padding:4px;">&times;</button>

@@ -315,7 +315,7 @@ const appLogic = {
                     uids: arrayUnion(auth.currentUser.uid)
                 }, { merge: true });
             } catch (e) {
-                console.warn("Could not register author uids", e);
+                console.error("AUTH_UID_ERROR", e);
             }
         }
         
@@ -485,7 +485,7 @@ const appLogic = {
             setTimeout(() => window.dispatchEvent(new Event('scroll')), 100);
         } catch (e) {
             document.getElementById('content').innerHTML = '<div class="empty-state" style="display:block">Не удалось загрузить путеводитель. Проверьте подключение, если вы зашли впервые.</div>';
-            console.error(e);
+            console.error("Firestore error in catch block:", e);
         }
     },
 
@@ -668,7 +668,7 @@ const appLogic = {
         });
         
         document.querySelectorAll('.btn-note').forEach(btn => {
-            const hasNote = appState.notes[btn.dataset.id] && appState.notes[btn.dataset.id].length > 0;
+            const hasNote = !!(appState.notes[btn.dataset.id] && appState.notes[btn.dataset.id].length > 0);
             btn.classList.toggle('active-note', hasNote);
         });
     },
@@ -929,7 +929,7 @@ const appLogic = {
                 appLogic.showToast('Добавлено в закладки');
             }
         } catch (e) {
-            console.error(e);
+            console.error("Firestore error in catch block:", e);
             appLogic.showToast('Ошибка при сохранении. Проверьте интернет.');
         }
     },
@@ -1307,7 +1307,7 @@ const appLogic = {
             }
             appLogic.showToast('Готово');
         } catch (e) {
-            console.error(e);
+            console.error("Firestore error in catch block:", e);
             appLogic.showToast('Ошибка при открытии файла');
         }
     },
@@ -1338,7 +1338,7 @@ const appLogic = {
                 appLogic.cancelNoteEdit();
             }
         } catch(e) {
-            console.error(e);
+            console.error("Firestore error in catch block:", e);
             appLogic.showToast('Ошибка при удалении. Проверьте интернет.');
         }
     },
@@ -1395,7 +1395,7 @@ const appLogic = {
                 appLogic.cancelNoteEdit();
             }
         } catch(e) {
-            console.error(e);
+            console.error("Firestore error in catch block:", e);
             appLogic.showToast('Ошибка: ' + e.message);
         }
     },
@@ -1530,6 +1530,14 @@ const appLogic = {
                     if (refreshing) return;
                     refreshing = true;
                     window.location.reload();
+                });
+                
+                document.addEventListener('visibilitychange', () => {
+                    if (document.visibilityState === 'visible') {
+                        navigator.serviceWorker.ready.then(registration => {
+                            registration.update();
+                        });
+                    }
                 });
             });
         }

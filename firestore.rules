@@ -2,15 +2,10 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     
-    // ВАЖНО: Разрешаем редактирование контента не только по прямому совпадению authorId,
-    // но и по совпадению имени пользователя (authorName) через коллекцию authors.
-    // Это осознанное снижение строгости защиты до уровня "знание имени и кода поездки"
-    // ради удобства для доверяющих друг другу попутчиков. Анонимная авторизация
-    // Firebase генерирует новые uid на разных устройствах/в инкогнито, и этот механизм
-    // позволяет пользователю управлять своими записями просто указав то же имя.
     function isLinkedAuthor(tripCode, authorName) {
       return request.auth != null && 
              authorName != null &&
+             exists(/databases/$(database)/documents/trips/$(tripCode)/authors/$(authorName.lower())) &&
              request.auth.uid in get(/databases/$(database)/documents/trips/$(tripCode)/authors/$(authorName.lower())).data.uids;
     }
 
@@ -19,7 +14,8 @@ service cloud.firestore {
       
       match /authors/{authorKey} {
         allow read: if true;
-        allow create, update: if request.auth != null && request.auth.uid in request.resource.data.uids;
+        allow create: if request.auth != null && request.auth.uid in request.resource.data.uids;
+        allow update: if request.auth != null && request.auth.uid in request.resource.data.uids && request.resource.data.uids.hasAll(resource.data.uids);
       }
       
       match /meta/{metaDocId} {
