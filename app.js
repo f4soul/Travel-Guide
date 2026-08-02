@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInAnonymously } from 'firebase/auth';
-import { getFirestore, enableIndexedDbPersistence, collection, doc, onSnapshot, setDoc, deleteDoc, getDoc } from 'firebase/firestore';
+import { getFirestore, enableIndexedDbPersistence, collection, doc, onSnapshot, setDoc, addDoc, updateDoc, arrayUnion, deleteDoc, getDoc } from 'firebase/firestore';
 import defaultFirebaseConfig from './firebase-applet-config.json';
 
 const getFirebaseConfig = () => {
@@ -305,6 +305,19 @@ const appLogic = {
         appState.tripCode = codeInput;
         localStorage.setItem('guide_username', nameInput);
         localStorage.setItem('guide_tripcode', codeInput);
+
+        if (auth.currentUser?.uid && navigator.onLine) {
+            try {
+                const authorKey = nameInput.trim().toLowerCase();
+                const authorRef = doc(db, 'trips', codeInput, 'authors', authorKey);
+                await setDoc(authorRef, {
+                    name: nameInput,
+                    uids: arrayUnion(auth.currentUser.uid)
+                }, { merge: true });
+            } catch (e) {
+                console.warn("Could not register author uids", e);
+            }
+        }
         
         document.getElementById('auth-modal').classList.remove('active');
         document.body.classList.remove('no-scroll'); document.documentElement.classList.remove('no-scroll');
@@ -393,6 +406,13 @@ const appLogic = {
             });
             appLogic.renderNotesList();
             appLogic.syncHeaderActionIcons();
+            const modal = document.getElementById('note-edit-modal');
+            if (modal && modal.classList.contains('active')) {
+                const sectionId = modal.dataset.currentId;
+                if (sectionId && appLogic.refreshModalFeed) {
+                    appLogic.refreshModalFeed(sectionId);
+                }
+            }
         });
     },
 
@@ -926,7 +946,7 @@ const appLogic = {
         
         empty.style.display = 'none';
         appState.bookmarks.forEach(b => {
-            const isOwner = b.authorId === auth.currentUser?.uid || (!b.authorId && b.authorName === appState.username);
+            const isOwner = b.authorId === auth.currentUser?.uid || (b.authorName && appState.username && b.authorName.trim().toLowerCase() === appState.username.trim().toLowerCase());
             const isSomeoneElse = !isOwner;
             const borderStyle = isSomeoneElse ? 'border-left: 3px solid var(--accent-color); padding-left: 8px;' : '';
             const authorLabel = isSomeoneElse ? `<strong>${b.authorName}</strong>, ` : 'Вы, ';
@@ -960,33 +980,32 @@ const appLogic = {
         });
     },
 
+    
     openNoteModal: (id, title, isReadOnly = false) => {
         const notesList = appState.notes[id] || [];
         
-        // Find current user's note
-        const myNote = notesList.find(n => n.authorId === auth.currentUser?.uid || (!n.authorId && n.authorName === appState.username));
-        // All other notes
-        const otherNotes = notesList.filter(n => n !== myNote);
+        // Sort all notes by createdAt ascending (fallback to updatedAt)
+        const sortedNotes = [...notesList].sort((a, b) => (a.createdAt || a.updatedAt || 0) - (b.createdAt || b.updatedAt || 0));
         
-        const isActualReadonly = false; // Everyone can always write their own note
-        document.getElementById('note-textarea').readOnly = isActualReadonly;
+        document.getElementById('note-textarea').readOnly = false;
         
         const attachBtn = document.getElementById('note-file-input').parentNode;
-        if (attachBtn) attachBtn.style.display = isActualReadonly ? 'none' : 'block';
+        if (attachBtn) attachBtn.style.display = 'block';
         
         const saveBtn = document.querySelector('#note-edit-modal .btn-save');
-        if (saveBtn) saveBtn.style.display = isActualReadonly ? 'none' : 'block';
+        if (saveBtn) saveBtn.style.display = 'block';
         
-        appState.isModalReadOnly = isActualReadonly;
-        document.getElementById('note-modal-title').textContent = title || (myNote ? myNote.title : 'Заметка');
+        appState.isModalReadOnly = false;
+        document.getElementById('note-modal-title').textContent = title || 'Заметки';
         
-        document.getElementById('note-textarea').value = myNote ? myNote.text : '';
-        document.getElementById('note-edit-modal').dataset.currentId = id;
+        const modal = document.getElementById('note-edit-modal');
+        modal.dataset.currentId = id;
+        delete modal.dataset.editId;
         
         const othersContainer = document.getElementById('other-notes-container');
-        if (otherNotes.length > 0) {
+        if (sortedNotes.length > 0) {
             othersContainer.style.display = 'flex';
-            othersContainer.innerHTML = otherNotes.map(n => {
+            othersContainer.innerHTML = sortedNotes.map(n => {
                 let attHtml = '';
                 if (n.attachments && n.attachments.length > 0) {
                     attHtml = '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">' + n.attachments.map(att => {
@@ -999,24 +1018,130 @@ const appLogic = {
                         }
                     }).join('') + '</div>';
                 }
-                return `<div style="background: var(--card-bg); padding: 8px 12px; border-radius: 8px; border-left: 3px solid var(--accent-color); font-size: 14px;">
-                    <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 4px;"><strong>${n.authorName}</strong></div>
+                
+                const isOwner = n.authorId === auth.currentUser?.uid || (n.authorName && appState.username && n.authorName.trim().toLowerCase() === appState.username.trim().toLowerCase());
+                const borderStyle = !isOwner ? 'border-left: 3px solid var(--accent-color);' : 'border-left: 3px solid #10b981;';
+                
+                let actionsHtml = '';
+                if (isOwner) {
+                    actionsHtml = `
+                        <div style="display: flex; gap: 8px; margin-top: 8px;">
+                            <button onclick="app.editNoteInFeed('${n.id}')" style="background:none; border:none; padding:0; color:var(--text-muted); cursor:pointer; font-size:12px; display:flex; align-items:center; gap:4px;">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg> Изменить
+                            </button>
+                            <button onclick="app.deleteNoteDirectly('${n.id}')" style="background:none; border:none; padding:0; color:var(--text-muted); cursor:pointer; font-size:12px; display:flex; align-items:center; gap:4px;">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg> Удалить
+                            </button>
+                        </div>
+                    `;
+                }
+
+                return `<div style="background: var(--card-bg); padding: 12px; border-radius: 8px; ${borderStyle} font-size: 14px; position: relative;">
+                    <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 6px; display: flex; justify-content: space-between;">
+                        <strong>${n.authorName}</strong>
+                        <span>${timeAgo(n.createdAt || n.updatedAt)}</span>
+                    </div>
                     <div style="white-space: pre-wrap; word-wrap: break-word;">${appLogic.escapeHtml(n.text)}</div>
                     ${attHtml}
+                    ${actionsHtml}
+                </div>`;
+            }).join('');
+            
+            // Scroll to bottom
+            setTimeout(() => {
+                othersContainer.scrollTop = othersContainer.scrollHeight;
+            }, 50);
+        } else {
+            othersContainer.style.display = 'none';
+            othersContainer.innerHTML = '';
+        }
+        
+        appLogic.refreshModalFeed(id);
+        appLogic.cancelNoteEdit();
+        modal.classList.add('active');
+        document.body.classList.add('no-scroll'); document.documentElement.classList.add('no-scroll');
+    },
+    editNoteInFeed: (noteId) => {
+        const modal = document.getElementById('note-edit-modal');
+        const sectionId = modal.dataset.currentId;
+        const note = (appState.notes[sectionId] || []).find(n => n.id === noteId);
+        
+        if (note) {
+            modal.dataset.editId = noteId;
+            document.getElementById('note-textarea').value = note.text;
+            appState.pendingAttachments = note.attachments ? [...note.attachments] : [];
+            appLogic.renderNoteAttachments();
+            
+            document.getElementById('edit-indicator').style.display = 'flex';
+            document.getElementById('btn-save-note').textContent = 'Сохранить';
+            document.getElementById('note-textarea').focus();
+        }
+    },
+        refreshModalFeed: (id) => {
+        const notesList = appState.notes[id] || [];
+        const sortedNotes = [...notesList].sort((a, b) => (a.createdAt || a.updatedAt || 0) - (b.createdAt || b.updatedAt || 0));
+        const othersContainer = document.getElementById('other-notes-container');
+        if (sortedNotes.length > 0) {
+            othersContainer.style.display = 'flex';
+            othersContainer.innerHTML = sortedNotes.map(n => {
+                let attHtml = '';
+                if (n.attachments && n.attachments.length > 0) {
+                    attHtml = '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">' + n.attachments.map(att => {
+                        if (att.type && att.type.startsWith('image/')) {
+                            return `<img src="${att.thumbnail || att.url}" style="width:40px;height:40px;object-fit:cover;border-radius:4px;cursor:pointer;" onclick="app.openLightbox('${att.url}')">`;
+                        } else {
+                            const action = att.isFirestore ? `onclick="app.downloadAttachment('${att.fileId}', '${att.name}', '${att.type}')"` : `href="${att.url}" target="_blank" onclick="event.stopPropagation()"`;
+                            const tag = att.isFirestore ? 'div' : 'a';
+                            return `<${tag} ${action} style="font-size:11px;padding:2px 4px;background:var(--bg-color);border:1px solid var(--border-color);border-radius:4px;cursor:pointer;text-decoration:none;color:var(--text-color);">📎 ${att.name}</${tag}>`;
+                        }
+                    }).join('') + '</div>';
+                }
+                const isOwner = n.authorId === auth.currentUser?.uid || (n.authorName && appState.username && n.authorName.trim().toLowerCase() === appState.username.trim().toLowerCase());
+                const borderStyle = !isOwner ? 'border-left: 3px solid var(--accent-color);' : '';
+                let actionsHtml = '';
+                if (isOwner) {
+                    actionsHtml = `
+                        <div style="display: flex; gap: 8px; margin-top: 8px;">
+                            <button onclick="app.editNoteInFeed('${n.id}')" style="background:none; border:none; padding:0; color:var(--text-muted); cursor:pointer; font-size:12px; display:flex; align-items:center; gap:4px;">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg> Изменить
+                            </button>
+                            <button onclick="app.deleteNoteDirectly('${n.id}')" style="background:none; border:none; padding:0; color:var(--text-muted); cursor:pointer; font-size:12px; display:flex; align-items:center; gap:4px;">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg> Удалить
+                            </button>
+                        </div>
+                    `;
+                }
+                return `<div style="display: flex; gap: 12px; align-items: flex-start; ${borderStyle} padding-left: ${!isOwner ? '8px' : '0'}; width: 100%; position: relative;">
+                    ${getAvatarHtml(n.authorName)}
+                    <div style="flex: 1; min-width: 0; background: var(--card-bg); padding: 12px; border-radius: 8px; position: relative;">
+                        <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 6px; display: flex; justify-content: space-between;">
+                            <strong>${n.authorName}</strong>
+                            <span>${timeAgo(n.createdAt || n.updatedAt)}</span>
+                        </div>
+                        <div style="white-space: pre-wrap; word-wrap: break-word; font-size: 14px;">${appLogic.escapeHtml(n.text)}</div>
+                        ${attHtml}
+                        ${actionsHtml}
+                    </div>
                 </div>`;
             }).join('');
         } else {
             othersContainer.style.display = 'none';
             othersContainer.innerHTML = '';
         }
+    },
+    cancelNoteEdit: () => {
+        const modal = document.getElementById('note-edit-modal');
+        delete modal.dataset.editId;
         
-        // Initialize attachments for my note
-        appState.pendingAttachments = myNote && myNote.attachments ? [...myNote.attachments] : [];
+        document.getElementById('note-textarea').value = '';
+        appState.pendingAttachments = [];
         appLogic.renderNoteAttachments();
         
-        document.getElementById('note-edit-modal').classList.add('active');
-        document.body.classList.add('no-scroll'); document.documentElement.classList.add('no-scroll');
-        if (!isActualReadonly) document.getElementById('note-textarea').focus();
+        const ind = document.getElementById('edit-indicator');
+        if (ind) ind.style.display = 'none';
+        
+        const btn = document.getElementById('btn-save-note');
+        if (btn) btn.textContent = 'Отправить';
     },
 
     renderNoteAttachments: () => {
@@ -1099,7 +1224,11 @@ const appLogic = {
                     
                     for (let c = 0; c < numChunks; c++) {
                         const chunkRef = doc(db, 'trips', appState.tripCode, 'files', fileId, 'chunks', c.toString());
-                        await setDoc(chunkRef, { data: base64.substring(c * chunkSize, (c + 1) * chunkSize), authorId: auth.currentUser?.uid || null });
+                        await setDoc(chunkRef, { 
+                            data: base64.substring(c * chunkSize, (c + 1) * chunkSize), 
+                            authorId: auth.currentUser?.uid || null,
+                            authorName: appState.username
+                        });
                     }
                     
                     await setDoc(fileRef, {
@@ -1107,7 +1236,8 @@ const appLogic = {
                         type: att.type,
                         numChunks: numChunks,
                         size: att.localFile.size,
-                        authorId: auth.currentUser?.uid || null
+                        authorId: auth.currentUser?.uid || null,
+                        authorName: appState.username
                     });
                     
                     appState.pendingAttachments[i] = { name: att.name, type: att.type, fileId: fileId, thumbnail: thumbnail, isFirestore: true };
@@ -1203,17 +1333,24 @@ const appLogic = {
         try {
             await deleteDoc(noteRef);
             appLogic.showToast('Заметка удалена');
+            const modal = document.getElementById('note-edit-modal');
+            if (modal && modal.dataset.editId === id) {
+                appLogic.cancelNoteEdit();
+            }
         } catch(e) {
             console.error(e);
             appLogic.showToast('Ошибка при удалении. Проверьте интернет.');
         }
     },
 
-        saveNote: async () => {
+    saveNote: async () => {
         try {
-            const id = document.getElementById('note-edit-modal').dataset.currentId;
+            const modal = document.getElementById('note-edit-modal');
+            const sectionId = modal.dataset.currentId;
+            const editId = modal.dataset.editId;
+            
             const text = document.getElementById('note-textarea').value.trim();
-            const headerData = appState.headersData.find(h => h.id === id);
+            const headerData = appState.headersData.find(h => h.id === sectionId);
             
             if (!appState.tripCode) return;
             
@@ -1223,26 +1360,40 @@ const appLogic = {
                 return;
             }
             
-            const noteDocId = id + '_' + (auth.currentUser?.uid || 'anon');
-            const noteRef = doc(db, 'trips', appState.tripCode, 'notes', noteDocId);
             const validAttachments = appState.pendingAttachments.filter(a => a.fileId || a.url);
             
-            if (text || validAttachments.length > 0) {
-                await setDoc(noteRef, {
-                    sectionId: id,
+            if (!text && validAttachments.length === 0) {
+                if (editId) {
+                    await appLogic.deleteNoteDirectly(editId);
+                    appLogic.cancelNoteEdit();
+                }
+                return;
+            }
+            
+            if (editId) {
+                const noteRef = doc(db, 'trips', appState.tripCode, 'notes', editId);
+                await updateDoc(noteRef, {
+                    text: text,
+                    attachments: validAttachments,
+                    updatedAt: Date.now()
+                });
+                appLogic.showToast('Заметка обновлена');
+                appLogic.cancelNoteEdit();
+            } else {
+                const notesCol = collection(db, 'trips', appState.tripCode, 'notes');
+                await addDoc(notesCol, {
+                    sectionId: sectionId,
                     text: text,
                     title: headerData ? headerData.title : 'Раздел',
                     authorName: appState.username,
                     authorId: auth.currentUser?.uid || null,
                     attachments: validAttachments,
+                    createdAt: Date.now(),
                     updatedAt: Date.now()
                 });
-                appLogic.showToast('Заметка сохранена');
-            } else {
-                await deleteDoc(noteRef);
-                appLogic.showToast('Заметка удалена');
+                appLogic.showToast('Заметка отправлена');
+                appLogic.cancelNoteEdit();
             }
-            appLogic.closeNoteModal();
         } catch(e) {
             console.error(e);
             appLogic.showToast('Ошибка: ' + e.message);
@@ -1266,14 +1417,14 @@ const appLogic = {
         
         empty.style.display = 'none';
         
-        allNotes.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).forEach(note => {
+        allNotes.sort((a, b) => (b.createdAt || b.updatedAt || 0) - (a.createdAt || a.updatedAt || 0)).forEach(note => {
             const id = note.sectionId || note.id;
             
-            const isOwner = note.authorId === auth.currentUser?.uid || (!note.authorId && note.authorName === appState.username);
+            const isOwner = note.authorId === auth.currentUser?.uid || (note.authorName && appState.username && note.authorName.trim().toLowerCase() === appState.username.trim().toLowerCase());
             const isSomeoneElse = !isOwner;
             const borderStyle = isSomeoneElse ? 'border-left: 3px solid var(--accent-color); padding-left: 8px;' : '';
             const authorLabel = isSomeoneElse ? `<strong>${note.authorName}</strong>, ` : 'Вы, ';
-            const timeStr = timeAgo(note.updatedAt);
+            const timeStr = timeAgo(note.createdAt || note.updatedAt);
             
             let attachmentsHtml = '';
             if (note.attachments && note.attachments.length > 0) {
