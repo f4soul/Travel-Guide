@@ -380,7 +380,10 @@ const appLogic = {
         appState.unsubNotes = onSnapshot(notesRef, (snapshot) => {
             appState.notes = {};
             snapshot.forEach(doc => {
-                appState.notes[doc.id] = doc.data();
+                const data = doc.data();
+                const sectionId = data.sectionId || doc.id;
+                if (!appState.notes[sectionId]) appState.notes[sectionId] = [];
+                appState.notes[sectionId].push({ id: doc.id, ...data });
             });
             appLogic.renderNotesList();
             appLogic.syncHeaderActionIcons();
@@ -639,7 +642,7 @@ const appLogic = {
         });
         
         document.querySelectorAll('.btn-note').forEach(btn => {
-            const hasNote = !!appState.notes[btn.dataset.id];
+            const hasNote = appState.notes[btn.dataset.id] && appState.notes[btn.dataset.id].length > 0;
             btn.classList.toggle('active-note', hasNote);
         });
     },
@@ -940,7 +943,6 @@ const appLogic = {
             `;
             li.onclick = () => appLogic.scrollToSection(b.id);
             if (!isOwner) { li.querySelector('.delete-list-btn').style.display = 'none'; }
-            if (!isOwner) { li.querySelector('.delete-list-btn').style.display = 'none'; }
             li.querySelector('.delete-list-btn').onclick = (e) => {
                 e.stopPropagation();
                 li.classList.add('list-item-removing');
@@ -953,24 +955,62 @@ const appLogic = {
     },
 
     openNoteModal: (id, title, isReadOnly = false) => {
-        const isActualReadonly = isReadOnly || (appState.notes[id] && appState.notes[id].authorId && appState.notes[id].authorId !== auth.currentUser?.uid) || (appState.notes[id] && !appState.notes[id].authorId && appState.notes[id].authorName !== appState.username);
+        const notesList = appState.notes[id] || [];
+        
+        // Find current user's note
+        const myNote = notesList.find(n => n.authorId === auth.currentUser?.uid || (!n.authorId && n.authorName === appState.username));
+        // All other notes
+        const otherNotes = notesList.filter(n => n !== myNote);
+        
+        const isActualReadonly = false; // Everyone can always write their own note
         document.getElementById('note-textarea').readOnly = isActualReadonly;
+        
         const attachBtn = document.getElementById('note-file-input').parentNode;
         if (attachBtn) attachBtn.style.display = isActualReadonly ? 'none' : 'block';
+        
         const saveBtn = document.querySelector('#note-edit-modal .btn-save');
         if (saveBtn) saveBtn.style.display = isActualReadonly ? 'none' : 'block';
+        
         appState.isModalReadOnly = isActualReadonly;
-        document.getElementById('note-modal-title').textContent = isActualReadonly ? 'Просмотр заметки' : title;
-        document.getElementById('note-textarea').value = appState.notes[id] ? appState.notes[id].text : '';
+        document.getElementById('note-modal-title').textContent = title || (myNote ? myNote.title : 'Заметка');
+        
+        document.getElementById('note-textarea').value = myNote ? myNote.text : '';
         document.getElementById('note-edit-modal').dataset.currentId = id;
         
-        // Initialize attachments
-        appState.pendingAttachments = appState.notes[id] && appState.notes[id].attachments ? [...appState.notes[id].attachments] : [];
+        const othersContainer = document.getElementById('other-notes-container');
+        if (otherNotes.length > 0) {
+            othersContainer.style.display = 'flex';
+            othersContainer.innerHTML = otherNotes.map(n => {
+                let attHtml = '';
+                if (n.attachments && n.attachments.length > 0) {
+                    attHtml = '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">' + n.attachments.map(att => {
+                        if (att.type && att.type.startsWith('image/')) {
+                            return `<img src="${att.thumbnail || att.url}" style="width:40px;height:40px;object-fit:cover;border-radius:4px;cursor:pointer;" onclick="app.openLightbox('${att.url}')">`;
+                        } else {
+                            const action = att.isFirestore ? `onclick="app.downloadAttachment('${att.fileId}', '${att.name}', '${att.type}')"` : `href="${att.url}" target="_blank"`;
+                            const tag = att.isFirestore ? 'div' : 'a';
+                            return `<${tag} ${action} style="font-size:11px;padding:2px 4px;background:var(--bg-color);border:1px solid var(--border-color);border-radius:4px;cursor:pointer;text-decoration:none;color:var(--text-color);">📎 ${att.name}</${tag}>`;
+                        }
+                    }).join('') + '</div>';
+                }
+                return `<div style="background: var(--card-bg); padding: 8px 12px; border-radius: 8px; border-left: 3px solid var(--accent-color); font-size: 14px;">
+                    <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 4px;"><strong>${n.authorName}</strong></div>
+                    <div style="white-space: pre-wrap; word-wrap: break-word;">${appLogic.escapeHTML(n.text)}</div>
+                    ${attHtml}
+                </div>`;
+            }).join('');
+        } else {
+            othersContainer.style.display = 'none';
+            othersContainer.innerHTML = '';
+        }
+        
+        // Initialize attachments for my note
+        appState.pendingAttachments = myNote && myNote.attachments ? [...myNote.attachments] : [];
         appLogic.renderNoteAttachments();
         
         document.getElementById('note-edit-modal').classList.add('active');
         document.body.classList.add('no-scroll'); document.documentElement.classList.add('no-scroll');
-        document.getElementById('note-textarea').focus();
+        if (!isActualReadonly) document.getElementById('note-textarea').focus();
     },
 
     renderNoteAttachments: () => {
@@ -1177,11 +1217,13 @@ const appLogic = {
                 return;
             }
             
-            const noteRef = doc(db, 'trips', appState.tripCode, 'notes', id);
+            const noteDocId = id + '_' + (auth.currentUser?.uid || 'anon');
+            const noteRef = doc(db, 'trips', appState.tripCode, 'notes', noteDocId);
             const validAttachments = appState.pendingAttachments.filter(a => a.fileId || a.url);
             
             if (text || validAttachments.length > 0) {
                 await setDoc(noteRef, {
+                    sectionId: id,
                     text: text,
                     title: headerData ? headerData.title : 'Раздел',
                     authorName: appState.username,
@@ -1206,16 +1248,20 @@ const appLogic = {
         const empty = document.getElementById('notes-empty');
         list.innerHTML = '';
         
-        const noteIds = Object.keys(appState.notes);
-        if (noteIds.length === 0) {
+        let allNotes = [];
+        Object.values(appState.notes).forEach(notesArray => {
+            allNotes = allNotes.concat(notesArray);
+        });
+
+        if (allNotes.length === 0) {
             empty.style.display = 'block';
             return;
         }
         
         empty.style.display = 'none';
         
-        noteIds.sort((a, b) => (appState.notes[b].updatedAt || 0) - (appState.notes[a].updatedAt || 0)).forEach(id => {
-            const note = appState.notes[id];
+        allNotes.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).forEach(note => {
+            const id = note.sectionId || note.id;
             
             const isOwner = note.authorId === auth.currentUser?.uid || (!note.authorId && note.authorName === appState.username);
             const isSomeoneElse = !isOwner;
@@ -1265,11 +1311,12 @@ const appLogic = {
                 appLogic.closeAllPanels();
                 appLogic.openNoteModal(id, note.title, !isOwner);
             };
+            if (!isOwner) { li.querySelector('.delete-list-btn').style.display = 'none'; }
             li.querySelector('.delete-list-btn').onclick = (e) => {
                 e.stopPropagation();
                 li.classList.add('list-item-removing');
                 setTimeout(() => {
-                    appLogic.deleteNoteDirectly(id);
+                    appLogic.deleteNoteDirectly(note.id);
                 }, 250);
             };
             list.appendChild(li);
