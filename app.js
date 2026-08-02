@@ -409,8 +409,9 @@ const appLogic = {
             const modal = document.getElementById('note-edit-modal');
             if (modal && modal.classList.contains('active')) {
                 const sectionId = modal.dataset.currentId;
+                const legacyId = modal.dataset.legacyId;
                 if (sectionId && appLogic.refreshModalFeed) {
-                    appLogic.refreshModalFeed(sectionId);
+                    appLogic.refreshModalFeed(sectionId, legacyId);
                 }
             }
         });
@@ -626,10 +627,32 @@ const appLogic = {
             });
         }, { rootMargin: '-10% 0px -80% 0px' });
 
+        // Keep a map of seen slugs to handle duplicate headers
+        const slugCounts = {};
+        
         headers.forEach((h, index) => {
-            const id = 'section-' + index;
-            h.id = id;
             const title = h.textContent.trim();
+            
+            // Generate a stable ID based on the header text to prevent shifting when content changes
+            let baseSlug = title.toLowerCase()
+                .replace(/[^a-z0-9а-яё]/gi, '-')
+                .replace(/-+/g, '-')
+                .replace(/^-|-$/g, '');
+            
+            if (!baseSlug) baseSlug = 'section';
+            
+            let id = baseSlug;
+            if (slugCounts[baseSlug]) {
+                id = baseSlug + '-' + slugCounts[baseSlug];
+                slugCounts[baseSlug]++;
+            } else {
+                slugCounts[baseSlug] = 1;
+            }
+            
+            // Fallback for backward compatibility (using index for existing notes if needed)
+            // But we'll primarily use the stable slug.
+            h.id = id;
+            h.dataset.legacyId = 'section-' + index;
             
             appState.headersData.push({ id, title, level: h.tagName.toLowerCase() });
 
@@ -646,10 +669,10 @@ const appLogic = {
             const actions = document.createElement('div');
             actions.className = 'header-actions';
             actions.innerHTML = `
-                <button class="action-btn btn-bookmark" data-id="${id}" onclick="app.toggleBookmark('${id}', '${title.replace(/'/g, "\\'")}')" aria-label="Закладка">
+                <button class="action-btn btn-bookmark" data-id="${id}" data-legacy-id="section-${index}" onclick="app.toggleBookmark('${id}', '${title.replace(/'/g, "\\'")}', 'section-${index}')" aria-label="Закладка">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
                 </button>
-                <button class="action-btn btn-note" data-id="${id}" onclick="app.openNoteModal('${id}', '${title.replace(/'/g, "\\'")}')" aria-label="Заметка">
+                <button class="action-btn btn-note" data-id="${id}" data-legacy-id="section-${index}" onclick="app.openNoteModal('${id}', '${title.replace(/'/g, "\\'")}', false, 'section-${index}')" aria-label="Заметка">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
                 </button>
             `;
@@ -663,12 +686,18 @@ const appLogic = {
 
     syncHeaderActionIcons: () => {
         document.querySelectorAll('.btn-bookmark').forEach(btn => {
-            const isBookmarked = appState.bookmarks.some(b => b.id === btn.dataset.id);
+            const isBookmarked = appState.bookmarks.some(b => {
+                const bId = b.sectionId || b.id.split('_')[0];
+                return bId === btn.dataset.id || bId === btn.dataset.legacyId;
+            });
             btn.classList.toggle('active-bookmark', isBookmarked);
         });
         
         document.querySelectorAll('.btn-note').forEach(btn => {
-            const hasNote = !!(appState.notes[btn.dataset.id] && appState.notes[btn.dataset.id].length > 0);
+            const hasNote = !!(
+                (appState.notes[btn.dataset.id] && appState.notes[btn.dataset.id].length > 0) ||
+                (btn.dataset.legacyId && appState.notes[btn.dataset.legacyId] && appState.notes[btn.dataset.legacyId].length > 0)
+            );
             btn.classList.toggle('active-note', hasNote);
         });
     },
@@ -981,8 +1010,11 @@ const appLogic = {
     },
 
     
-    openNoteModal: (id, title, isReadOnly = false) => {
-        const notesList = appState.notes[id] || [];
+    openNoteModal: (id, title, isReadOnly = false, legacyId = null) => {
+        let notesList = appState.notes[id] || [];
+        if (legacyId && appState.notes[legacyId]) {
+            notesList = [...notesList, ...appState.notes[legacyId]];
+        }
         
         // Sort all notes by createdAt ascending (fallback to updatedAt)
         const sortedNotes = [...notesList].sort((a, b) => (a.createdAt || a.updatedAt || 0) - (b.createdAt || b.updatedAt || 0));
@@ -1000,6 +1032,11 @@ const appLogic = {
         
         const modal = document.getElementById('note-edit-modal');
         modal.dataset.currentId = id;
+        if (legacyId) {
+            modal.dataset.legacyId = legacyId;
+        } else {
+            delete modal.dataset.legacyId;
+        }
         delete modal.dataset.editId;
         
         const othersContainer = document.getElementById('other-notes-container');
@@ -1077,8 +1114,11 @@ const appLogic = {
             document.getElementById('note-textarea').focus();
         }
     },
-        refreshModalFeed: (id) => {
-        const notesList = appState.notes[id] || [];
+        refreshModalFeed: (id, legacyId = null) => {
+        let notesList = appState.notes[id] || [];
+        if (legacyId && appState.notes[legacyId]) {
+            notesList = [...notesList, ...appState.notes[legacyId]];
+        }
         const sortedNotes = [...notesList].sort((a, b) => (a.createdAt || a.updatedAt || 0) - (b.createdAt || b.updatedAt || 0));
         const othersContainer = document.getElementById('other-notes-container');
         if (sortedNotes.length > 0) {
