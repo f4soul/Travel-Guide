@@ -1,4 +1,4 @@
-const CACHE_NAME = 'travel-guide-cache-v7';
+const CACHE_NAME = 'travel-guide-cache-v8';
 
 // Only precache files we are 100% sure exist at these exact URLs 
 // (the ones in the public directory and the CDN)
@@ -51,6 +51,14 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
     // We want to handle only GET requests
     if (event.request.method !== 'GET') return;
+    
+    // Do not cache API requests or Firebase/Firestore requests
+    const url = new URL(event.request.url);
+    if (url.hostname.includes('googleapis.com') || 
+        url.hostname.includes('firebase') || 
+        url.hostname.includes('gstatic.com')) {
+        return; 
+    }
 
     // Network-first strategy for config and markdown files to get updates if online
     if (event.request.url.includes('.md') || event.request.url.includes('trip-config.json')) {

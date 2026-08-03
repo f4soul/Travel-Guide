@@ -851,6 +851,36 @@ const appLogic = {
             });
         }
 
+        document.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                const textarea = document.getElementById('note-textarea');
+                if (document.activeElement === textarea) {
+                    appLogic.saveNote();
+                }
+            }
+            
+            if (e.key === 'Escape') {
+                const lightbox = document.querySelector('.lightbox-overlay');
+                if (lightbox && lightbox.style.opacity === '1') {
+                    lightbox.style.opacity = '0';
+                    lightbox.style.visibility = 'hidden';
+                    const imgEl = lightbox.querySelector('img');
+                    if (imgEl) imgEl.style.transform = 'scale(0.95)';
+                    return;
+                }
+                
+                const stack = document.getElementById('notes-stack');
+                if (stack && stack.classList.contains('pushed')) {
+                    appLogic.backToNotesList();
+                    return;
+                }
+                
+                if (appState.currentPanel) {
+                    appLogic.closeAllPanels();
+                }
+            }
+        });
+
         document.getElementById('theme-toggle').addEventListener('click', appLogic.toggleTheme);
         
         let touchStartX = 0;
