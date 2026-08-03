@@ -1115,9 +1115,22 @@ const appLogic = {
         
         if (!appState.currentPanel || appState.currentPanel !== 'notes') {
             appLogic.togglePanel('notes');
+            
+            const listScreen = stack.querySelector('.notes-screen-list');
+            const threadScreen = stack.querySelector('.notes-screen-thread');
+            
+            if (listScreen) listScreen.style.transition = 'none';
+            if (threadScreen) threadScreen.style.transition = 'none';
+            
+            stack.classList.add('pushed');
+            void stack.offsetWidth; // force reflow
+            
+            if (listScreen) listScreen.style.transition = '';
+            if (threadScreen) threadScreen.style.transition = '';
+        } else {
+            stack.classList.add('pushed');
         }
         
-        stack.classList.add('pushed');
         history.pushState({panel: 'note-thread'}, '');
     },
     editNoteInFeed: (noteId) => {
@@ -1561,7 +1574,6 @@ const appLogic = {
                 </div>
             `;
             li.onclick = () => {
-                appLogic.closeAllPanels();
                 appLogic.openNoteModal(data.sectionId, data.title, false, null, true);
             };
             
