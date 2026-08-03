@@ -193,9 +193,6 @@ const appLogic = {
                 }
             }, 1000);
         }
-        if (auth.currentUser?.uid && appState.username && appState.tripCode && localStorage.getItem('authorLinkPending') === 'true') {
-            appLogic.registerAuthor(appState.username, appState.tripCode);
-        }
         await appLogic.loadConfig();
         appLogic.initTheme();
         appLogic.initFontSize();
@@ -233,6 +230,9 @@ const appLogic = {
             }
         } else {
             authModal.classList.remove('active');
+            if (auth.currentUser?.uid) {
+                appLogic.registerAuthor(appState.username, appState.tripCode);
+            }
             appLogic.setupFirebaseListeners();
             document.getElementById('trip-code-display').style.display = 'inline-flex';
             document.getElementById('logout-btn').style.display = 'flex';
@@ -418,8 +418,8 @@ const appLogic = {
             });
             appLogic.renderNotesList();
             appLogic.syncHeaderActionIcons();
-            const modal = document.getElementById('note-edit-modal');
-            if (modal && modal.classList.contains('active')) {
+            const modal = document.getElementById('notes-stack');
+            if (modal && modal.classList.contains('pushed')) {
                 const sectionId = modal.dataset.currentId;
                 const legacyId = modal.dataset.legacyId;
                 if (sectionId && appLogic.refreshModalFeed) {
@@ -753,8 +753,8 @@ const appLogic = {
                 if (diffX > 0) {
                     // Swipe right
                     if (touchStartX < 40) {
-                        const noteModal = document.getElementById('note-edit-modal');
-                        if (noteModal && noteModal.classList.contains('active')) {
+                        const noteModal = document.getElementById('notes-stack');
+                        if (noteModal && noteModal.classList.contains('pushed')) {
                             // If they came from list, go back to list, else just close
                             const backBtn = document.getElementById('note-back-btn');
                             if (backBtn && backBtn.style.display !== 'none') {
@@ -775,8 +775,8 @@ const appLogic = {
             } else if (Math.abs(diffY) > Math.abs(diffX) && Math.abs(diffY) > threshold) {
                 // Vertical swipe down to close bottom panels and modals
                 if (diffY > 0) {
-                    const noteModal = document.getElementById('note-edit-modal');
-                    if (noteModal && noteModal.classList.contains('active')) {
+                    const noteModal = document.getElementById('notes-stack');
+                    if (noteModal && noteModal.classList.contains('pushed')) {
                         // Only close if not scrolling the notes container (or if it's already at the top)
                         const container = document.getElementById('other-notes-container');
                         const textarea = document.getElementById('note-textarea');
@@ -806,6 +806,15 @@ const appLogic = {
     },
 
     setupEventListeners: () => {
+        window.addEventListener('popstate', (e) => {
+            if (!e.state || e.state.panel !== 'note-thread') {
+                const stack = document.getElementById('notes-stack');
+                if (stack && stack.classList.contains('pushed')) {
+                    stack.classList.remove('pushed');
+                }
+            }
+        });
+        
         let isReadingProgressTicking = false;
         const scrollToTopBtn = document.getElementById('scroll-to-top');
         const updateReadingProgress = () => {
@@ -961,6 +970,13 @@ const appLogic = {
     },
 
     closeAllPanels: () => {
+        const stack = document.getElementById('notes-stack');
+        if (stack && stack.classList.contains('pushed')) {
+            stack.classList.remove('pushed');
+            if (history.state && history.state.panel === 'note-thread') {
+                history.back(); // Pop state so hardware back button stays consistent
+            }
+        }
         document.querySelectorAll('.panel, .side-panel').forEach(p => p.classList.remove('open'));
         document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
         const overlay = document.getElementById('toc-overlay');
@@ -969,26 +985,36 @@ const appLogic = {
         document.body.classList.remove('no-scroll'); document.documentElement.classList.remove('no-scroll');
     },
 
-    toggleBookmark: async (id, title) => {
+    toggleBookmark: async (idOrSectionId, title, legacyId = null) => {
         if (!appState.tripCode) return;
             if (!auth.currentUser) {
                 appLogic.showToast('Вы не авторизованы. Проверьте настройки Firebase.');
                 return;
             }
         
-        const bookmarkRef = doc(db, 'trips', appState.tripCode, 'bookmarks', id);
-        const existing = appState.bookmarks.find(b => b.id === id);
+        const uid = auth.currentUser.uid;
+        const sectionId = idOrSectionId.split('_')[0];
+        const newId = sectionId + '_' + uid;
+        
+        const existing = appState.bookmarks.find(b => 
+            b.authorId === uid && (
+                b.id === newId || 
+                b.id === sectionId || 
+                (legacyId && b.id === legacyId)
+            )
+        );
         
         try {
             if (existing) {
-                await deleteDoc(bookmarkRef);
+                await deleteDoc(doc(db, 'trips', appState.tripCode, 'bookmarks', existing.id));
                 appLogic.showToast('Удалено из закладок');
             } else {
-                await setDoc(bookmarkRef, {
+                await setDoc(doc(db, 'trips', appState.tripCode, 'bookmarks', newId), {
+                    sectionId: sectionId,
                     title,
                     authorName: appState.username,
                     authorKey: appState.username.trim().toLowerCase(),
-                    authorId: auth.currentUser?.uid || null,
+                    authorId: uid,
                     updatedAt: Date.now()
                 });
                 appLogic.showToast('Добавлено в закладки');
@@ -1032,13 +1058,13 @@ const appLogic = {
                     </button>
                 </div>
             `;
-            li.onclick = () => appLogic.scrollToSection(b.id);
+            li.onclick = () => appLogic.scrollToSection(b.sectionId || b.id.split('_')[0]);
             if (!isOwner) { li.querySelector('.delete-list-btn').style.display = 'none'; }
             li.querySelector('.delete-list-btn').onclick = (e) => {
                 e.stopPropagation();
                 li.classList.add('list-item-removing');
                 setTimeout(() => {
-                    appLogic.toggleBookmark(b.id, b.title);
+                    appLogic.toggleBookmark(b.sectionId || b.id.split('_')[0], b.title, b.id);
                 }, 250);
             };
             list.appendChild(li);
@@ -1047,10 +1073,6 @@ const appLogic = {
 
     
     openNoteModal: (id, title, isReadOnly = false, legacyId = null, fromList = false) => {
-        const backBtn = document.getElementById('note-back-btn');
-        if (backBtn) {
-            backBtn.style.display = fromList ? 'flex' : 'none';
-        }
         let notesList = appState.notes[id] || [];
         if (legacyId && appState.notes[legacyId]) {
             notesList = [...notesList, ...appState.notes[legacyId]];
@@ -1064,82 +1086,42 @@ const appLogic = {
         const attachBtn = document.getElementById('note-file-input').parentNode;
         if (attachBtn) attachBtn.style.display = 'block';
         
-        const saveBtn = document.querySelector('#note-edit-modal .btn-save');
+        const saveBtn = document.getElementById('btn-save-note');
         if (saveBtn) saveBtn.style.display = 'block';
         
         appState.isModalReadOnly = false;
         document.getElementById('note-modal-title').textContent = title || 'Заметки';
         
-        const modal = document.getElementById('note-edit-modal');
-        modal.dataset.currentId = id;
+        const stack = document.getElementById('notes-stack');
+        stack.dataset.currentId = id;
         if (legacyId) {
-            modal.dataset.legacyId = legacyId;
+            stack.dataset.legacyId = legacyId;
         } else {
-            delete modal.dataset.legacyId;
-        }
-        delete modal.dataset.editId;
-        
-        const othersContainer = document.getElementById('other-notes-container');
-        if (sortedNotes.length > 0) {
-            othersContainer.style.display = 'flex';
-            othersContainer.innerHTML = sortedNotes.map(n => {
-                let attHtml = '';
-                if (n.attachments && n.attachments.length > 0) {
-                    attHtml = '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">' + n.attachments.map(att => {
-                        if (att.type && att.type.startsWith('image/')) {
-                            return `<img src="${att.thumbnail || att.url}" style="width:40px;height:40px;object-fit:cover;border-radius:4px;cursor:pointer;" onclick="app.openLightbox('${att.url}')">`;
-                        } else {
-                            const action = att.isFirestore ? `onclick="app.downloadAttachment('${att.fileId}', '${att.name}', '${att.type}')"` : `href="${att.url}" target="_blank"`;
-                            const tag = att.isFirestore ? 'div' : 'a';
-                            return `<${tag} ${action} style="font-size:11px;padding:2px 4px;background:var(--bg-color);border:1px solid var(--border-color);border-radius:4px;cursor:pointer;text-decoration:none;color:var(--text-color);">📎 ${att.name}</${tag}>`;
-                        }
-                    }).join('') + '</div>';
-                }
-                
-                const isOwner = n.authorId === auth.currentUser?.uid || (n.authorName && appState.username && n.authorName.trim().toLowerCase() === appState.username.trim().toLowerCase());
-                const borderStyle = !isOwner ? 'border-left: 3px solid var(--accent-color);' : 'border-left: 3px solid #10b981;';
-                
-                let actionsHtml = '';
-                if (isOwner) {
-                    actionsHtml = `
-                        <div style="display: flex; gap: 8px; margin-top: 8px;">
-                            <button onclick="app.editNoteInFeed('${n.id}')" style="background:none; border:none; padding:0; color:var(--text-muted); cursor:pointer; font-size:12px; display:flex; align-items:center; gap:4px;">
-                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg> Изменить
-                            </button>
-                            <button onclick="app.deleteNoteDirectly('${n.id}')" style="background:none; border:none; padding:0; color:var(--text-muted); cursor:pointer; font-size:12px; display:flex; align-items:center; gap:4px;">
-                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg> Удалить
-                            </button>
-                        </div>
-                    `;
-                }
-
-                return `<div style="background: var(--card-bg); padding: 12px; border-radius: 8px; ${borderStyle} font-size: 14px; position: relative;">
-                    <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 6px; display: flex; justify-content: space-between;">
-                        <strong>${n.authorName}</strong>
-                        <span>${timeAgo(n.createdAt || n.updatedAt)}</span>
-                    </div>
-                    <div style="white-space: pre-wrap; word-wrap: break-word;">${appLogic.escapeHtml(n.text)}</div>
-                    ${attHtml}
-                    ${actionsHtml}
-                </div>`;
-            }).join('');
-            
-            // Scroll to bottom
-            setTimeout(() => {
-                othersContainer.scrollTop = othersContainer.scrollHeight;
-            }, 50);
-        } else {
-            othersContainer.style.display = 'none';
-            othersContainer.innerHTML = '';
+            delete stack.dataset.legacyId;
         }
         
-        appLogic.refreshModalFeed(id);
+        appLogic.refreshModalFeed(id, legacyId);
+        
+        if (isReadOnly) {
+            document.getElementById('note-textarea').readOnly = true;
+            if (attachBtn) attachBtn.style.display = 'none';
+            if (saveBtn) saveBtn.style.display = 'none';
+            appState.isModalReadOnly = true;
+        }
+        
+        appState.pendingAttachments = [];
+        appLogic.renderNoteAttachments();
         appLogic.cancelNoteEdit();
-        modal.classList.add('active');
-        document.body.classList.add('no-scroll'); document.documentElement.classList.add('no-scroll');
+        
+        if (!appState.currentPanel || appState.currentPanel !== 'notes') {
+            appLogic.togglePanel('notes');
+        }
+        
+        stack.classList.add('pushed');
+        history.pushState({panel: 'note-thread'}, '');
     },
     editNoteInFeed: (noteId) => {
-        const modal = document.getElementById('note-edit-modal');
+        const modal = document.getElementById('notes-stack');
         const sectionId = modal.dataset.currentId;
         const note = (appState.notes[sectionId] || []).find(n => n.id === noteId);
         
@@ -1210,7 +1192,7 @@ const appLogic = {
         }
     },
     cancelNoteEdit: () => {
-        const modal = document.getElementById('note-edit-modal');
+        const modal = document.getElementById('notes-stack');
         delete modal.dataset.editId;
         
         document.getElementById('note-textarea').value = '';
@@ -1405,13 +1387,14 @@ const appLogic = {
     },
 
     backToNotesList: () => {
-        appLogic.closeNoteModal();
-        appLogic.togglePanel('notes');
+        history.back();
     },
 
     closeNoteModal: () => {
-        document.getElementById('note-edit-modal').classList.remove('active');
-        if (!appState.currentPanel) document.body.classList.remove('no-scroll'); document.documentElement.classList.remove('no-scroll');
+        const stack = document.getElementById('notes-stack');
+        if (stack && stack.classList.contains('pushed')) {
+            stack.classList.remove('pushed');
+        }
     },
 
     deleteNoteDirectly: async (id, isRetry = false) => {
@@ -1420,7 +1403,7 @@ const appLogic = {
         try {
             await deleteDoc(noteRef);
             appLogic.showToast('Заметка удалена');
-            const modal = document.getElementById('note-edit-modal');
+            const modal = document.getElementById('notes-stack');
             if (modal && modal.dataset.editId === id) {
                 appLogic.cancelNoteEdit();
             }
@@ -1437,7 +1420,7 @@ const appLogic = {
 
     saveNote: async () => {
         try {
-            const modal = document.getElementById('note-edit-modal');
+            const modal = document.getElementById('notes-stack');
             const sectionId = modal.dataset.currentId;
             const editId = modal.dataset.editId;
             

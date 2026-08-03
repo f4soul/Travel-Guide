@@ -917,32 +917,51 @@ body {
 }
 .modal-overlay.active .modal-content { transform: translateY(0) scale(1); }
 
-/* Note Edit Bottom Sheet Modal */
-#note-edit-modal {
-    align-items: flex-end;
-}
-#note-edit-modal .modal-content {
+/* Notes Panel Stack */
+.notes-panel-stack {
+    position: relative;
     width: 100%;
-    max-width: 800px;
-    border-radius: 20px 20px 0 0;
-    padding: 24px 24px calc(24px + env(safe-area-inset-bottom, 0px));
-    height: 85dvh;
+    flex: 1;
+    height: 100%;
+    overflow: hidden;
+    display: flex;
+}
+.notes-screen-list, .notes-screen-thread {
+    position: absolute;
+    inset: 0;
     display: flex;
     flex-direction: column;
-    transform: translateY(100%);
-    box-shadow: 0 -5px 25px rgba(0,0,0,0.15);
+    width: 100%;
+    height: 100%;
+    transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+    background-color: var(--bg-color);
+    border-radius: 20px 20px 0 0;
 }
-#note-edit-modal.active .modal-content {
-    transform: translateY(0);
+.notes-screen-list {
+    transform: translateX(0);
 }
-#note-edit-modal textarea {
-    flex: 1;
-    min-height: 150px;
-    resize: none;
+.notes-screen-thread {
+    transform: translateX(100%);
+    z-index: 1;
+}
+.notes-panel-stack.pushed .notes-screen-list {
+    transform: translateX(-30%);
+}
+.notes-panel-stack.pushed .notes-screen-thread {
+    transform: translateX(0);
+}
+#note-textarea {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background: var(--surface-color);
+    color: var(--text-color);
     font-size: 16px;
-    line-height: 1.5;
+    outline: none;
+    font-family: inherit;
 }
-
+#note-textarea:focus { border-color: var(--accent-color); }
 .modal-content h3 { margin: 0 0 16px 0; font-size: 1.2em; }
 .modal-content textarea {
     width: 100%;
@@ -1112,11 +1131,11 @@ body {
     .side-panel {
         left: var(--sidebar-width);
         bottom: 0;
-        top: 0;
+        top: var(--header-height);
         width: 380px;
         max-width: calc(100vw - var(--sidebar-width));
-        height: 100dvh;
-        max-height: 100dvh;
+        height: calc(100dvh - var(--header-height));
+        max-height: calc(100dvh - var(--header-height));
         border-radius: 0;
         border-right: 1px solid var(--border-color);
         border-top: none;
@@ -1137,11 +1156,11 @@ body {
         position: absolute;
         left: var(--sidebar-width);
         bottom: 0;
-        top: 0;
+        top: var(--header-height);
         width: 380px;
         max-width: calc(100vw - var(--sidebar-width));
-        height: 100dvh;
-        max-height: 100dvh;
+        height: calc(100dvh - var(--header-height));
+        max-height: calc(100dvh - var(--header-height));
         border-radius: 0;
         border-right: 1px solid var(--border-color);
         transform: translateX(-100%);
@@ -1150,6 +1169,9 @@ body {
     }
     .panel.open .panel-container {
         transform: translateX(0);
+    }
+    .notes-screen-list, .notes-screen-thread {
+        border-radius: 0;
     }
     .panel-container .panel-header {
         border-radius: 0;
@@ -1330,3 +1352,5 @@ body.no-scroll, html.no-scroll { overflow: hidden; height: 100dvh; touch-action:
     .mobile-only { display: none !important; }
     .mobile-only-flex { display: none !important; }
 }
+
+.thread-content { overflow: hidden !important; }
