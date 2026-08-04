@@ -1,4 +1,4 @@
-const CACHE_NAME = 'travel-guide-cache-v8';
+const CACHE_NAME = 'travel-guide-cache-v9';
 
 // Only precache files we are 100% sure exist at these exact URLs 
 // (the ones in the public directory and the CDN)

@@ -1,3 +1,12 @@
+import '@fontsource/inter/400.css';
+import '@fontsource/inter/500.css';
+import '@fontsource/inter/600.css';
+import '@fontsource/literata/400.css';
+import '@fontsource/literata/400-italic.css';
+import '@fontsource/literata/600.css';
+import '@fontsource/literata/600-italic.css';
+import '@fontsource/literata/900-italic.css';
+
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInAnonymously } from 'firebase/auth';
 import { getFirestore, enableIndexedDbPersistence, collection, doc, onSnapshot, setDoc, addDoc, updateDoc, arrayUnion, deleteDoc, getDoc } from 'firebase/firestore';
