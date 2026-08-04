@@ -751,6 +751,7 @@ const appLogic = {
             const marker = document.createElement('div');
             marker.className = `minimap-marker ${headerInfo.level}`;
             marker.style.top = `${percentage}%`;
+            marker.dataset.title = headerInfo.title;
             
             // Interaction for tooltip
             let tooltipTimeout;
@@ -836,6 +837,33 @@ const appLogic = {
                 top: targetScroll - (window.innerHeight / 2),
                 behavior: isDragging ? 'auto' : 'smooth'
             });
+            
+            if (isDragging) {
+                const markers = Array.from(document.querySelectorAll('.minimap-marker'));
+                let closestMarker = null;
+                let minDistance = Infinity;
+                
+                markers.forEach(marker => {
+                    const markerRect = marker.getBoundingClientRect();
+                    const markerY = markerRect.top + markerRect.height / 2;
+                    const distance = Math.abs(clientY - markerY);
+                    if (distance < minDistance) {
+                        minDistance = distance;
+                        closestMarker = marker;
+                    }
+                });
+                
+                const tooltip = document.getElementById('minimap-tooltip');
+                if (tooltip && closestMarker) {
+                    const markerRect = closestMarker.getBoundingClientRect();
+                    tooltip.textContent = closestMarker.dataset.title;
+                    tooltip.style.top = `${markerRect.top + markerRect.height / 2}px`;
+                    tooltip.style.right = (parseFloat(minimap.style.right) || 24) + rect.width + 8 + 'px';
+                    tooltip.classList.add('show');
+                } else if (tooltip) {
+                    tooltip.classList.remove('show');
+                }
+            }
         };
         
         minimap.addEventListener('mousedown', (e) => {
@@ -855,6 +883,8 @@ const appLogic = {
             if (isDragging) {
                 isDragging = false;
                 minimap.classList.remove('active');
+                const tooltip = document.getElementById('minimap-tooltip');
+                if (tooltip) tooltip.classList.remove('show');
             }
         });
         
@@ -866,14 +896,17 @@ const appLogic = {
         
         window.addEventListener('touchmove', (e) => {
             if (isDragging) {
+                e.preventDefault();
                 scrollToY(e.touches[0].clientY);
             }
-        }, {passive: true});
+        }, {passive: false});
         
         window.addEventListener('touchend', () => {
             if (isDragging) {
                 isDragging = false;
                 setTimeout(() => { minimap.classList.remove('active'); }, 500);
+                const tooltip = document.getElementById('minimap-tooltip');
+                if (tooltip) tooltip.classList.remove('show');
             }
         });
     },
