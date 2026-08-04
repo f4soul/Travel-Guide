@@ -180,6 +180,15 @@ const appLogic = {
         document.documentElement.style.setProperty('--accent-color-dark', appState.config.accentColorDark);
     },
 
+    pluralize: (n, forms) => {
+        n = Math.abs(n) % 100;
+        const n1 = n % 10;
+        if (n > 10 && n < 20) return forms[2];
+        if (n1 > 1 && n1 < 5) return forms[1];
+        if (n1 === 1) return forms[0];
+        return forms[2];
+    },
+
     init: async () => {
         try {
             await signInAnonymously(auth);
@@ -727,8 +736,23 @@ const appLogic = {
                  behavior: 'smooth'
             });
 
-            el.classList.add('highlight-flash');
-            setTimeout(() => el.classList.remove('highlight-flash'), 2000);
+            let scrollTimeout;
+            const onScroll = () => {
+                clearTimeout(scrollTimeout);
+                scrollTimeout = setTimeout(() => {
+                    window.removeEventListener('scroll', onScroll);
+                    el.classList.add('highlight-flash');
+                    setTimeout(() => el.classList.remove('highlight-flash'), 2000);
+                }, 100);
+            };
+            window.addEventListener('scroll', onScroll);
+            
+            // Fallback if no scroll occurs (already at position)
+            scrollTimeout = setTimeout(() => {
+                window.removeEventListener('scroll', onScroll);
+                el.classList.add('highlight-flash');
+                setTimeout(() => el.classList.remove('highlight-flash'), 2000);
+            }, 150);
         }
     },
 
@@ -909,69 +933,161 @@ const appLogic = {
         
         const searchInput = document.getElementById('search-input');
         const searchResults = document.getElementById('search-results');
+        const searchClearBtn = document.getElementById('search-clear-btn');
+        const searchCount = document.getElementById('search-count');
         
-        searchInput.addEventListener('input', (e) => {
-            const query = e.target.value.toLowerCase().trim();
-            searchResults.innerHTML = '';
-            
-            if (query.length < 2) return;
+        const escapeRegExp = (string) => {
+            return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        };
 
-            const elements = document.getElementById('content').querySelectorAll('p, li, blockquote');
-            let matchCount = 0;
-
-            elements.forEach(el => {
-                if (matchCount > 30) return;
-                const text = el.textContent || '';
-                
-                if (text.toLowerCase().includes(query)) {
-                    matchCount++;
-                    
-                    let prev = el.previousElementSibling;
-                    let sectionTitle = 'Раздел';
-                    let sectionId = '';
-                    
-                    while (prev) {
-                        if (prev.tagName.match(/^H[1-3]$/)) {
-                            sectionTitle = prev.childNodes[0].textContent;
-                            sectionId = prev.id;
-                            break;
-                        }
-                        prev = prev.previousElementSibling;
-                    }
-
-                    const div = document.createElement('div');
-                    div.className = 'search-result-item';
-                    
-                    const index = text.toLowerCase().indexOf(query);
-                    const start = Math.max(0, index - 40);
-                    const end = Math.min(text.length, index + query.length + 40);
-                    let snippet = text.substring(start, end);
-                    if (start > 0) snippet = '...' + snippet;
-                    if (end < text.length) snippet = snippet + '...';
-
-                    const highlightRegex = new RegExp(`(${query})`, 'gi');
-                    snippet = snippet.replace(highlightRegex, '<strong style="color:var(--accent-color)">$1</strong>');
-
-                    div.innerHTML = `
-                        <div class="search-result-title">${sectionTitle}</div>
-                        <div class="search-result-text">${snippet}</div>
-                    `;
-                    
-                    div.onclick = () => {
-                        if (sectionId) {
-                            appLogic.scrollToSection(sectionId);
-                        } else {
-                            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                            appLogic.closeAllPanels();
-                        }
-                    };
-                    searchResults.appendChild(div);
-                }
+        if (searchClearBtn) {
+            searchClearBtn.addEventListener('click', () => {
+                searchInput.value = '';
+                searchResults.innerHTML = '';
+                searchClearBtn.style.display = 'none';
+                searchCount.style.display = 'none';
+                searchInput.focus();
             });
+        }
+        
+        let searchTimeout;
+        searchInput.addEventListener('input', (e) => {
+            clearTimeout(searchTimeout);
+            const query = e.target.value.toLowerCase().trim();
             
-            if (matchCount === 0) {
-                searchResults.innerHTML = '<div class="empty-state" style="display:block; padding: 20px;">Ничего не найдено</div>';
+            if (searchClearBtn) {
+                searchClearBtn.style.display = e.target.value.length > 0 ? 'flex' : 'none';
             }
+            
+            if (query.length < 2) {
+                searchResults.innerHTML = '';
+                searchCount.style.display = 'none';
+                return;
+            }
+
+            searchTimeout = setTimeout(() => {
+                searchResults.innerHTML = '';
+                
+                const elements = document.getElementById('content').querySelectorAll('p, li, blockquote, td, th');
+                let matchCount = 0;
+                let hasMore = false;
+                
+                const escapedQuery = escapeRegExp(query);
+                const highlightRegex = new RegExp(`(${escapedQuery})`, 'gi');
+
+                elements.forEach(el => {
+                    if (matchCount >= 30) {
+                        hasMore = true;
+                        return;
+                    }
+                    const text = el.textContent || '';
+                    
+                    if (text.toLowerCase().includes(query)) {
+                        matchCount++;
+                        
+                        let current = el;
+                        let sectionPath = [];
+                        let lastLevel = 4;
+                        
+                        while (current && current.id !== 'content') {
+                            let prev = current.previousElementSibling;
+                            while (prev) {
+                                if (prev.tagName && prev.tagName.match(/^H[1-3]$/i)) {
+                                    let level = parseInt(prev.tagName.substring(1));
+                                    if (level < lastLevel) {
+                                        let title = prev.childNodes[0] ? prev.childNodes[0].textContent : prev.textContent;
+                                        sectionPath.unshift({ title, level });
+                                        lastLevel = level;
+                                        if (level === 1) break;
+                                    }
+                                }
+                                prev = prev.previousElementSibling;
+                            }
+                            if (lastLevel === 1) break;
+                            current = current.parentElement;
+                        }
+
+                        const div = document.createElement('div');
+                        div.className = 'search-result-item';
+                        
+                        const index = text.toLowerCase().indexOf(query);
+                        const start = Math.max(0, index - 40);
+                        const end = Math.min(text.length, index + query.length + 40);
+                        let snippet = text.substring(start, end);
+                        if (start > 0) snippet = '...' + snippet;
+                        if (end < text.length) snippet = snippet + '...';
+
+                        snippet = snippet.replace(highlightRegex, '<strong style="color:var(--accent-color)">$1</strong>');
+
+                        let pathHtml = '';
+                        if (sectionPath.length === 0) {
+                            pathHtml = '<span style="color:var(--text-color); font-weight:600; font-size:14px;">Раздел</span>';
+                        } else {
+                            pathHtml = sectionPath.map((item, idx) => {
+                                if (idx === sectionPath.length - 1) {
+                                    return `<span style="color:var(--accent-color); font-weight:600; font-size:14px;">${item.title}</span>`;
+                                } else {
+                                    return `<span style="color:var(--text-muted); font-size:13px;">${item.title}</span>`;
+                                }
+                            }).join('<span style="color:var(--border-color); margin: 0 4px;">›</span>');
+                        }
+
+                        div.innerHTML = `
+                            <div class="search-result-title" style="margin-bottom:6px; display:flex; align-items:center; flex-wrap:wrap;">${pathHtml}</div>
+                            <div class="search-result-text">${snippet}</div>
+                        `;
+                        
+                        div.onclick = () => {
+                            appLogic.closeAllPanels();
+                            const headerOffset = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--header-height')) + 10;
+                            const elementPosition = el.getBoundingClientRect().top;
+                            const offsetPosition = elementPosition + window.pageYOffset - headerOffset;
+                            
+                            window.scrollTo({
+                                 top: offsetPosition,
+                                 behavior: 'smooth'
+                            });
+
+                            let scrollTimeout;
+                            const onScroll = () => {
+                                clearTimeout(scrollTimeout);
+                                scrollTimeout = setTimeout(() => {
+                                    window.removeEventListener('scroll', onScroll);
+                                    el.classList.add('search-flash');
+                                    setTimeout(() => el.classList.remove('search-flash'), 1500);
+                                }, 100);
+                            };
+                            window.addEventListener('scroll', onScroll);
+                            
+                            // Fallback if no scroll occurs (already at position)
+                            scrollTimeout = setTimeout(() => {
+                                window.removeEventListener('scroll', onScroll);
+                                el.classList.add('search-flash');
+                                setTimeout(() => el.classList.remove('search-flash'), 1500);
+                            }, 150);
+                        };
+                        searchResults.appendChild(div);
+                    }
+                });
+                
+                if (searchCount) {
+                    if (matchCount === 0) {
+                        searchCount.style.display = 'none';
+                    } else {
+                        searchCount.style.display = 'block';
+                        searchCount.textContent = `${matchCount} ${appLogic.pluralize(matchCount, ['совпадение', 'совпадения', 'совпадений'])}`;
+                    }
+                }
+                
+                if (matchCount === 0) {
+                    searchResults.innerHTML = '<div class="empty-state" style="display:block; padding: 20px;">Ничего не найдено</div>';
+                } else if (hasMore) {
+                    const moreDiv = document.createElement('div');
+                    moreDiv.style.cssText = 'text-align: center; color: var(--text-muted); font-size: 13px; padding: 12px; margin-top: 8px; border-top: 1px solid var(--border-color);';
+                    moreDiv.textContent = 'Показаны первые 30 результатов, уточните запрос';
+                    searchResults.appendChild(moreDiv);
+                }
+            }, 150);
         });
     },
 
