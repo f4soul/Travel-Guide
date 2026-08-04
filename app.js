@@ -703,6 +703,7 @@ const appLogic = {
         });
 
         appLogic.syncHeaderActionIcons();
+        setTimeout(() => appLogic.renderMinimap(), 300); // Give layout time to settle
     },
 
     syncHeaderActionIcons: () => {
@@ -720,6 +721,160 @@ const appLogic = {
                 (btn.dataset.legacyId && appState.notes[btn.dataset.legacyId] && appState.notes[btn.dataset.legacyId].length > 0)
             );
             btn.classList.toggle('active-note', hasNote);
+        });
+    },
+
+    renderMinimap: () => {
+        const markersContainer = document.getElementById('minimap-markers');
+        if (!markersContainer) return;
+        markersContainer.innerHTML = '';
+        
+        const docHeight = document.documentElement.scrollHeight;
+        if (docHeight <= 0) return;
+        
+        const minimap = document.getElementById('minimap');
+        let tooltip = document.getElementById('minimap-tooltip');
+        if (!tooltip) {
+            tooltip = document.createElement('div');
+            tooltip.id = 'minimap-tooltip';
+            tooltip.className = 'minimap-tooltip';
+            document.body.appendChild(tooltip);
+        }
+        
+        appState.headersData.forEach(headerInfo => {
+            const el = document.getElementById(headerInfo.id);
+            if (!el) return;
+            
+            const offsetTop = el.getBoundingClientRect().top + window.scrollY;
+            const percentage = (offsetTop / docHeight) * 100;
+            
+            const marker = document.createElement('div');
+            marker.className = `minimap-marker ${headerInfo.level}`;
+            marker.style.top = `${percentage}%`;
+            
+            // Interaction for tooltip
+            let tooltipTimeout;
+            const showTooltip = (e) => {
+                const rect = marker.getBoundingClientRect();
+                tooltip.textContent = headerInfo.title;
+                tooltip.style.top = `${rect.top + rect.height / 2}px`;
+                tooltip.style.right = (parseFloat(minimap.style.right) || 24) + minimap.getBoundingClientRect().width + 8 + 'px';
+                tooltip.classList.add('show');
+            };
+            const hideTooltip = () => {
+                tooltip.classList.remove('show');
+            };
+            
+            marker.addEventListener('mouseenter', showTooltip);
+            marker.addEventListener('mouseleave', hideTooltip);
+            marker.addEventListener('touchstart', (e) => {
+                tooltipTimeout = setTimeout(() => showTooltip(e), 300);
+            }, {passive: true});
+            marker.addEventListener('touchend', () => {
+                clearTimeout(tooltipTimeout);
+                setTimeout(hideTooltip, 1000);
+            }, {passive: true});
+            
+            markersContainer.appendChild(marker);
+        });
+        appLogic.updateMinimapViewport();
+        appLogic.positionMinimap();
+    },
+
+    updateMinimapViewport: () => {
+        const viewport = document.getElementById('minimap-viewport');
+        if (!viewport) return;
+        const docHeight = document.documentElement.scrollHeight;
+        const winHeight = window.innerHeight;
+        const scrollTop = window.scrollY;
+        
+        if (docHeight <= 0) return;
+        
+        const heightPercent = (winHeight / docHeight) * 100;
+        const topPercent = (scrollTop / docHeight) * 100;
+        
+        viewport.style.height = `${heightPercent}%`;
+        viewport.style.top = `${topPercent}%`;
+    },
+
+    positionMinimap: () => {
+        const minimap = document.getElementById('minimap');
+        const scrollToTopBtn = document.getElementById('scroll-to-top');
+        if (!minimap) return;
+        if (window.innerWidth >= 768) {
+            const markdownBody = document.querySelector('.markdown-body');
+            if (markdownBody) {
+                const textRight = markdownBody.getBoundingClientRect().right;
+                const computedRight = window.innerWidth - textRight - 24;
+                minimap.style.right = Math.max(4, computedRight) + 'px';
+                
+                if (scrollToTopBtn) {
+                    const minimapRight = parseFloat(minimap.style.right) || 24;
+                    const minimapWidth = minimap.getBoundingClientRect().width;
+                    scrollToTopBtn.style.right = (minimapRight + minimapWidth + 12) + 'px';
+                }
+            }
+        } else {
+            minimap.style.right = ''; // clear inline style to let CSS handle it
+            if (scrollToTopBtn) scrollToTopBtn.style.right = '';
+        }
+    },
+
+    initMinimap: () => {
+        const minimap = document.getElementById('minimap');
+        if (!minimap) return;
+        
+        let isDragging = false;
+        
+        const scrollToY = (clientY) => {
+            const rect = minimap.getBoundingClientRect();
+            let y = clientY - rect.top;
+            y = Math.max(0, Math.min(y, rect.height));
+            const percentage = y / rect.height;
+            const targetScroll = percentage * document.documentElement.scrollHeight;
+            window.scrollTo({
+                top: targetScroll - (window.innerHeight / 2),
+                behavior: isDragging ? 'auto' : 'smooth'
+            });
+        };
+        
+        minimap.addEventListener('mousedown', (e) => {
+            isDragging = true;
+            minimap.classList.add('active');
+            scrollToY(e.clientY);
+        });
+        
+        window.addEventListener('mousemove', (e) => {
+            if (isDragging) {
+                e.preventDefault();
+                scrollToY(e.clientY);
+            }
+        }, {passive: false});
+        
+        window.addEventListener('mouseup', () => {
+            if (isDragging) {
+                isDragging = false;
+                minimap.classList.remove('active');
+            }
+        });
+        
+        minimap.addEventListener('touchstart', (e) => {
+            isDragging = true;
+            minimap.classList.add('active');
+            scrollToY(e.touches[0].clientY);
+        }, {passive: true});
+        
+        window.addEventListener('touchmove', (e) => {
+            if (isDragging) {
+                scrollToY(e.touches[0].clientY);
+            }
+        }, {passive: true});
+        
+        window.addEventListener('touchend', () => {
+            if (isDragging) {
+                isDragging = false;
+                setTimeout(() => { minimap.classList.remove('active'); }, 500);
+            }
         });
     },
 
@@ -830,6 +985,18 @@ const appLogic = {
     },
 
     setupEventListeners: () => {
+        appLogic.initMinimap();
+        
+        let resizeTimeout;
+        const handleResize = () => {
+            clearTimeout(resizeTimeout);
+            resizeTimeout = setTimeout(() => {
+                appLogic.positionMinimap();
+            }, 100);
+        };
+        window.addEventListener('resize', handleResize);
+        window.addEventListener('orientationchange', handleResize);
+
         window.addEventListener('popstate', (e) => {
             if (!e.state || e.state.panel !== 'note-thread') {
                 const stack = document.getElementById('notes-stack');
@@ -841,6 +1008,7 @@ const appLogic = {
         
         let isReadingProgressTicking = false;
         const scrollToTopBtn = document.getElementById('scroll-to-top');
+        let minimapScrollTimeout;
         const updateReadingProgress = () => {
             const scrollTop = window.scrollY;
             const docHeight = document.documentElement.scrollHeight - window.innerHeight;
@@ -848,6 +1016,18 @@ const appLogic = {
             const bar = document.getElementById('reading-progress-bar');
             if (bar) bar.style.width = Math.min(100, Math.max(0, progress)) + '%';
             
+            appLogic.updateMinimapViewport();
+            const minimap = document.getElementById('minimap');
+            if (minimap && window.innerWidth < 768) {
+                minimap.classList.add('visible');
+                clearTimeout(minimapScrollTimeout);
+                minimapScrollTimeout = setTimeout(() => {
+                    if (!minimap.classList.contains('active')) {
+                        minimap.classList.remove('visible');
+                    }
+                }, 1500);
+            }
+
             if (scrollToTopBtn) {
                 if (scrollTop > 300) {
                     scrollToTopBtn.classList.add('visible');
