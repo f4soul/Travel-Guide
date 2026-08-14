@@ -70,7 +70,7 @@ export const TopNav = () => {
 
   return (
     <>
-      <header className="fixed top-0 left-0 right-0 h-[var(--header-height)] bg-[var(--bg-color)] border-b border-[var(--border-color)] flex items-center justify-between px-6 z-[100] md:left-[100px]">
+      <header className="fixed top-0 left-0 right-0 h-[var(--header-height)] pt-[env(safe-area-inset-top,0px)] transform-gpu bg-[var(--bg-color)] border-b border-[var(--border-color)] flex items-center justify-between px-6 z-[100] md:left-[100px]">
         <div className="flex items-center flex-1 min-w-0">
           <h1 className="text-[20px] font-bold tracking-[-0.025em] m-0 text-[var(--text-color)] truncate mr-3">Путеводитель</h1>
           

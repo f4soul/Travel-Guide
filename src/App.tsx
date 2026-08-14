@@ -207,7 +207,7 @@ function App() {
   return (
     <div className="min-h-[100dvh] bg-[var(--bg-color)] text-[var(--text-color)]">
       <MiniMap /><ScrollToTop />{tripCode && <><TopNav /><BottomNav /><SidePanel title={activePanel ? PANEL_TITLES[activePanel] : ''}>{activePanel === 'toc' && <TocPanel />}{activePanel === 'search' && <SearchPanel />}{activePanel === 'bookmarks' && <BookmarksPanel />}{activePanel === 'notes' && <NotesPanel />}</SidePanel></>}
-      <main className={tripCode ? 'pt-[72px] md:pl-[100px] w-full max-w-full relative' : 'w-full max-w-full relative'}>
+      <main className={tripCode ? 'pt-[var(--header-height)] md:pl-[100px] w-full max-w-full relative' : 'w-full max-w-full relative'}>
         {updateAvailable && <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[200] bg-[var(--surface-color)] border border-[var(--accent-color)] text-[var(--text-color)] px-4 py-3 rounded-xl shadow-lg flex items-center gap-4"><span className="text-sm font-medium">Доступна новая версия</span><button onClick={() => waitingWorker?.postMessage({ type: 'SKIP_WAITING' })} className="bg-[var(--accent-color)] text-white px-3 py-1.5 rounded-lg text-sm font-bold hover:opacity-90">Обновить</button></div>}
         {isLoadingGuide ? <div className="flex flex-col items-center justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-[var(--accent-color)] mb-4" /><p className="text-[var(--text-muted)]">Загрузка путеводителя…</p></div> : <MarkdownReader content={guideContent} />}
       </main>
