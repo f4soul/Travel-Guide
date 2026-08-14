@@ -26,7 +26,7 @@ export const BookmarksPanel = () => {
   }
 
   return (
-    <ul className="list-none p-4 m-0 h-full overflow-y-auto flex flex-col gap-3">
+    <ul className="list-none p-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))] m-0 h-full overflow-y-auto flex flex-col gap-3">
       {bookmarks.map((bookmark) => {
         const isOwner = isItemOwner(bookmark, userUid, userName);
         const sectionId = bookmark.sectionId || bookmark.id.split('_')[0];

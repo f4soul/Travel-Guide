@@ -31,7 +31,7 @@ export const TocPanel = () => {
   }
 
   return (
-    <ul ref={listRef} className="list-none p-4 m-0 h-full overflow-y-auto flex flex-col gap-3">
+    <ul ref={listRef} className="list-none p-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))] m-0 h-full overflow-y-auto flex flex-col gap-3">
       {headers.map((header) => {
         let liClasses = '';
         let btnClasses = 'block w-full text-left rounded-lg p-4 transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] no-underline cursor-pointer border hover:shadow-[0_2px_4px_rgba(0,0,0,0.05)]';

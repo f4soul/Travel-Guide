@@ -54,10 +54,19 @@ export const useAppStore = create<AppState>()(
       isAuthReady: false,
       setTheme: (theme) => {
         set({ theme });
+        let metaThemeColor = document.getElementById('theme-color-meta');
+        if (!metaThemeColor) {
+          metaThemeColor = document.createElement('meta');
+          metaThemeColor.id = 'theme-color-meta';
+          metaThemeColor.setAttribute('name', 'theme-color');
+          document.head.appendChild(metaThemeColor);
+        }
         if (theme === 'dark') {
           document.documentElement.classList.add('dark');
+          metaThemeColor.setAttribute('content', '#171412');
         } else {
           document.documentElement.classList.remove('dark');
+          metaThemeColor.setAttribute('content', '#faf8f5');
         }
       },
       setTripCode: (code) => set({ tripCode: code }),
@@ -74,10 +83,19 @@ export const useAppStore = create<AppState>()(
 
         // Apply theme on initial load
         if (state) {
+          let metaThemeColor = document.getElementById('theme-color-meta');
+          if (!metaThemeColor) {
+            metaThemeColor = document.createElement('meta');
+            metaThemeColor.id = 'theme-color-meta';
+            metaThemeColor.setAttribute('name', 'theme-color');
+            document.head.appendChild(metaThemeColor);
+          }
           if (state.theme === 'dark') {
             document.documentElement.classList.add('dark');
+            metaThemeColor.setAttribute('content', '#171412');
           } else {
             document.documentElement.classList.remove('dark');
+            metaThemeColor.setAttribute('content', '#faf8f5');
           }
         }
       }
