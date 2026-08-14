@@ -1,0 +1,330 @@
+import { create } from 'zustand';
+import { 
+  collection, 
+  doc, 
+  onSnapshot, 
+  query, 
+  orderBy 
+} from 'firebase/firestore';
+import { db } from '../lib/firebase';
+import { useAppStore } from './useAppStore';
+
+export interface Attachment {
+  fileId: string;
+  name: string;
+  type: string;
+  thumbnail?: string; // Short base64 preview for images
+}
+
+export interface Bookmark {
+  id: string;
+  sectionId?: string;
+  title: string;
+  authorId: string;
+  authorName: string;
+  authorKey?: string;
+  createdAt: number;
+}
+
+export interface Note {
+  id: string;
+  sectionId: string;
+  title: string;
+  text: string;
+  authorId: string;
+  authorName: string;
+  authorKey: string;
+  createdAt: number;
+  updatedAt: number;
+  attachments?: Attachment[];
+}
+
+interface DataState {
+  bookmarks: Bookmark[];
+  notes: Note[];
+  
+  // Subscriptions
+  subscribeToTripData: (tripCode: string) => () => void;
+  
+  // Actions
+  toggleBookmark: (sectionId: string, title: string) => Promise<void>;
+  addNote: (sectionId: string, title: string, text: string, attachments?: Attachment[]) => Promise<void>;
+  updateNote: (noteId: string, text: string, attachments?: Attachment[]) => Promise<void>;
+  deleteNote: (noteId: string) => Promise<void>;
+  uploadFileChunked: (file: File) => Promise<Attachment>;
+  getFileData: (fileId: string) => Promise<string | null>;
+}
+
+export const isItemOwner = (item: Note | Bookmark | undefined, userUid: string | null, userName: string | null) => {
+  if (!item || !userUid) return false;
+  if (item.authorId === userUid) return true;
+  if (!item.authorId) return true; // Legacy fallback
+  const currentKey = userName ? userName.trim().toLowerCase() : '';
+  if (currentKey && (item as any).authorKey && (item as any).authorKey === currentKey) return true;
+  if (currentKey && item.authorName && item.authorName.trim().toLowerCase() === currentKey) return true;
+  return false;
+};
+
+export const useDataStore = create<DataState>((set, get) => {
+  let unsubBookmarks: (() => void) | null = null;
+  let unsubNotes: (() => void) | null = null;
+
+  // We define helper functions outside for cleaner state
+  const getBase64 = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.readAsDataURL(file);
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = error => reject(error);
+    });
+  };
+
+  const getThumbnailBase64 = (file: File): Promise<string | undefined> => {
+    return new Promise((resolve) => {
+      if (!file.type.startsWith('image/')) {
+        resolve(undefined);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          let width = img.width;
+          let height = img.height;
+          const max = 150;
+          if (width > height) {
+            if (width > max) {
+              height *= max / width;
+              width = max;
+            }
+          } else {
+            if (height > max) {
+              width *= max / height;
+              height = max;
+            }
+          }
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, width, height);
+            resolve(canvas.toDataURL('image/jpeg', 0.6));
+          } else {
+            resolve(undefined);
+          }
+        };
+        img.onerror = () => resolve(undefined);
+        img.src = e.target?.result as string;
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  return {
+    bookmarks: [],
+    notes: [],
+
+    subscribeToTripData: (tripCode: string) => {
+      // Clear previous subscriptions
+      if (unsubBookmarks) unsubBookmarks();
+      if (unsubNotes) unsubNotes();
+
+      const bookmarksRef = collection(db, 'trips', tripCode, 'bookmarks');
+      const bookmarksQuery = query(bookmarksRef, orderBy('createdAt', 'desc'));
+      
+      unsubBookmarks = onSnapshot(bookmarksQuery, (snapshot) => {
+        const bookmarksData = snapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data()
+        })) as Bookmark[];
+        set({ bookmarks: bookmarksData });
+      }, (error) => {
+        console.error("Error fetching bookmarks:", error);
+      });
+
+      const notesRef = collection(db, 'trips', tripCode, 'notes');
+      const notesQuery = query(notesRef, orderBy('createdAt', 'desc'));
+      
+      unsubNotes = onSnapshot(notesQuery, (snapshot) => {
+        const notesData = snapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data()
+        })) as Note[];
+        set({ notes: notesData });
+      }, (error) => {
+        console.error("Error fetching notes:", error);
+      });
+
+      // Return cleanup function
+      return () => {
+        if (unsubBookmarks) unsubBookmarks();
+        if (unsubNotes) unsubNotes();
+      };
+    },
+
+    toggleBookmark: async (sectionId: string, title: string) => {
+      const state = useAppStore.getState();
+      if (!state.tripCode || !state.userUid) return;
+
+      const currentBookmarks = get().bookmarks;
+      
+      const newId = `${sectionId}_${state.userUid}`;
+      
+      // Allow checking for legacy bookmarks that might have just used sectionId
+      const existingBookmark = currentBookmarks.find(b => 
+        isItemOwner(b, state.userUid, state.userName) && (
+          b.id === newId || 
+          b.id === sectionId || 
+          b.sectionId === sectionId
+        )
+      );
+
+      try {
+        const { setDoc, deleteDoc } = await import('firebase/firestore');
+        if (existingBookmark) {
+          await deleteDoc(doc(db, 'trips', state.tripCode, 'bookmarks', existingBookmark.id));
+        } else {
+          // Use setDoc instead of addDoc to force the document ID to be newId
+          await setDoc(doc(db, 'trips', state.tripCode, 'bookmarks', newId), {
+            sectionId,
+            title,
+            authorId: state.userUid,
+            authorName: state.userName || 'Аноним',
+            authorKey: (state.userName || 'Аноним').trim().toLowerCase(),
+            createdAt: Date.now()
+          });
+        }
+      } catch (e) {
+        console.error("Error toggling bookmark:", e);
+      }
+    },
+
+    addNote: async (sectionId: string, title: string, text: string, attachments: Attachment[] = []) => {
+      const state = useAppStore.getState();
+      if (!state.tripCode || !state.userUid) return;
+
+      const notesRef = collection(db, 'trips', state.tripCode, 'notes');
+      try {
+        const { addDoc } = await import('firebase/firestore');
+        await addDoc(notesRef, {
+          sectionId,
+          title,
+          text,
+          authorId: state.userUid,
+          authorName: state.userName || 'Аноним',
+          authorKey: (state.userName || 'Аноним').trim().toLowerCase(),
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          attachments
+        });
+      } catch (e) {
+        console.error("Error adding note:", e);
+      }
+    },
+
+    updateNote: async (noteId: string, text: string, attachments: Attachment[] = []) => {
+      const state = useAppStore.getState();
+      const note = get().notes.find((item) => item.id === noteId);
+      if (!state.tripCode || !state.userUid || !isItemOwner(note, state.userUid, state.userName)) return;
+
+      const noteRef = doc(db, 'trips', state.tripCode, 'notes', noteId);
+      try {
+        const { updateDoc } = await import('firebase/firestore');
+        await updateDoc(noteRef, {
+          text,
+          attachments,
+          updatedAt: Date.now()
+        });
+      } catch (e) {
+        console.error("Error updating note:", e);
+      }
+    },
+
+    deleteNote: async (noteId: string) => {
+      const state = useAppStore.getState();
+      const note = get().notes.find((item) => item.id === noteId);
+      if (!state.tripCode || !state.userUid || !isItemOwner(note, state.userUid, state.userName)) return;
+
+      const noteRef = doc(db, 'trips', state.tripCode, 'notes', noteId);
+      try {
+        const { deleteDoc } = await import('firebase/firestore');
+        await deleteDoc(noteRef);
+      } catch (e) {
+        console.error("Error deleting note:", e);
+      }
+    },
+
+    uploadFileChunked: async (file: File): Promise<Attachment> => {
+      const state = useAppStore.getState();
+      if (!state.tripCode || !state.userUid) throw new Error("No trip code or user UID");
+
+      const fileId = Date.now() + '_' + Math.random().toString(36).substring(2, 7);
+      const base64 = await getBase64(file);
+      const thumbnail = await getThumbnailBase64(file);
+      const chunkSize = 800000;
+      const numChunks = Math.ceil(base64.length / chunkSize);
+      
+      const { setDoc } = await import('firebase/firestore');
+      
+      const fileRef = doc(db, 'trips', state.tripCode, 'files', fileId);
+      
+      for (let c = 0; c < numChunks; c++) {
+        const chunkRef = doc(db, 'trips', state.tripCode, 'files', fileId, 'chunks', c.toString());
+        await setDoc(chunkRef, { 
+            data: base64.substring(c * chunkSize, (c + 1) * chunkSize), 
+            authorId: state.userUid,
+            authorName: state.userName || 'Аноним',
+            authorKey: (state.userName || 'Аноним').trim().toLowerCase()
+        });
+      }
+      
+      await setDoc(fileRef, {
+        name: file.name,
+        type: file.type,
+        numChunks: numChunks,
+        authorId: state.userUid,
+        authorName: state.userName || 'Аноним',
+        authorKey: (state.userName || 'Аноним').trim().toLowerCase(),
+        createdAt: Date.now()
+      });
+
+      return {
+        fileId,
+        name: file.name,
+        type: file.type,
+        thumbnail
+      };
+    },
+
+    getFileData: async (fileId: string): Promise<string | null> => {
+      const state = useAppStore.getState();
+      if (!state.tripCode) return null;
+
+      try {
+        const { getDoc } = await import('firebase/firestore');
+        const fileRef = doc(db, 'trips', state.tripCode, 'files', fileId);
+        const fileDoc = await getDoc(fileRef);
+        
+        if (!fileDoc.exists()) {
+            return null;
+        }
+        
+        const numChunks = fileDoc.data().numChunks;
+        let base64 = '';
+        
+        for (let i = 0; i < numChunks; i++) {
+            const chunkDoc = await getDoc(doc(db, 'trips', state.tripCode, 'files', fileId, 'chunks', i.toString()));
+            if (chunkDoc.exists()) {
+                base64 += chunkDoc.data().data;
+            }
+        }
+        
+        return base64;
+      } catch (error) {
+        console.error("Error fetching file data:", error);
+        return null;
+      }
+    }
+  };
+});

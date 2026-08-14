@@ -1,4 +1,4 @@
-const CACHE_NAME = 'travel-guide-cache-v9';
+const CACHE_NAME = 'travel-guide-cache-v16';
 
 // Only precache files we are 100% sure exist at these exact URLs 
 // (the ones in the public directory and the CDN)
@@ -15,11 +15,11 @@ const ASSETS_TO_CACHE = [
     '/icons/icon-192.png',
     '/icons/icon-512.png',
     '/icons/icon-192-maskable.png',
-    '/icons/icon-512-maskable.png',
-    'https://cdn.jsdelivr.net/npm/marked/marked.min.js'
+    '/icons/icon-512-maskable.png'
 ];
 
 self.addEventListener('install', (event) => {
+    self.skipWaiting();
     event.waitUntil(
         caches.open(CACHE_NAME)
             .then((cache) => {
@@ -60,8 +60,8 @@ self.addEventListener('fetch', (event) => {
         return; 
     }
 
-    // Network-first strategy for config and markdown files to get updates if online
-    if (event.request.url.includes('.md') || event.request.url.includes('trip-config.json')) {
+    // Network-first strategy for config, markdown, and index.html
+    if (event.request.url.includes('.md') || event.request.url.includes('trip-config.json') || event.request.mode === 'navigate' || event.request.url.endsWith('/') || event.request.url.endsWith('index.html')) {
         event.respondWith(
             fetch(event.request)
                 .then((response) => {

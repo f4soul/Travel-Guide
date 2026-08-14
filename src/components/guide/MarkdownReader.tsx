@@ -1,0 +1,252 @@
+import { useMemo, useState, useEffect, useRef } from 'react';
+import { marked } from 'marked';
+import DOMPurify from 'dompurify';
+import parse, { domToReact, Element } from 'html-react-parser';
+import { useUiStore, HeaderItem } from '../../store/useUiStore';
+import { useDataStore } from '../../store/useDataStore';
+import { copyToClipboard, showToast } from '../../lib/toast';
+
+interface MarkdownReaderProps {
+  content: string;
+}
+
+const HeaderActions = ({ id, legacyId, title }: { id: string, legacyId: string, title: string }) => {
+  const { bookmarks, notes, toggleBookmark } = useDataStore();
+  const { openNoteThread } = useUiStore();
+
+  const isBookmarked = bookmarks.some(b => 
+    b.sectionId === id || b.sectionId === legacyId || b.id === id || b.id === legacyId || (b.id && b.id.startsWith(id + '_'))
+  );
+
+  const sectionNotes = notes.filter(n => 
+    n.sectionId === id || (legacyId && n.sectionId === legacyId)
+  );
+
+  const count = sectionNotes.length;
+
+  return (
+    <div className="header-actions" data-panel-trigger="true">
+      <button 
+        className={`action-btn btn-bookmark ${isBookmarked ? 'active-bookmark' : ''}`}
+        aria-label="Закладка" 
+        title="Добавить в закладки"
+        onClick={(e) => { 
+          e.preventDefault(); 
+          e.stopPropagation(); 
+          toggleBookmark(id, title); 
+          showToast(isBookmarked ? 'Удалено из закладок' : 'Добавлено в закладки');
+        }}
+      >
+        <svg className="w-5 h-5 sm:w-[18px] sm:h-[18px]" viewBox="0 0 24 24" fill={isBookmarked ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+        </svg>
+      </button>
+
+      <button 
+        className={`action-btn btn-note ${count > 0 ? 'active-note' : ''}`}
+        aria-label="Заметка" 
+        title="Открыть заметки"
+        onClick={(e) => { e.preventDefault(); e.stopPropagation(); openNoteThread({ id, legacyId, title }); }}
+      >
+        <svg className="w-5 h-5 sm:w-[18px] sm:h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+          <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+        </svg>
+        {count > 0 && (
+          <span className="note-count-badge">{count > 9 ? '9+' : count.toString()}</span>
+        )}
+      </button>
+    </div>
+  );
+};
+
+const extractTextFromNode = (node: any): string => {
+  if (node.type === 'text') return node.data || '';
+  if (node.children) {
+    return node.children.map(extractTextFromNode).join('');
+  }
+  return '';
+};
+
+export const MarkdownReader = ({ content }: MarkdownReaderProps) => {
+  const [readingTime, setReadingTime] = useState(1);
+  const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const { setHeaders, setActiveSectionId } = useUiStore();
+
+  const { reactContent, extractedHeaders } = useMemo(() => {
+    marked.setOptions({ breaks: true });
+    const rawHtml = marked.parse(content) as string;
+    
+    // Calculate reading time (~220 words per minute)
+    const textOnly = content
+      .replace(/<[^>]*>?/gm, '')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/[#*`_~>-]/g, '')
+      .trim();
+    const wordCount = textOnly.split(/\s+/).filter(w => w.length > 0).length;
+    const estimatedTime = Math.max(1, Math.ceil(wordCount / 220));
+    setReadingTime(estimatedTime);
+
+    const safeHtml = DOMPurify.sanitize(rawHtml, {
+      ADD_ATTR: ['target', 'id', 'data-id', 'data-legacy-id', 'data-title']
+    });
+
+    let headerIndex = 0;
+    const headers: HeaderItem[] = [];
+    const slugCounts: Record<string, number> = {};
+
+    const options: any = {
+      replace: (domNode: any) => {
+        // Intercept Headers
+        if (domNode instanceof Element && ['h1', 'h2', 'h3', 'h4'].includes(domNode.name)) {
+          const level = parseInt(domNode.name[1], 10);
+          const plainText = extractTextFromNode(domNode);
+
+          let baseSlug = plainText.toLowerCase()
+            .replace(/[^a-z0-9а-яё]/gi, '-')
+            .replace(/-+/g, '-')
+            .replace(/^-|-$/g, '');
+            
+          if (!baseSlug) baseSlug = `section-${headerIndex}`;
+          
+          let id = baseSlug;
+          if (slugCounts[baseSlug]) {
+            id = `${baseSlug}-${slugCounts[baseSlug]}`;
+            slugCounts[baseSlug]++;
+          } else {
+            slugCounts[baseSlug] = 1;
+          }
+
+          const legacyId = `section-${headerIndex}`;
+          headers.push({ id, title: plainText, level });
+          headerIndex++;
+
+          const Tag = domNode.name as any;
+          return (
+            <Tag id={id} data-legacy-id={legacyId} className="relative group">
+              {domToReact(domNode.children as any, options)}
+              <HeaderActions id={id} legacyId={legacyId} title={plainText} />
+            </Tag>
+          );
+        }
+
+        // Intercept Images for Lightbox
+        if (domNode instanceof Element && domNode.name === 'img') {
+          return (
+            <img
+              {...domNode.attribs}
+              onClick={() => setLightboxImage({ src: domNode.attribs.src || '', alt: domNode.attribs.alt || 'Изображение' })}
+              className={`${domNode.attribs.class || ''} cursor-zoom-in hover:opacity-95 transition-opacity`.trim()}
+            />
+          );
+        }
+
+        // Intercept Text for Chinese Characters (cn-copy)
+        if (domNode.type === 'text' && domNode.data) {
+          // Ignore parent elements that shouldn't be processed for cn-copy
+          if (domNode.parent && domNode.parent instanceof Element) {
+             const parentTag = domNode.parent.name.toLowerCase();
+             if (['code', 'a', 'button', 'script', 'style', 'pre'].includes(parentTag)) {
+                 return domNode.data;
+             }
+          }
+          
+          const cnRegex = /([\u4E00-\u9FFF]+)/;
+          if (cnRegex.test(domNode.data)) {
+            const parts = domNode.data.split(cnRegex);
+            return (
+              <>
+                {parts.map((part: string, i: number) => {
+                  if (/^[\u4E00-\u9FFF]+$/.test(part)) {
+                    return (
+                      <span 
+                        key={i} 
+                        className="cn-copy cursor-pointer relative" 
+                        title="Нажмите, чтобы скопировать"
+                        onClick={(e) => { e.stopPropagation(); copyToClipboard(part, `Скопировано: ${part}`); }}
+                      >
+                        {part}
+                      </span>
+                    );
+                  }
+                  return part;
+                })}
+              </>
+            );
+          }
+        }
+      }
+    };
+
+    const parsed = parse(safeHtml, options);
+    return { reactContent: parsed, extractedHeaders: headers };
+  }, [content]);
+
+  useEffect(() => {
+    setHeaders(extractedHeaders);
+  }, [extractedHeaders, setHeaders]);
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+    
+    const headers = Array.from(containerRef.current.querySelectorAll('h1, h2, h3, h4'));
+    if (headers.length === 0) return;
+
+    let rafId: number | null = null;
+    const handleScroll = () => {
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        let currentActiveId = headers[0].id;
+        const cutoff = 120; // sticky header + some padding
+        
+        for (let i = 0; i < headers.length; i++) {
+          const rect = headers[i].getBoundingClientRect();
+          if (rect.top <= cutoff) {
+            currentActiveId = headers[i].id;
+          } else {
+            break;
+          }
+        }
+        
+        setActiveSectionId(currentActiveId);
+      });
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    // Run once on mount to set initial state
+    handleScroll();
+
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
+  }, [reactContent, setActiveSectionId]);
+
+  return (
+    <div className="relative">
+      <div ref={containerRef} className="markdown-body">
+        <div className="reading-meta">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <polyline points="12 6 12 12 16 14"></polyline>
+          </svg>
+          <span>Время чтения: ~{readingTime} мин</span>
+        </div>
+        {reactContent}
+      </div>
+
+      {lightboxImage && (
+        <button
+          type="button"
+          className="fixed inset-0 z-[300] flex items-center justify-center bg-black/90 p-4 cursor-zoom-out border-none"
+          onClick={() => setLightboxImage(null)}
+          aria-label="Закрыть просмотр изображения"
+        >
+          <img src={lightboxImage.src} alt={lightboxImage.alt} className="max-w-full max-h-full object-contain" />
+        </button>
+      )}
+    </div>
+  );
+};

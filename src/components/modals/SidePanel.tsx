@@ -1,0 +1,111 @@
+import { useEffect, useRef } from 'react';
+import { X, ChevronLeft } from 'lucide-react';
+import { useUiStore } from '../../store/useUiStore';
+import { useIsDesktop } from '../../hooks/useIsDesktop';
+
+interface SidePanelProps {
+  title: string;
+  children: React.ReactNode;
+}
+
+export const SidePanel = ({ title, children }: SidePanelProps) => {
+  const { activePanel, closePanel, openNotesList, activeNoteSection } = useUiStore();
+  const isOpen = activePanel !== null;
+  const isDesktop = useIsDesktop();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const justOpenedRef = useRef<boolean>(false);
+
+  // Prevent background scrolling only for the mobile bottom sheet.
+  useEffect(() => {
+    if (isOpen && !isDesktop) {
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = '';
+    }
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [isOpen, isDesktop]);
+
+  // Desktop panels retain the legacy behavior: clicking outside closes the panel.
+  useEffect(() => {
+    if (!isOpen) return;
+    justOpenedRef.current = true;
+    const timer = setTimeout(() => {
+      justOpenedRef.current = false;
+    }, 0);
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (justOpenedRef.current) {
+        justOpenedRef.current = false;
+        return;
+      }
+      if (!isDesktop) return;
+      const target = event.target as Node;
+      const element = event.target as Element;
+      if (
+        panelRef.current?.contains(target) ||
+        element.closest('[data-panel-navigation], .header-actions') ||
+        !document.contains(target) // Ignore clicks on elements that were unmounted
+      ) return;
+      closePanel();
+    };
+    document.addEventListener('click', handleClickOutside);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('click', handleClickOutside);
+    };
+  }, [isOpen, closePanel, isDesktop]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closePanel();
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [isOpen, closePanel]);
+
+  return (
+    <>
+      {/* Overlay */}
+      <div 
+        className={`
+          fixed inset-0 bg-black/50 backdrop-blur-[2px] z-[200] transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]
+          ${isOpen ? 'opacity-100 visible' : 'opacity-0 invisible'}
+          md:bg-transparent md:backdrop-blur-none md:pointer-events-none md:z-[99]
+        `}
+        onClick={() => closePanel()}
+      />
+
+      {/* Panel Container */}
+      <div ref={panelRef} className={`side-panel ${isOpen ? 'is-open' : ''}`}>
+        
+        <div className="flex items-center justify-between px-6 h-[var(--header-height)] border-b border-[var(--border-color)] bg-[var(--bg-color)] rounded-t-[20px] md:rounded-none shrink-0">
+          {activePanel === 'notes' && activeNoteSection ? (
+            <button 
+              onClick={() => openNotesList()}
+              className="flex items-center gap-1.5 bg-transparent border-none text-[var(--text-color)] p-0 cursor-pointer hover:opacity-80 transition-opacity font-semibold text-[18px] leading-none"
+            >
+              <ChevronLeft className="w-6 h-6 -ml-2 shrink-0" />
+              <span className="truncate max-w-[200px] md:max-w-[280px]">{activeNoteSection.title}</span>
+            </button>
+          ) : (
+            <h2 className="text-[18px] font-bold m-0 text-[var(--text-color)] leading-none">{title}</h2>
+          )}
+          <button 
+            onClick={() => closePanel()}
+            aria-label="Закрыть панель"
+            className="w-8 h-8 p-0 flex items-center justify-center rounded-full hover:bg-[var(--surface-color)] text-[var(--text-muted)] transition-colors border-none bg-transparent cursor-pointer shrink-0"
+          >
+            <X className="w-6 h-6" />
+          </button>
+        </div>
+
+        <div className="flex-1 flex flex-col overflow-hidden relative">
+          {children}
+        </div>
+      </div>
+    </>
+  );
+};
