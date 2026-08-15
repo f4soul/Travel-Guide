@@ -214,6 +214,7 @@
     padding: 16px;
     border-radius: 8px;
     border: 1px solid var(--border-color);
+    margin-bottom: 1.25em;
   }
   .markdown-body img {
     max-width: 100%;

@@ -1,12 +1,10 @@
 {
-  "projectId": "fluid-influence-gt8c4",
-  "appId": "1:559480284453:web:cbca97ac3cbb879200e6cc",
-  "apiKey": "AIzaSyB4B7PSXBFqmKey-l_m0oz4gyL7MEgFsPY",
-  "authDomain": "fluid-influence-gt8c4.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-remixtravelguide-d518c323-4963-4cef-844b-679370aeeae2",
-  "storageBucket": "fluid-influence-gt8c4.firebasestorage.app",
-  "messagingSenderId": "559480284453",
-  "measurementId": "",
-  "oAuthClientId": "559480284453-j1ld9cmtusn7di46f2vg79ffikc01jic.apps.googleusercontent.com",
-  "recaptchaSiteKey": ""
+  "projectId": "f4soul-guidebook",
+  "appId": "1:323718244845:web:af0a36f101efe995e81fe4",
+  "apiKey": "AIzaSyBZwBvySU8HGxEGlUpkVbqOcbwv0SDG-hU",
+  "authDomain": "f4soul-guidebook.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "f4soul-guidebook.firebasestorage.app",
+  "messagingSenderId": "323718244845",
+  "measurementId": "G-CCKLD49719"
 }
