@@ -23,6 +23,7 @@ export interface Bookmark {
   authorId: string;
   authorName: string;
   authorKey?: string;
+  authorColor?: string;
   createdAt: number;
 }
 
@@ -34,9 +35,11 @@ export interface Note {
   authorId: string;
   authorName: string;
   authorKey: string;
+  authorColor?: string;
   createdAt: number;
   updatedAt: number;
   attachments?: Attachment[];
+  location?: { lat: number, lng: number, name?: string };
 }
 
 interface DataState {
@@ -48,7 +51,7 @@ interface DataState {
   
   // Actions
   toggleBookmark: (sectionId: string, title: string) => Promise<void>;
-  addNote: (sectionId: string, title: string, text: string, attachments?: Attachment[]) => Promise<void>;
+  addNote: (sectionId: string, title: string, text: string, attachments?: Attachment[], location?: { lat: number, lng: number, name?: string } | null) => Promise<void>;
   updateNote: (noteId: string, text: string, attachments?: Attachment[]) => Promise<void>;
   deleteNote: (noteId: string) => Promise<void>;
   uploadFileChunked: (file: File) => Promise<Attachment>;
@@ -140,7 +143,7 @@ export const useDataStore = create<DataState>((set, get) => {
         })) as Bookmark[];
         set({ bookmarks: bookmarksData });
       }, (error) => {
-        console.error("Error fetching bookmarks:", error);
+        console.warn("Error fetching bookmarks:", error);
       });
 
       const notesRef = collection(db, 'trips', tripCode, 'notes');
@@ -153,7 +156,7 @@ export const useDataStore = create<DataState>((set, get) => {
         })) as Note[];
         set({ notes: notesData });
       }, (error) => {
-        console.error("Error fetching notes:", error);
+        console.warn("Error fetching notes:", error);
       });
 
       // Return cleanup function
@@ -165,7 +168,11 @@ export const useDataStore = create<DataState>((set, get) => {
 
     toggleBookmark: async (sectionId: string, title: string) => {
       const state = useAppStore.getState();
-      if (!state.tripCode || !state.userUid) return;
+      if (!state.tripCode || !state.userUid) {
+        console.warn("Missing tripCode or userUid", state.tripCode, state.userUid);
+        import('../lib/toast').then(({ showToast }) => showToast('Ошибка: не удалось авторизоваться'));
+        return;
+      }
 
       const currentBookmarks = get().bookmarks;
       
@@ -192,34 +199,38 @@ export const useDataStore = create<DataState>((set, get) => {
             authorId: state.userUid,
             authorName: state.userName || 'Аноним',
             authorKey: (state.userName || 'Аноним').trim().toLowerCase(),
+            authorColor: state.userColor || '#f87171',
             createdAt: Date.now()
           });
         }
       } catch (e) {
-        console.error("Error toggling bookmark:", e);
+        console.warn("Error toggling bookmark:", e);
       }
     },
 
-    addNote: async (sectionId: string, title: string, text: string, attachments: Attachment[] = []) => {
+    addNote: async (sectionId: string, title: string, text: string, attachments: Attachment[] = [], location: { lat: number, lng: number, name?: string } | null = null) => {
       const state = useAppStore.getState();
       if (!state.tripCode || !state.userUid) return;
 
       const notesRef = collection(db, 'trips', state.tripCode, 'notes');
       try {
         const { addDoc } = await import('firebase/firestore');
-        await addDoc(notesRef, {
+        const noteData: any = {
           sectionId,
           title,
           text,
           authorId: state.userUid,
           authorName: state.userName || 'Аноним',
           authorKey: (state.userName || 'Аноним').trim().toLowerCase(),
+          authorColor: state.userColor || '#f87171',
           createdAt: Date.now(),
           updatedAt: Date.now(),
           attachments
-        });
+        };
+        if (location) noteData.location = location;
+        await addDoc(notesRef, noteData);
       } catch (e) {
-        console.error("Error adding note:", e);
+        console.warn("Error adding note:", e);
       }
     },
 
@@ -237,7 +248,7 @@ export const useDataStore = create<DataState>((set, get) => {
           updatedAt: Date.now()
         });
       } catch (e) {
-        console.error("Error updating note:", e);
+        console.warn("Error updating note:", e);
       }
     },
 
@@ -251,7 +262,7 @@ export const useDataStore = create<DataState>((set, get) => {
         const { deleteDoc } = await import('firebase/firestore');
         await deleteDoc(noteRef);
       } catch (e) {
-        console.error("Error deleting note:", e);
+        console.warn("Error deleting note:", e);
       }
     },
 
@@ -322,7 +333,7 @@ export const useDataStore = create<DataState>((set, get) => {
         
         return base64;
       } catch (error) {
-        console.error("Error fetching file data:", error);
+        console.warn("Error fetching file data:", error);
         return null;
       }
     }

@@ -1,29 +1,35 @@
-import { Book, Search, Bookmark, MessageSquare } from 'lucide-react';
+import { Book, Search, Bookmark, MessageSquare, Map } from "lucide-react";
 import { useUiStore, PanelType } from '../../store/useUiStore';
+import { useIsDesktop } from '../../hooks/useIsDesktop';
 
 interface NavItemProps {
   icon: React.ReactNode;
   label: string;
   onClick: () => void;
   isActive?: boolean;
+  hint?: string;
 }
 
 const NavItem = ({ icon, label, onClick, isActive }: NavItemProps) => (
   <button aria-label={label} 
     onClick={onClick}
-    className={`bg-none border-none flex flex-col items-center justify-center text-[10px] font-bold uppercase tracking-[0.05em] p-0 cursor-pointer transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] active:scale-[0.92] gap-1 md:gap-2 ${
+    className={`bg-none border-none flex flex-col items-center justify-center p-0 cursor-pointer transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] active:scale-[0.92] gap-1 md:gap-2 shrink-0 min-w-[50px] md:min-w-0 md:w-full ${
       isActive ? 'text-[var(--accent-color)] opacity-100' : 'text-[var(--text-muted)] opacity-70 hover:opacity-100'
     }`}
   >
-    <div className={`w-5 h-5 [&>svg]:w-full [&>svg]:h-full ${isActive ? '[&>svg]:stroke-[2px]' : '[&>svg]:stroke-[2px]'}`}>
+    <div className={`w-5 h-5 md:w-5 md:h-5 [&>svg]:w-full [&>svg]:h-full ${isActive ? '[&>svg]:stroke-[2.5px]' : '[&>svg]:stroke-[2px]'}`}>
       {icon}
     </div>
-    <span>{label}</span>
+    <span className="inline text-[9px] md:text-[10px] font-medium md:font-bold md:uppercase tracking-tight md:tracking-[0.05em] leading-none text-center">
+      {label}
+    </span>
   </button>
 );
 
 export const BottomNav = () => {
   const { activePanel, setActivePanel, openNotesList, closePanel } = useUiStore();
+  const isDesktop = useIsDesktop();
+  const isMac = typeof navigator !== 'undefined' ? /Mac|iPod|iPhone|iPad/.test(navigator.platform) || /Mac/.test(navigator.userAgent) : false;
 
   const handleToggle = (panel: PanelType) => {
     if (panel === 'notes') {
@@ -35,14 +41,14 @@ export const BottomNav = () => {
   };
 
   return (
-    <nav data-panel-navigation className="
-      fixed z-[100] md:z-[105] bg-[var(--surface-color)] border border-[var(--border-color)] flex items-center justify-center gap-6 shadow-[0_10px_30px_rgba(0,0,0,0.08)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.5)]
+    <nav data-panel-navigation style={{ scrollbarWidth: 'none' }} className="
+      fixed z-[100] md:z-[105] bg-[var(--surface-color)]/95 backdrop-blur-md border border-[var(--border-color)] flex items-center shadow-[0_10px_30px_rgba(0,0,0,0.12)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.6)]
       
       /* Mobile: Bottom Floating Bar */
-      bottom-[calc(24px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 flex-row rounded-2xl px-8 py-4 w-max max-w-[calc(100%-48px)]
+      bottom-[calc(16px_+_env(safe-area-inset-bottom,_0px))] left-1/2 -translate-x-1/2 flex-row rounded-2xl px-2 py-3 w-[calc(100%_-_24px)] max-w-sm justify-between gap-1 overflow-x-auto snap-x no-scrollbar
       
       /* Desktop: Left Sidebar */
-      md:top-0 md:bottom-0 md:left-0 md:translate-x-0 md:flex-col md:justify-start md:pt-[calc(var(--header-height)+24px)] md:w-[100px] md:max-w-none md:h-[100dvh] md:rounded-none md:border-t-0 md:border-l-0 md:border-b-0 md:border-r md:shadow-none md:bg-[var(--bg-color)] md:gap-8
+      md:top-0 md:bottom-0 md:left-0 md:translate-x-0 md:flex-col md:justify-start md:pt-[calc(var(--header-height)_+_24px)] md:w-[100px] md:max-w-none md:h-[100dvh] md:rounded-none md:border-t-0 md:border-l-0 md:border-b-0 md:border-r md:shadow-none md:bg-[var(--bg-color)] md:gap-8 md:px-0 md:py-0
     ">
       <NavItem 
         icon={<Book />} 
@@ -53,8 +59,9 @@ export const BottomNav = () => {
       <NavItem 
         icon={<Search />} 
         label="Поиск" 
-        onClick={() => handleToggle('search')} 
+        onClick={() => handleToggle('search')}
         isActive={activePanel === 'search'}
+        hint={isDesktop ? (isMac ? "⌘K" : "Ctrl+K") : undefined}
       />
       <NavItem 
         icon={<Bookmark />} 
@@ -65,9 +72,16 @@ export const BottomNav = () => {
       <NavItem 
         icon={<MessageSquare />} 
         label="Заметки" 
-        onClick={() => handleToggle('notes')} 
-        isActive={activePanel === 'notes'}
+        onClick={() => handleToggle("notes")}
+        isActive={activePanel === "notes"}
       />
+      <NavItem 
+        icon={<Map />} 
+        label="Карта" 
+        onClick={() => handleToggle("map")}
+        isActive={activePanel === "map"}
+      />
+
     </nav>
   );
 };

@@ -1,0 +1,115 @@
+import React, { useState, useRef } from 'react';
+import { Loader2, AlertTriangle, FileText, Upload } from 'lucide-react';
+import { useLibraryStore } from '../../store/useLibraryStore';
+import { useAppStore } from '../../store/useAppStore';
+import { showToast } from '../../lib/toast';
+import { motion } from 'framer-motion';
+
+export const UpdateGuideModal = ({ tripCode, onClose }: { tripCode: string, onClose: () => void }) => {
+  const [file, setFile] = useState<File | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const { updateGuideContent } = useLibraryStore();
+  const { triggerGuideRefresh, tripCode: currentActiveTripCode } = useAppStore();
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = e.target.files?.[0];
+    if (selected) {
+      setFile(selected);
+    }
+  };
+
+  const handleUpdate = async () => {
+    if (!file) return;
+    setIsUploading(true);
+    try {
+      const text = await file.text();
+      await updateGuideContent(tripCode, text);
+      showToast('Гайд успешно обновлён');
+      if (tripCode === currentActiveTripCode) {
+        triggerGuideRefresh();
+      }
+      onClose();
+    } catch (e) {
+      console.error(e);
+      showToast('Ошибка при обновлении гайда');
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95 }}
+        animate={{ opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, scale: 0.95 }}
+        className="w-full max-w-md bg-[var(--surface-color)] rounded-2xl shadow-xl overflow-hidden flex flex-col"
+      >
+        <div className="p-6">
+          <h2 className="text-xl font-semibold text-[var(--text-color)] mb-4">
+            Обновить содержимое гайда
+          </h2>
+          
+          <div className="bg-yellow-500/10 border border-yellow-500/20 text-yellow-600 dark:text-yellow-500 text-sm p-4 rounded-xl mb-6 flex gap-3">
+            <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" />
+            <p>
+              Это заменит текущий текст гайда новым. Заметки и закладки останутся, но если структура заголовков изменится (добавятся/удалятся разделы ближе к началу документа), некоторые старые заметки могут визуально привязаться не к тому разделу, что раньше — сама заметка не потеряется, но её место в списке может сместиться.
+            </p>
+          </div>
+
+          <div
+            className={`border-2 border-dashed rounded-xl p-6 flex flex-col items-center justify-center text-center cursor-pointer transition-colors ${
+              file ? 'border-[var(--accent-color)] bg-[var(--accent-color)]/5' : 'border-[var(--border-color)] hover:bg-[var(--highlight-bg)]'
+            }`}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            {file ? (
+              <>
+                <FileText className="w-8 h-8 text-[var(--accent-color)] mb-2" />
+                <p className="text-sm font-medium text-[var(--text-color)]">{file.name}</p>
+                <p className="text-xs text-[var(--text-muted)] mt-1">
+                  Нажмите, чтобы выбрать другой файл
+                </p>
+              </>
+            ) : (
+              <>
+                <Upload className="w-8 h-8 text-[var(--text-muted)] mb-2" />
+                <p className="text-sm font-medium text-[var(--text-color)]">
+                  Выберите файл путеводителя
+                </p>
+                <p className="text-xs text-[var(--text-muted)] mt-1">
+                  Поддерживается формат Markdown (.md)
+                </p>
+              </>
+            )}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".md,text/markdown"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+          </div>
+        </div>
+
+        <div className="p-4 bg-[var(--highlight-bg)] border-t border-[var(--border-color)] flex gap-3">
+          <button
+            onClick={onClose}
+            disabled={isUploading}
+            className="flex-1 py-2.5 rounded-lg font-medium text-[var(--text-color)] bg-[var(--surface-color)] border border-[var(--border-color)] hover:bg-[var(--highlight-bg)] transition-colors disabled:opacity-50"
+          >
+            Отмена
+          </button>
+          <button
+            onClick={handleUpdate}
+            disabled={!file || isUploading}
+            className="flex-1 py-2.5 rounded-lg font-medium text-white bg-[var(--accent-color)] hover:opacity-90 active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center"
+          >
+            {isUploading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Заменить'}
+          </button>
+        </div>
+      </motion.div>
+    </div>
+  );
+};

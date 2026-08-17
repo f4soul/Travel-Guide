@@ -7,7 +7,7 @@ export const ReadingProgress = () => {
     <div className="reading-progress">
       <div
         className="reading-progress-bar"
-        style={{ width: `${scrollProgress}%` }}
+        style={{ transform: `scaleX(${scrollProgress / 100})` }}
       />
     </div>
   );

@@ -1,3 +1,4 @@
+import { motion, AnimatePresence } from 'framer-motion';
 import { useDataStore, isItemOwner } from '../../store/useDataStore';
 import { useUiStore } from '../../store/useUiStore';
 import { useAppStore } from '../../store/useAppStore';
@@ -8,7 +9,7 @@ import { scrollToAndHighlight } from '../../lib/scroll';
 export const BookmarksPanel = () => {
   const { bookmarks, toggleBookmark } = useDataStore();
   const { setActivePanel } = useUiStore();
-  const { userUid, userName } = useAppStore();
+  const { userUid, userName, userColor } = useAppStore();
 
   const handleScrollTo = (sectionId: string) => {
     setActivePanel(null);
@@ -26,20 +27,34 @@ export const BookmarksPanel = () => {
   }
 
   return (
-    <ul className="list-none p-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))] m-0 h-full overflow-y-auto flex flex-col gap-3">
-      {bookmarks.map((bookmark) => {
-        const isOwner = isItemOwner(bookmark, userUid, userName);
-        const sectionId = bookmark.sectionId || bookmark.id.split('_')[0];
-        
-        return (
-          <li 
-            key={bookmark.id} 
-            onClick={() => handleScrollTo(sectionId)}
-            className="group bg-[var(--bg-color)] border border-[var(--border-color)] rounded-lg p-4 flex flex-col gap-3 cursor-pointer transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] hover:border-[var(--accent-color)] hover:shadow-[0_2px_8px_rgba(0,0,0,0.08)] overflow-hidden"
-          >
+    <ul className="list-none p-4 pb-[calc(16px_+_env(safe-area-inset-bottom,_0px))] m-0 h-full overflow-y-auto flex flex-col gap-3">
+      <AnimatePresence initial={false}>
+        {bookmarks.map((bookmark) => {
+          const isOwner = isItemOwner(bookmark, userUid, userName);
+          const sectionId = bookmark.sectionId || bookmark.id.split('_')[0];
+          const authorLetter = (bookmark.authorName || 'А').charAt(0).toUpperCase();
+          const avatarColor = bookmark.authorColor || (isOwner ? userColor || 'var(--accent-gold)' : '#9ca3af');
+          
+          return (
+            <motion.li 
+              key={bookmark.id} 
+              layout
+              initial={{ opacity: 0, y: 10, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.2 } }}
+              onClick={() => handleScrollTo(sectionId)}
+              className="group bg-[var(--bg-color)] border border-[var(--border-color)] rounded-lg p-4 flex flex-col gap-3 cursor-pointer transition-colors duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] hover:border-[var(--accent-color)] hover:shadow-[0_2px_8px_rgba(0,0,0,0.08)] overflow-hidden"
+            >
             <div className="flex justify-between items-start gap-3">
               <div className="text-left font-semibold text-[14px] leading-tight text-[var(--text-color)] group-hover:text-[var(--accent-color)] transition-colors flex-1 flex items-start gap-3 m-0 p-0 bg-transparent border-none">
-                <span className="flex-1">{bookmark.title}</span>
+                <div 
+                  className="w-6 h-6 rounded-full text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs"
+                  style={{ backgroundColor: avatarColor }}
+                  title={bookmark.authorName}
+                >
+                  {authorLetter}
+                </div>
+                <span className="flex-1 mt-0.5">{bookmark.title}</span>
               </div>
               
               {isOwner && (
@@ -64,9 +79,10 @@ export const BookmarksPanel = () => {
                 })}
               </span>
             </div>
-          </li>
+          </motion.li>
         );
       })}
+      </AnimatePresence>
     </ul>
   );
 };

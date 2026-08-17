@@ -256,7 +256,7 @@ export const MiniMap = () => {
         }}
       >
         <div className="minimap-track">
-          <div className="minimap-viewport" style={{ height: `${heightPercent}%`, top: `${topPercent}%` }} />
+          <div className="minimap-viewport" style={{ height: '100%', transformOrigin: 'top', transform: `translateY(${topPercent}%) scaleY(${heightPercent / 100})` }} />
 
           <div className="minimap-markers">
             {markerPositions.map((marker) => {

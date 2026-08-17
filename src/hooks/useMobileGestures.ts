@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useUiStore } from '../store/useUiStore';
+import { vibrate } from '../lib/haptics';
 import { useIsDesktop } from './useIsDesktop';
 
 export const useMobileGestures = () => {
@@ -46,6 +47,7 @@ export const useMobileGestures = () => {
               useUiStore.getState().activeNoteSection !== null
             ) {
               // Swipe right inside a note thread to go back to notes list
+              vibrate(10);
               useUiStore.getState().openNotesList();
             }
           }

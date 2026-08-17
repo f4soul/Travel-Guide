@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { useUiStore } from '../../store/useUiStore';
 import { Search, X } from 'lucide-react';
 import DOMPurify from 'dompurify';
@@ -7,6 +7,15 @@ import { scrollToAndHighlight } from '../../lib/scroll';
 export const SearchPanel = () => {
   const { setActivePanel } = useUiStore();
   const [query, setQuery] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    // Small delay to ensure panel is fully visible and animation started
+    const timer = setTimeout(() => {
+      inputRef.current?.focus();
+    }, 100);
+    return () => clearTimeout(timer);
+  }, []);
 
   // Perform search across rendered guide DOM blocks
   const results = useMemo(() => {
@@ -127,7 +136,8 @@ export const SearchPanel = () => {
     <div className="flex flex-col h-full min-h-0">
       <div className="relative w-full p-4 pb-2 shrink-0">
         <input 
-          type="text" 
+          ref={inputRef}
+            type="text" 
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Поиск по путеводителю..." 
@@ -144,7 +154,7 @@ export const SearchPanel = () => {
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto px-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))]">
+      <div className="flex-1 overflow-y-auto px-4 pb-[calc(16px_+_env(safe-area-inset-bottom,_0px))]">
         {query.trim().length > 0 && query.trim().length < 2 ? (
           <div className="text-center py-10 text-[var(--text-muted)] flex flex-col items-center">
             <p className="text-sm font-medium">Введите минимум 2 символа для поиска</p>

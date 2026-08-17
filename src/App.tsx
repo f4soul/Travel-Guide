@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Compass, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, setDoc } from 'firebase/firestore';
 import { auth, db, signInAnonymously } from './lib/firebase';
 import { defaultTripConfig, loadTripConfig, TripConfig } from './lib/tripConfig';
 import { useAppStore, registerAuthor } from './store/useAppStore';
 import { useUiStore, PanelType } from './store/useUiStore';
 import { useDataStore } from './store/useDataStore';
+import { useLibraryStore } from './store/useLibraryStore';
 import { TopNav } from './components/layout/TopNav';
+import { InstallBanner } from './components/layout/InstallBanner';
 import { BottomNav } from './components/layout/BottomNav';
 import { MiniMap } from './components/layout/MiniMap';
 import { ScrollToTop } from './components/layout/ScrollToTop';
@@ -16,14 +18,24 @@ import { SidePanel } from './components/modals/SidePanel';
 import { TocPanel } from './components/modals/TocPanel';
 import { BookmarksPanel } from './components/modals/BookmarksPanel';
 import { NotesPanel } from './components/modals/NotesPanel';
-import { SearchPanel } from './components/modals/SearchPanel';
+import { SearchPanel } from "./components/modals/SearchPanel";
+import { MapPanel } from "./components/modals/MapPanel";
+import { WeatherPanel } from "./components/modals/WeatherPanel";
+import { LibrarySetupModal } from './components/modals/LibrarySetupModal';
+import { WelcomeScreen } from './components/modals/WelcomeScreen';
+import { LibraryScreen } from './components/library/LibraryScreen';
 import { useMobileGestures } from './hooks/useMobileGestures';
+import { useIsDesktop } from './hooks/useIsDesktop';
+
+import { motion, AnimatePresence } from 'framer-motion';
 
 const PANEL_TITLES: Record<NonNullable<PanelType>, string> = {
   toc: 'Оглавление',
   search: 'Поиск',
   bookmarks: 'Закладки',
-  notes: 'Заметки',
+  notes: "Заметки",
+  map: "Карта",
+  weather: "Погода",
 };
 
 const generateTripCode = () => {
@@ -31,19 +43,96 @@ const generateTripCode = () => {
   return Array.from({ length: 6 }, () => characters[Math.floor(Math.random() * characters.length)]).join('');
 };
 
+import { UserNamePromptModal } from './components/modals/UserNamePromptModal';
+
 function App() {
   useMobileGestures();
-  const { isAuthReady, setAuthReady, setUserUid, tripCode, setTripCode, userName, setUserName, userUid } = useAppStore();
-  const { activePanel, activeNoteSection } = useUiStore();
+  const isDesktop = useIsDesktop();
+  const { isAuthReady, setAuthReady, setUserUid, libraryCode, setLibraryCode, tripCode, userName, userUid, guideRefreshTrigger } = useAppStore();
+  const { activePanel, activeNoteSection, showLibrary } = useUiStore();
+  // Global Hotkeys for Desktop
+  useEffect(() => {
+    if (!isDesktop) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // 1. Ctrl+K / Cmd+K -> Search
+      const isMac = /Mac|iPod|iPhone|iPad/.test(navigator.platform) || /Mac/.test(navigator.userAgent);
+      const isModifier = isMac ? e.metaKey : e.ctrlKey;
+
+      if (isModifier && e.key.toLowerCase() === 'k') {
+        const activeEl = document.activeElement;
+        const isInput = activeEl?.tagName === 'INPUT' || activeEl?.tagName === 'TEXTAREA' || (activeEl as HTMLElement)?.isContentEditable;
+        
+        if (!isInput) {
+          e.preventDefault();
+          useUiStore.getState().setActivePanel('search');
+        }
+      }
+
+      // 2. Escape -> Close Panels
+      if (e.key === 'Escape') {
+        const uiStore = useUiStore.getState();
+        if (uiStore.showLibrary) {
+          uiStore.setShowLibrary(false);
+        } else if (uiStore.activeNoteSection) {
+          uiStore.openNotesList();
+        } else if (uiStore.activePanel) {
+          uiStore.closePanel();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+  
+  return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isDesktop]);
+
   const { subscribeToTripData } = useDataStore();
+  const { addTripToLibrary, libraryTrips } = useLibraryStore();
   const [guideContent, setGuideContent] = useState('');
   const [isLoadingGuide, setIsLoadingGuide] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
   const [tripConfig, setTripConfig] = useState<TripConfig>(defaultTripConfig);
-  const [tripError, setTripError] = useState<string | null>(null);
-  const [isSubmittingTrip, setIsSubmittingTrip] = useState(false);
   const [isWelcomeDismissed, setIsWelcomeDismissed] = useState(false);
+  const [hasSeenWelcome, setHasSeenWelcome] = useState(() => {
+    return localStorage.getItem('guide_welcome_seen') === 'true';
+  });
+  const [isMigrating, setIsMigrating] = useState(false);
+
+  const needsMigration = !!(userName && tripCode && !libraryCode);
+
+  // Silent migration to libraryCode
+  useEffect(() => {
+    if (isAuthReady && needsMigration && !isMigrating) {
+      setIsMigrating(true);
+      const newLibCode = generateTripCode(); // Same format
+      const doMigration = async () => {
+        try {
+          console.log("Starting migration for", tripCode);
+          // Attempt to create library document first
+          await setDoc(doc(db, 'libraries', newLibCode), { createdAt: Date.now() });
+          console.log("Created library doc");
+          // Link current trip
+          await addTripToLibrary(newLibCode, tripCode, {
+            title: tripConfig.title,
+            subtitle: tripConfig.subtitle,
+            accentColor: tripConfig.accentColor,
+            accentColorDark: tripConfig.accentColorDark,
+            author: userName,
+            authorId: auth.currentUser?.uid || userUid || null
+          });
+          console.log("Added trip to library");
+          setLibraryCode(newLibCode);
+        } catch (e: any) {
+          console.warn("Migration failed:", e.code, e.message);
+        } finally {
+          setIsMigrating(false);
+        }
+      };
+      doMigration();
+    }
+  }, [isAuthReady, userName, tripCode, libraryCode, isMigrating, tripConfig, setLibraryCode, addTripToLibrary, userUid]);
 
   useEffect(() => {
     if (isAuthReady && tripCode && userName && (userUid || auth.currentUser?.uid)) {
@@ -96,7 +185,7 @@ function App() {
           }
         });
       });
-    }).catch((error) => console.error('Service Worker registration failed:', error));
+    }).catch((error) => console.warn('Service Worker registration failed:', error));
 
     let refreshing = false;
     const reload = () => {
@@ -121,6 +210,18 @@ function App() {
     return () => { active = false; };
   }, []);
 
+
+  useEffect(() => {
+    if (tripCode) {
+      const activeTrip = libraryTrips.find(t => t.tripCode === tripCode);
+      if (activeTrip && activeTrip.meta) {
+        document.title = activeTrip.meta.title || tripConfig.title;
+        document.documentElement.style.setProperty('--accent-color-light', activeTrip.meta.accentColor || tripConfig.accentColor);
+        document.documentElement.style.setProperty('--accent-color-dark', activeTrip.meta.accentColorDark || tripConfig.accentColorDark);
+      }
+    }
+  }, [tripCode, libraryTrips, tripConfig]);
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (user) {
@@ -128,7 +229,7 @@ function App() {
       } else {
         setUserUid(null);
         signInAnonymously(auth).catch((error) => {
-          console.error('Auth error:', error);
+          console.warn('Auth error:', error);
           if (error.code === 'auth/admin-restricted-operation' || error.code === 'auth/operation-not-allowed') {
             import('./lib/toast').then(({ showToast }) => {
               showToast('Ошибка: включите Anonymous Auth в Firebase Console');
@@ -145,147 +246,117 @@ function App() {
     if (isAuthReady && tripCode) return subscribeToTripData(tripCode);
   }, [isAuthReady, tripCode, subscribeToTripData]);
 
-  // Keep the guide available without a network connection or a selected shared trip.
+  const { fetchGuideContent } = useLibraryStore();
+
+  // Load guide content when trip code is available
   useEffect(() => {
-    if (!isAuthReady) return;
+    if (!isAuthReady || !tripCode) return;
     setIsLoadingGuide(true);
-    fetch(tripConfig.guideFile)
-      .then((response) => {
-        if (!response.ok) throw new Error('Failed to load the guide');
-        return response.text();
-      })
-      .then(setGuideContent)
-      .catch((error) => {
-        console.error(error);
-        setGuideContent('# Ошибка\n\nНе удалось загрузить путеводитель.');
-      })
-      .finally(() => setIsLoadingGuide(false));
-  }, [isAuthReady, tripConfig.guideFile]);
-
-  const handleSetTripCode = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const formData = new FormData(event.currentTarget);
-    const name = String(formData.get('userName') || '').trim();
-    const isNewTrip = formData.get('action') === 'create';
-    const code = isNewTrip ? generateTripCode() : String(formData.get('tripCode') || '').trim().toUpperCase();
-
-    if (!name) return setTripError('Укажите ваше имя.');
-    if (!isNewTrip && !/^[A-Z0-9]{6}$/.test(code)) {
-      return setTripError('Код поездки должен состоять из 6 латинских букв или цифр.');
-    }
-
-    setTripError(null);
-    setIsSubmittingTrip(true);
-    try {
-      const infoRef = doc(db, 'trips', code, 'meta', 'info');
-      if (isNewTrip) {
-        await setDoc(infoRef, { createdAt: Date.now(), author: name, authorId: auth.currentUser?.uid || null });
-      } else if (navigator.onLine) {
-        const tripInfo = await getDoc(infoRef);
-        if (!tripInfo.exists()) {
-          setTripError('Поездка с таким кодом не найдена. Проверьте код или создайте новую поездку.');
-          return;
+    
+    const loadContent = async () => {
+      try {
+        const content = await fetchGuideContent(tripCode);
+        if (!content) {
+          throw new Error('Guide content not found in database');
         }
+        setGuideContent(content);
+      } catch (error) {
+        console.warn("Guide load error", error);
+        setGuideContent('# Ошибка\n\nНе удалось загрузить путеводитель.');
+      } finally {
+        setIsLoadingGuide(false);
       }
-      setUserName(name);
-      setTripCode(code);
-      if (auth.currentUser?.uid || userUid) {
-        registerAuthor(name, code);
-      }
-    } catch (error) {
-      console.error('Unable to start trip', error);
-      setTripError(navigator.onLine ? 'Не удалось подключиться к поездке. Повторите попытку.' : 'Нет связи: гид доступен, но новую поездку сейчас создать нельзя.');
-    } finally {
-      setIsSubmittingTrip(false);
-    }
-  };
+    };
 
-  if (!isAuthReady) {
-    return <div className="min-h-[100dvh] flex flex-col items-center justify-center bg-[var(--bg-color)] text-[var(--text-color)] p-6"><Loader2 className="w-10 h-10 animate-spin text-[var(--accent-color)] mb-4" /><p className="text-[var(--text-muted)] font-medium">Синхронизация с Firebase…</p></div>;
-  }
+    loadContent();
+  }, [isAuthReady, tripCode, fetchGuideContent, guideRefreshTrigger]);
+
 
   return (
-    <div className="min-h-[100dvh] bg-[var(--bg-color)] text-[var(--text-color)]">
-      <MiniMap /><ScrollToTop />{tripCode && <><TopNav /><BottomNav /><SidePanel title={activePanel ? PANEL_TITLES[activePanel] : ''}>{activePanel === 'toc' && <TocPanel />}{activePanel === 'search' && <SearchPanel />}{activePanel === 'bookmarks' && <BookmarksPanel />}{activePanel === 'notes' && <NotesPanel />}</SidePanel></>}
-      <main className={tripCode ? 'pt-[var(--header-height)] md:pl-[100px] w-full max-w-full relative' : 'w-full max-w-full relative'}>
-        {updateAvailable && <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[200] bg-[var(--surface-color)] border border-[var(--accent-color)] text-[var(--text-color)] px-4 py-3 rounded-xl shadow-lg flex items-center gap-4"><span className="text-sm font-medium">Доступна новая версия</span><button onClick={() => waitingWorker?.postMessage({ type: 'SKIP_WAITING' })} className="bg-[var(--accent-color)] text-white px-3 py-1.5 rounded-lg text-sm font-bold hover:opacity-90">Обновить</button></div>}
-        {isLoadingGuide ? <div className="flex flex-col items-center justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-[var(--accent-color)] mb-4" /><p className="text-[var(--text-muted)]">Загрузка путеводителя…</p></div> : <MarkdownReader content={guideContent} />}
-      </main>
-      {!tripCode && !isWelcomeDismissed && (
-        <div className="fixed inset-0 z-[400] flex items-center justify-center p-4 sm:p-6 bg-black/60 backdrop-blur-md overflow-y-auto font-sans">
-          <div className="w-full max-w-[360px] sm:max-w-md bg-[var(--surface-color)] p-6 sm:p-8 rounded-3xl shadow-2xl border border-[var(--border-color)] text-center my-auto transition-all">
-            <div className="w-14 h-14 sm:w-16 sm:h-16 bg-[var(--accent-color)]/10 text-[var(--accent-color)] rounded-2xl flex items-center justify-center mx-auto mb-4 sm:mb-5 shrink-0">
-              <Compass className="w-7 h-7 sm:w-8 sm:h-8" />
-            </div>
-            
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-color)] mb-2 font-sans">
-              {tripConfig.title}
-            </h1>
-            
-            <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed mb-6 max-w-[280px] sm:max-w-xs mx-auto">
-              Задайте имя и присоединитесь к совместной поездке. Сам гид уже доступен для чтения.
-            </p>
-
-            <form onSubmit={handleSetTripCode} className="flex flex-col gap-3 sm:gap-3.5">
-              <div>
-                <input 
-                  name="userName" 
-                  type="text" 
-                  placeholder="Ваше имя (например: Алексей)" 
-                  required 
-                  defaultValue={useAppStore.getState().userName || ''} 
-                  className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl px-4 py-3 text-center text-sm sm:text-base font-medium text-[var(--text-color)] placeholder:text-[var(--text-muted)]/60 focus:outline-none focus:border-[var(--accent-color)] focus:ring-2 focus:ring-[var(--accent-color)]/20 transition-all" 
-                />
+    <div className="grid min-h-[100dvh]">
+      <AnimatePresence>
+        {!isAuthReady ? (
+          <motion.div 
+            key="loader"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.3, ease: [0.32, 0.72, 0, 1] }}
+            className="col-start-1 row-start-1 min-h-[100dvh] flex flex-col items-center justify-center bg-[var(--bg-color)] text-[var(--text-color)] p-6 z-10"
+          >
+            <Loader2 className="w-10 h-10 animate-spin text-[var(--accent-color)] mb-4" />
+            <p className="text-[var(--text-muted)] font-medium">Синхронизация с Firebase…</p>
+          </motion.div>
+        ) : libraryCode && (showLibrary || !tripCode) ? (
+          <motion.div
+            key="library"
+            initial={{ opacity: 0, y: 10, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10, scale: 0.98 }}
+            transition={{ duration: 0.3, ease: [0.32, 0.72, 0, 1] }}
+            className="col-start-1 row-start-1 min-h-[100dvh] bg-[var(--bg-color)] z-10"
+          >
+            <LibraryScreen />
+          </motion.div>
+        ) : (
+          <motion.div 
+            key="guide"
+            initial={{ opacity: 0, y: 10, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10, scale: 0.98 }}
+            transition={{ duration: 0.3, ease: [0.32, 0.72, 0, 1] }}
+            className="col-start-1 row-start-1 min-h-[100dvh] bg-[var(--bg-color)] text-[var(--text-color)] z-10"
+          >
+          <MiniMap />
+          <ScrollToTop />
+          {tripCode && (
+            <>
+              <TopNav />
+              <BottomNav />
+              <SidePanel title={activePanel ? PANEL_TITLES[activePanel] : ''}>
+                {activePanel === 'toc' && <TocPanel />}
+                {activePanel === 'search' && <SearchPanel />}
+                {activePanel === 'bookmarks' && <BookmarksPanel />}
+                {activePanel === "notes" && <NotesPanel />}
+                {activePanel === "map" && <MapPanel />}
+                {activePanel === "weather" && <WeatherPanel />}
+              </SidePanel>
+            </>
+          )}
+          <main className={tripCode ? 'pt-[var(--header-height)] md:pl-[100px] w-full max-w-full relative' : 'w-full max-w-full relative'}>
+            {updateAvailable && (
+              <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[200] bg-[var(--surface-color)] border border-[var(--accent-color)] text-[var(--text-color)] px-4 py-3 rounded-xl shadow-lg flex items-center gap-4">
+                <span className="text-sm font-medium">Доступна новая версия</span>
+                <button onClick={() => waitingWorker?.postMessage({ type: 'SKIP_WAITING' })} className="bg-[var(--accent-color)] text-white px-3 py-1.5 rounded-lg text-sm font-bold hover:opacity-90">
+                  Обновить
+                </button>
               </div>
-              
-              <div>
-                <input 
-                  name="tripCode" 
-                  type="text" 
-                  placeholder="Код из 6 символов" 
-                  minLength={6} 
-                  maxLength={6} 
-                  className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl px-4 py-3 text-center text-sm sm:text-base font-medium tracking-wider text-[var(--text-color)] placeholder:text-[var(--text-muted)]/60 focus:outline-none focus:border-[var(--accent-color)] focus:ring-2 focus:ring-[var(--accent-color)]/20 uppercase transition-all" 
-                />
+            )}
+            {isLoadingGuide ? (
+              <div className="flex flex-col items-center justify-center py-20">
+                <Loader2 className="w-8 h-8 animate-spin text-[var(--accent-color)] mb-4" />
+                <p className="text-[var(--text-muted)]">Загрузка путеводителя…</p>
               </div>
+            ) : (
+              <MarkdownReader content={guideContent} />
+            )}
+          </main>
+          
+          {!libraryCode && !needsMigration && !isMigrating && !hasSeenWelcome && (
+            <WelcomeScreen onStart={() => {
+              localStorage.setItem('guide_welcome_seen', 'true');
+              setHasSeenWelcome(true);
+            }} />
+          )}
+          {!libraryCode && !needsMigration && !isWelcomeDismissed && !isMigrating && hasSeenWelcome && (
+            <LibrarySetupModal onDismiss={() => setIsWelcomeDismissed(true)} />
+          )}
 
-              {tripError && (
-                <p className="text-xs sm:text-sm text-red-600 dark:text-red-400 font-medium m-0" role="alert">
-                  {tripError}
-                </p>
-              )}
-
-              <button 
-                name="action" 
-                value="join" 
-                type="submit" 
-                disabled={isSubmittingTrip} 
-                className="w-full bg-[var(--accent-color)] text-white font-semibold text-sm sm:text-base py-3 px-4 rounded-xl shadow-sm hover:opacity-95 active:scale-[0.98] transition-all disabled:opacity-50 disabled:pointer-events-none cursor-pointer mt-1"
-              >
-                {isSubmittingTrip ? 'Подключение…' : 'Присоединиться к поездке'}
-              </button>
-
-              <button 
-                name="action" 
-                value="create" 
-                type="submit" 
-                disabled={isSubmittingTrip || !navigator.onLine} 
-                className="w-full bg-[var(--highlight-bg)] text-[var(--accent-color)] font-semibold text-sm py-2.5 px-4 rounded-xl hover:bg-[var(--accent-color)]/20 active:scale-[0.98] transition-all disabled:opacity-50 disabled:pointer-events-none cursor-pointer"
-              >
-                Создать новую поездку
-              </button>
-
-              <button 
-                type="button" 
-                onClick={() => setIsWelcomeDismissed(true)} 
-                className="w-full text-[var(--text-muted)] text-xs sm:text-sm font-medium py-1.5 hover:text-[var(--text-color)] transition-colors cursor-pointer border-none bg-transparent"
-              >
-                Читать гид без входа
-              </button>
-            </form>
-          </div>
-        </div>
+        {tripCode && !userName && isAuthReady && <UserNamePromptModal />}
+        <InstallBanner />
+        </motion.div>
       )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -59,7 +59,7 @@ export const ScrollToTop = () => {
       onClick={scrollToTop}
       style={isDesktop ? { right: `${rightPos}px` } : undefined}
       className={`fixed z-[80] flex items-center justify-center w-[44px] h-[44px] rounded-full bg-[var(--surface-color)] border border-[var(--border-color)] text-[var(--text-color)] shadow-[0_4px_12px_rgba(0,0,0,0.1)] transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] cursor-pointer hover:-translate-y-[2px]
-        bottom-[calc(var(--bottom-nav-height)+env(safe-area-inset-bottom,0px)+32px)]
+        bottom-[calc(var(--bottom-nav-height)_+_env(safe-area-inset-bottom,_0px)+32px)]
         md:bottom-8 right-6
         ${isVisible ? 'opacity-50 hover:opacity-100 visible' : 'opacity-0 invisible'}`}
       aria-label="Наверх"

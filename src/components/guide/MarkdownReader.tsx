@@ -2,6 +2,7 @@ import { useMemo, useState, useEffect, useRef } from 'react';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import parse, { domToReact, Element } from 'html-react-parser';
+import QuickPinchZoom, { make3dTransformValue } from 'react-quick-pinch-zoom';
 import { useUiStore, HeaderItem } from '../../store/useUiStore';
 import { useDataStore } from '../../store/useDataStore';
 import { copyToClipboard, showToast } from '../../lib/toast';
@@ -238,14 +239,41 @@ export const MarkdownReader = ({ content }: MarkdownReaderProps) => {
       </div>
 
       {lightboxImage && (
-        <button
-          type="button"
-          className="fixed inset-0 z-[300] flex items-center justify-center bg-black/90 p-4 cursor-zoom-out border-none"
-          onClick={() => setLightboxImage(null)}
-          aria-label="Закрыть просмотр изображения"
-        >
-          <img src={lightboxImage.src} alt={lightboxImage.alt} className="max-w-full max-h-full object-contain" />
-        </button>
+        <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/95">
+          <button
+            type="button"
+            className="absolute top-4 right-4 z-[301] p-3 text-white/70 hover:text-white bg-black/50 hover:bg-black/80 rounded-full transition-colors"
+            onClick={() => setLightboxImage(null)}
+            aria-label="Закрыть просмотр изображения"
+          >
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+          
+          <QuickPinchZoom
+            onUpdate={({ x, y, scale }) => {
+              const img = document.getElementById('lightbox-zoomed-image');
+              if (img) {
+                img.style.setProperty(
+                  'transform',
+                  make3dTransformValue({ x, y, scale })
+                );
+              }
+            }}
+            containerProps={{
+              className: "w-full h-full flex items-center justify-center cursor-move"
+            }}
+          >
+            <img 
+              id="lightbox-zoomed-image"
+              src={lightboxImage.src} 
+              alt={lightboxImage.alt} 
+              className="max-w-full max-h-full object-contain pointer-events-none" 
+            />
+          </QuickPinchZoom>
+        </div>
       )}
     </div>
   );

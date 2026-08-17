@@ -5,6 +5,7 @@ export interface TripConfig {
   accentColor: string;
   accentColorDark: string;
   guideFile: string;
+  defaultLocation?: { lat: number; lng: number };
 }
 
 export const defaultTripConfig: TripConfig = {
