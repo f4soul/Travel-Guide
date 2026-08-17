@@ -1,3 +1,4 @@
+import { useScrollLock } from "../../hooks/useScrollLock";
 import { Compass } from 'lucide-react';
 import { motion } from 'framer-motion';
 
@@ -5,7 +6,7 @@ interface WelcomeScreenProps {
   onStart: () => void;
 }
 
-export const WelcomeScreen = ({ onStart }: WelcomeScreenProps) => {
+export const WelcomeScreen = ({ onStart }: WelcomeScreenProps) => {  useScrollLock(true);
   return (
     <motion.div 
       initial={{ opacity: 0 }}

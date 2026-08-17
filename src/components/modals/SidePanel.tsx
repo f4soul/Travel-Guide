@@ -19,11 +19,17 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
   useEffect(() => {
     if (isOpen && !isDesktop) {
       document.body.style.overflow = 'hidden';
+      document.documentElement.style.overflow = 'hidden';
+      document.body.classList.add('mobile-modal-open');
     } else {
       document.body.style.overflow = '';
+      document.documentElement.style.overflow = '';
+      document.body.classList.remove('mobile-modal-open');
     }
     return () => {
       document.body.style.overflow = '';
+      document.documentElement.style.overflow = '';
+      document.body.classList.remove('mobile-modal-open');
     };
   }, [isOpen, isDesktop]);
 

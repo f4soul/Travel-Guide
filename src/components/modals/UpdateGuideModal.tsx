@@ -4,6 +4,7 @@ import { useLibraryStore } from '../../store/useLibraryStore';
 import { useAppStore } from '../../store/useAppStore';
 import { showToast } from '../../lib/toast';
 import { motion } from 'framer-motion';
+import { useScrollLock } from '../../hooks/useScrollLock';
 
 export const UpdateGuideModal = ({ tripCode, onClose }: { tripCode: string, onClose: () => void }) => {
   const [file, setFile] = useState<File | null>(null);
@@ -11,6 +12,8 @@ export const UpdateGuideModal = ({ tripCode, onClose }: { tripCode: string, onCl
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { updateGuideContent } = useLibraryStore();
   const { triggerGuideRefresh, tripCode: currentActiveTripCode } = useAppStore();
+
+  useScrollLock(true);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = e.target.files?.[0];
@@ -39,19 +42,19 @@ export const UpdateGuideModal = ({ tripCode, onClose }: { tripCode: string, onCl
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-black/60 backdrop-blur-sm">
       <motion.div
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.95 }}
-        className="w-full max-w-md bg-[var(--surface-color)] rounded-2xl shadow-xl overflow-hidden flex flex-col"
+        className="w-full max-w-md max-h-[85vh] bg-[var(--surface-color)] rounded-2xl shadow-xl flex flex-col"
       >
-        <div className="p-6">
-          <h2 className="text-xl font-semibold text-[var(--text-color)] mb-4">
+        <div className="p-6 overflow-y-auto min-h-0">
+          <h2 className="text-xl font-semibold text-[var(--text-color)] mb-4 shrink-0">
             Обновить содержимое гайда
           </h2>
           
-          <div className="bg-yellow-500/10 border border-yellow-500/20 text-yellow-600 dark:text-yellow-500 text-sm p-4 rounded-xl mb-6 flex gap-3">
+          <div className="bg-yellow-500/10 border border-yellow-500/20 text-yellow-600 dark:text-yellow-500 text-sm p-4 rounded-xl mb-6 flex gap-3 shrink-0">
             <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" />
             <p>
               Это заменит текущий текст гайда новым. Заметки и закладки останутся, но если структура заголовков изменится (добавятся/удалятся разделы ближе к началу документа), некоторые старые заметки могут визуально привязаться не к тому разделу, что раньше — сама заметка не потеряется, но её место в списке может сместиться.
@@ -59,7 +62,7 @@ export const UpdateGuideModal = ({ tripCode, onClose }: { tripCode: string, onCl
           </div>
 
           <div
-            className={`border-2 border-dashed rounded-xl p-6 flex flex-col items-center justify-center text-center cursor-pointer transition-colors ${
+            className={`border-2 border-dashed rounded-xl p-6 flex flex-col items-center justify-center text-center cursor-pointer transition-colors shrink-0 ${
               file ? 'border-[var(--accent-color)] bg-[var(--accent-color)]/5' : 'border-[var(--border-color)] hover:bg-[var(--highlight-bg)]'
             }`}
             onClick={() => fileInputRef.current?.click()}
@@ -93,7 +96,7 @@ export const UpdateGuideModal = ({ tripCode, onClose }: { tripCode: string, onCl
           </div>
         </div>
 
-        <div className="p-4 bg-[var(--highlight-bg)] border-t border-[var(--border-color)] flex gap-3">
+        <div className="p-4 bg-[var(--highlight-bg)] border-t border-[var(--border-color)] flex gap-3 shrink-0 rounded-b-2xl">
           <button
             onClick={onClose}
             disabled={isUploading}

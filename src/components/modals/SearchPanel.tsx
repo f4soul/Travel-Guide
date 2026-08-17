@@ -154,7 +154,7 @@ export const SearchPanel = () => {
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto px-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))]">
+      <div className="flex-1 overflow-y-auto panel-content-scroll px-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))]">
         {query.trim().length > 0 && query.trim().length < 2 ? (
           <div className="text-center py-10 text-[var(--text-muted)] flex flex-col items-center">
             <p className="text-sm font-medium">Введите минимум 2 символа для поиска</p>

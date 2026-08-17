@@ -1,3 +1,4 @@
+import { useScrollLock } from "../../hooks/useScrollLock";
 import { useState } from 'react';
 import { Library, Loader2, Compass, ArrowRight, User } from 'lucide-react';
 import { doc, getDoc, setDoc, collection, getDocs } from 'firebase/firestore';
@@ -10,7 +11,7 @@ const generateLibraryCode = () => {
   return Array.from({ length: 6 }, () => characters[Math.floor(Math.random() * characters.length)]).join('');
 };
 
-export const LibrarySetupModal = ({ onDismiss }: { onDismiss: () => void }) => {
+export const LibrarySetupModal = ({ onDismiss }: { onDismiss: () => void }) => {  useScrollLock(true);
   // 'initial' | 'sync' | 'new' | 'add_trip'
   const [step, setStep] = useState<'initial' | 'sync' | 'new' | 'add_trip'>('initial');
   
@@ -113,8 +114,8 @@ export const LibrarySetupModal = ({ onDismiss }: { onDismiss: () => void }) => {
   }
 
   return (
-    <div className="fixed inset-0 z-[500] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-[var(--surface-color)] p-6 md:p-8 rounded-3xl w-full max-w-md shadow-2xl relative border border-[var(--border-color)]">
+    <div className="fixed inset-0 z-[500] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-black/60 backdrop-blur-sm">
+      <div className="bg-[var(--surface-color)] p-6 md:p-8 rounded-3xl w-full max-w-md shadow-2xl relative border border-[var(--border-color)] max-h-[85vh] overflow-y-auto min-h-0 flex flex-col">
         
         {step === 'initial' && (
           <div className="flex flex-col items-center text-center">

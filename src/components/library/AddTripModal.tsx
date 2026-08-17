@@ -1,3 +1,4 @@
+import { useScrollLock } from "../../hooks/useScrollLock";
 import React, { useState, useRef } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useAppStore, registerAuthor } from '../../store/useAppStore';
@@ -8,7 +9,7 @@ const generateTripCode = () => {
   return Array.from({ length: 6 }, () => characters[Math.floor(Math.random() * characters.length)]).join('');
 };
 
-export const AddTripModal = ({ onClose }: { onClose: () => void }) => {
+export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScrollLock(true);
   const [activeTab, setActiveTab] = useState<'create' | 'join'>('create');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -109,8 +110,8 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-[500] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-[var(--surface-color)] p-6 rounded-3xl w-full max-w-md shadow-2xl relative border border-[var(--border-color)]">
+    <div className="fixed inset-0 z-[500] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-black/60 backdrop-blur-sm">
+      <div className="bg-[var(--surface-color)] p-6 rounded-3xl w-full max-w-md shadow-2xl relative border border-[var(--border-color)] max-h-[85vh] overflow-y-auto min-h-0 flex flex-col shrink-0">
         <h2 className="text-2xl font-bold text-[var(--text-color)] mb-4">Добавить поездку</h2>
         
         <div className="flex bg-[var(--highlight-bg)] p-1 rounded-xl mb-6">

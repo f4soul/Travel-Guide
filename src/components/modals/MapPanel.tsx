@@ -180,7 +180,7 @@ export const MapPanel = () => {
 
   if (!hasValidKey) {
     return (
-      <div className="flex-1 flex items-center justify-center p-6 bg-[var(--bg-color)] overflow-y-auto">
+      <div className="flex-1 flex items-center justify-center p-6 bg-[var(--bg-color)] overflow-y-auto panel-content-scroll">
         <div className="text-center max-w-sm">
           <h2 className="text-xl font-bold text-[var(--text-color)] mb-4">Требуется Google Maps API Key</h2>
           <p className="text-sm text-[var(--text-muted)] mb-4">

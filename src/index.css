@@ -669,3 +669,14 @@
   animation: flashHighlight 2s cubic-bezier(0.32, 0.72, 0, 1);
   border-radius: 8px;
 }
+
+/* Mobile Modal Scroll Lock */
+body.mobile-modal-open {
+  overscroll-behavior: none;
+}
+.side-panel {
+  overscroll-behavior: none;
+}
+.panel-content-scroll {
+  overscroll-behavior: contain;
+}

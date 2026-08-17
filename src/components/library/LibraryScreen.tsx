@@ -141,13 +141,13 @@ export const LibraryScreen = () => {
       )}
 
       {tripToDelete && (
-        <div className="fixed inset-0 z-[600] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-[var(--surface-color)] p-6 rounded-3xl w-full max-w-sm shadow-2xl border border-[var(--border-color)] text-center">
-            <h3 className="text-xl font-bold text-[var(--text-color)] mb-3">Убрать из библиотеки?</h3>
+        <div className="fixed inset-0 z-[600] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-black/60 backdrop-blur-sm">
+          <div className="bg-[var(--surface-color)] p-6 rounded-3xl w-full max-w-sm shadow-2xl border border-[var(--border-color)] text-center max-h-[85vh] overflow-y-auto min-h-0 flex flex-col shrink-0">
+            <h3 className="text-xl font-bold text-[var(--text-color)] mb-3 shrink-0">Убрать из библиотеки?</h3>
             <p className="text-[var(--text-muted)] text-sm mb-6 leading-relaxed">
               Убрать «<strong>{tripToDelete.meta.title}</strong>»? Сами данные поездки (заметки, гайд) не удаляются с сервера, удаляется только запись в личной библиотеке. Позже её можно будет вернуть по коду <strong>{tripToDelete.tripCode}</strong>.
             </p>
-            <div className="flex gap-3">
+            <div className="flex gap-3 shrink-0 mt-auto">
               <button
                 onClick={() => setTripToDelete(null)}
                 className="flex-1 py-3 bg-[var(--highlight-bg)] text-[var(--text-color)] font-medium rounded-xl hover:opacity-80 transition-opacity"

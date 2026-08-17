@@ -228,7 +228,7 @@ export const NotesPanel = () => {
             <p className="text-xs opacity-75 mt-1 max-w-[240px]">Чтобы добавить заметку, нажмите на иконку карандаша около заголовка в тексте.</p>
           </div>
         ) : (
-          <ul className="list-none p-4 m-0 pb-[calc(80px+env(safe-area-inset-bottom,0px))] h-full overflow-y-auto flex flex-col gap-3">
+          <ul className="list-none p-4 m-0 pb-[calc(80px+env(safe-area-inset-bottom,0px))] h-full overflow-y-auto panel-content-scroll flex flex-col gap-3">
             {sections.map(([sectionId, data]) => {
               let preview = data.lastNoteText;
               if (!preview && data.attachmentsCount > 0) {
@@ -275,7 +275,7 @@ export const NotesPanel = () => {
       <div className="notes-screen-thread">
         <div className="flex flex-col h-full min-h-0 bg-[var(--bg-color)]">
           {/* Messages Feed */}
-          <div className="flex-1 overflow-y-auto overscroll-contain flex flex-col gap-4 p-4 pb-4">
+          <div className="flex-1 overflow-y-auto panel-content-scroll overscroll-contain flex flex-col gap-4 p-4 pb-4">
             {sectionNotes.length === 0 ? (
               <motion.div 
                 initial={{ opacity: 0, y: 10 }}

@@ -27,7 +27,7 @@ export const BookmarksPanel = () => {
   }
 
   return (
-    <ul className="list-none p-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))] m-0 h-full overflow-y-auto flex flex-col gap-3">
+    <ul className="list-none p-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))] m-0 h-full overflow-y-auto panel-content-scroll flex flex-col gap-3">
       <AnimatePresence initial={false}>
         {bookmarks.map((bookmark) => {
           const isOwner = isItemOwner(bookmark, userUid, userName);

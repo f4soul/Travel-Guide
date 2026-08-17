@@ -47,7 +47,7 @@ export const WeatherPanel = () => {
   const { weather, locationName, loading, error } = useWeather();
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[var(--bg-color)] p-4 sm:p-6 overflow-y-auto">
+    <div className="flex-1 flex flex-col min-h-0 bg-[var(--bg-color)] p-4 sm:p-6 overflow-y-auto panel-content-scroll">
       {loading ? (
         <div className="flex-1 flex flex-col items-center justify-center text-[var(--text-muted)] gap-2">
           <Loader2 className="w-8 h-8 animate-spin text-[var(--accent-color)]" />

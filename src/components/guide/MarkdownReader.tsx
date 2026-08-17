@@ -240,10 +240,10 @@ export const MarkdownReader = ({ content }: MarkdownReaderProps) => {
       </div>
 
       {lightboxImage && (
-        <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/95">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/95">
           <button
             type="button"
-            className="absolute top-4 right-4 z-[301] p-3 text-white/70 hover:text-white bg-black/50 hover:bg-black/80 rounded-full transition-colors"
+            className="absolute top-[env(safe-area-inset-top,1rem)] right-4 z-[10000] p-3 text-white/70 hover:text-white bg-black/50 hover:bg-black/80 rounded-full transition-colors"
             onClick={() => setLightboxImage(null)}
             aria-label="Закрыть просмотр изображения"
           >
