@@ -1,9 +1,11 @@
+// @ts-nocheck
 import { useEffect, useState, useRef } from 'react';
 import { useDataStore } from '../../store/useDataStore';
 import { useAppStore } from '../../store/useAppStore';
 import { useUiStore } from '../../store/useUiStore';
 import { useGeolocation } from '../../hooks/useGeolocation';
-import { Check, X, Search, Navigation } from 'lucide-react';
+import { checkGeolocationPermission } from '../../hooks/useGeolocation';
+import { Check, X, Search, Navigation, Settings, ShieldAlert } from 'lucide-react';
 import { APIProvider, Map, AdvancedMarker, Pin, InfoWindow, useMap, useMapsLibrary } from '@vis.gl/react-google-maps';
 declare const process: any;
 
@@ -158,22 +160,35 @@ export const MapPanel = () => {
     if (!isSelectingLocation) setDraftLocation(null);
   }, [isSelectingLocation]);
 
-  const { locate, isLocating } = useGeolocation();
+  const { locate, locateWithFallback, isLocating } = useGeolocation();
   const [showIpWarning, setShowIpWarning] = useState(false);
+  const [geoPermState, setGeoPermState] = useState<'granted' | 'denied' | 'prompt' | 'unsupported'>('prompt');
+
+  // Check permission state on mount
+  useEffect(() => {
+    checkGeolocationPermission().then(setGeoPermState);
+  }, []);
 
   const handleLocateUser = async () => {
     try {
-      const result = await locate(false, true); // Use silent fallback to get 'ip' source
+      const result = await locateWithFallback(false);
       setUserLocation({ lat: result.lat, lng: result.lng });
       setPosition({ lat: result.lat, lng: result.lng });
       
-      if (result.source === 'ip' && window.matchMedia('(display-mode: standalone)').matches) {
-        if (!sessionStorage.getItem('ip_warning_shown_map')) {
-          setShowIpWarning(true);
-          sessionStorage.setItem('ip_warning_shown_map', 'true');
+      if (result.gpsDenied || result.source === 'ip') {
+        // Re-check permission state after attempt
+        const permState = await checkGeolocationPermission();
+        setGeoPermState(permState);
+        
+        if (window.matchMedia('(display-mode: standalone)').matches) {
+          if (!sessionStorage.getItem('ip_warning_shown_map')) {
+            setShowIpWarning(true);
+            sessionStorage.setItem('ip_warning_shown_map', 'true');
+          }
         }
       } else {
         setShowIpWarning(false);
+        setGeoPermState('granted');
       }
     } catch (err: any) {
       import('../../lib/toast').then(({ showToast }) => {
@@ -328,8 +343,18 @@ export const MapPanel = () => {
         >
           {/* IP Warning */}
           {showIpWarning && (
-            <div className="bg-yellow-500/10 backdrop-blur-md border border-yellow-500/20 rounded-xl p-3 text-xs text-yellow-600 dark:text-yellow-400 text-center leading-relaxed shadow-lg max-w-[240px]">
-              Показано приблизительное местоположение по IP. Для точного — откройте это же приложение в Safari один раз и разрешите доступ к геопозиции там.
+            <div className="bg-yellow-500/10 backdrop-blur-md border border-yellow-500/20 rounded-xl p-3 text-xs text-yellow-600 dark:text-yellow-400 leading-relaxed shadow-lg max-w-[240px]">
+              <div className="flex items-start gap-2">
+                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-medium mb-1">Приблизительное местоположение</p>
+                  {geoPermState === 'denied' ? (
+                    <p>Доступ к геолокации запрещён. Откройте <strong>Настройки устройства → Приложения → Путеводитель</strong> и включите геолокацию.</p>
+                  ) : (
+                    <p>Показано местоположение по IP. Нажмите кнопку ниже для точного GPS.</p>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 

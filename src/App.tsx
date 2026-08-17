@@ -19,7 +19,8 @@ import { TocPanel } from './components/modals/TocPanel';
 import { BookmarksPanel } from './components/modals/BookmarksPanel';
 import { NotesPanel } from './components/modals/NotesPanel';
 import { SearchPanel } from "./components/modals/SearchPanel";
-import { MapPanel } from "./components/modals/MapPanel";
+import { Suspense, lazy } from 'react';
+const MapPanel = lazy(() => import('./components/modals/MapPanel').then(m => ({ default: m.MapPanel })));
 import { WeatherPanel } from "./components/modals/WeatherPanel";
 import { LibrarySetupModal } from './components/modals/LibrarySetupModal';
 import { WelcomeScreen } from './components/modals/WelcomeScreen';
@@ -44,6 +45,7 @@ const generateTripCode = () => {
 };
 
 import { UserNamePromptModal } from './components/modals/UserNamePromptModal';
+import { GeolocationPermissionPrompt } from './components/modals/GeolocationPermissionPrompt';
 
 function App() {
   useMobileGestures();
@@ -327,7 +329,7 @@ function App() {
                 {activePanel === 'search' && <SearchPanel />}
                 {activePanel === 'bookmarks' && <BookmarksPanel />}
                 {activePanel === "notes" && <NotesPanel />}
-                {activePanel === "map" && <MapPanel />}
+                {activePanel === "map" && <Suspense fallback={<div className="flex-1 flex items-center justify-center bg-[var(--bg-color)]"><Loader2 className="w-8 h-8 animate-spin text-[var(--accent-color)]" /></div>}><MapPanel /></Suspense>}
                 {activePanel === "weather" && <WeatherPanel />}
               </SidePanel>
             </>
@@ -362,6 +364,7 @@ function App() {
           )}
 
         {tripCode && !userName && isAuthReady && <UserNamePromptModal />}
+        <GeolocationPermissionPrompt />
         <InstallBanner />
         </motion.div>
       )}

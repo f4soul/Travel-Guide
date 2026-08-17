@@ -151,7 +151,7 @@ export const useLibraryStore = create<LibraryState>((set) => {
         console.warn("Error subscribing to library:", error);
       });
 
-      return unsubLibrary;
+      return () => { if (unsubLibrary) unsubLibrary(); };
     }
   };
 });

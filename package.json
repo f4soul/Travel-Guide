@@ -20,6 +20,7 @@
     "@types/react-dom": "^19.2.4",
     "@vitejs/plugin-react-swc": "^4.3.3",
     "jsdom": "^30.0.1",
+    "sharp": "^0.35.3",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
     "vite": "^6.2.3",
@@ -36,11 +37,9 @@
     "html-react-parser": "^6.1.5",
     "lucide-react": "^1.31.0",
     "marked": "^18.0.9",
-    "prop-types": "^15.8.1",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-quick-pinch-zoom": "^5.1.1",
-    "sharp": "^0.35.3",
     "tailwind-merge": "^3.6.0",
     "zustand": "^5.0.14"
   }

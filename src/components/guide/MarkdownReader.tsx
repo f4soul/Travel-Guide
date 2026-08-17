@@ -2,7 +2,10 @@ import { useMemo, useState, useEffect, useRef } from 'react';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import parse, { domToReact, Element } from 'html-react-parser';
-import QuickPinchZoom, { make3dTransformValue } from 'react-quick-pinch-zoom';
+import { make3dTransformValue } from 'react-quick-pinch-zoom';
+import React, { Suspense } from 'react';
+import { Loader2 } from 'lucide-react';
+const QuickPinchZoom = React.lazy(() => import('react-quick-pinch-zoom'));
 import { useUiStore, HeaderItem } from '../../store/useUiStore';
 import { useDataStore } from '../../store/useDataStore';
 import { copyToClipboard, showToast } from '../../lib/toast';
@@ -70,12 +73,12 @@ const extractTextFromNode = (node: any): string => {
 };
 
 export const MarkdownReader = ({ content }: MarkdownReaderProps) => {
-  const [readingTime, setReadingTime] = useState(1);
+  
   const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const { setHeaders, setActiveSectionId } = useUiStore();
 
-  const { reactContent, extractedHeaders } = useMemo(() => {
+  const { reactContent, extractedHeaders, estimatedTime } = useMemo(() => {
     marked.setOptions({ breaks: true });
     const rawHtml = marked.parse(content) as string;
     
@@ -87,7 +90,7 @@ export const MarkdownReader = ({ content }: MarkdownReaderProps) => {
       .trim();
     const wordCount = textOnly.split(/\s+/).filter(w => w.length > 0).length;
     const estimatedTime = Math.max(1, Math.ceil(wordCount / 220));
-    setReadingTime(estimatedTime);
+    
 
     const safeHtml = DOMPurify.sanitize(rawHtml, {
       ADD_ATTR: ['target', 'id', 'data-id', 'data-legacy-id', 'data-title']
@@ -182,7 +185,7 @@ export const MarkdownReader = ({ content }: MarkdownReaderProps) => {
     };
 
     const parsed = parse(safeHtml, options);
-    return { reactContent: parsed, extractedHeaders: headers };
+    return { reactContent: parsed, extractedHeaders: headers, estimatedTime };
   }, [content]);
 
   useEffect(() => {
@@ -234,7 +237,7 @@ export const MarkdownReader = ({ content }: MarkdownReaderProps) => {
             <circle cx="12" cy="12" r="10"></circle>
             <polyline points="12 6 12 12 16 14"></polyline>
           </svg>
-          <span>Время чтения: ~{readingTime} мин</span>
+          <span>Время чтения: ~{estimatedTime} мин</span>
         </div>
         {reactContent}
       </div>
@@ -253,7 +256,8 @@ export const MarkdownReader = ({ content }: MarkdownReaderProps) => {
             </svg>
           </button>
           
-          <QuickPinchZoom
+          <Suspense fallback={<div className="w-full h-full flex items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-white/50" /></div>}>
+            <QuickPinchZoom
             onUpdate={({ x, y, scale }) => {
               const img = document.getElementById('lightbox-zoomed-image');
               if (img) {
@@ -274,6 +278,7 @@ export const MarkdownReader = ({ content }: MarkdownReaderProps) => {
               className="max-w-full max-h-full object-contain pointer-events-none" 
             />
           </QuickPinchZoom>
+          </Suspense>
         </div>
       )}
     </div>

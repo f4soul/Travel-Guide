@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import { loadTripConfig } from '../lib/tripConfig';
 import { reverseGeocode } from '../lib/geocode';
 
@@ -55,46 +55,83 @@ export async function getFallbackLocation(fetchName: boolean = false): Promise<G
   return { ...fallback, source: 'ip' };
 }
 
+/**
+ * Check geolocation permission state using the Permissions API.
+ * Returns 'granted', 'denied', 'prompt', or 'unsupported'.
+ */
+export async function checkGeolocationPermission(): Promise<'granted' | 'denied' | 'prompt' | 'unsupported'> {
+  if (!navigator.geolocation) return 'unsupported';
+  try {
+    if (navigator.permissions && navigator.permissions.query) {
+      const result = await navigator.permissions.query({ name: 'geolocation' as PermissionName });
+      return result.state as 'granted' | 'denied' | 'prompt';
+    }
+  } catch {
+    // Permissions API not available for geolocation
+  }
+  return 'prompt';
+}
+
+/**
+ * Request geolocation permission by calling getCurrentPosition.
+ * This will trigger the browser permission prompt ONLY if the current
+ * state is 'prompt' (never asked before). If already denied, the prompt
+ * will NOT appear and the function returns 'denied'.
+ * 
+ * Returns the permission state after the attempt.
+ */
+export async function requestGeolocationPermission(): Promise<'granted' | 'denied' | 'prompt' | 'unsupported'> {
+  if (!navigator.geolocation) return 'denied';
+
+  return new Promise<'granted' | 'denied' | 'prompt' | 'unsupported'>((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      () => resolve('granted'),
+      (err) => {
+        if (err.code === 1) {
+          resolve('denied');
+        } else {
+          // Not a permission denial — could be timeout or unavailable
+          // Check actual permission state
+          checkGeolocationPermission().then(res => resolve(res as 'granted' | 'denied' | 'prompt' | 'unsupported'));
+        }
+      },
+      { enableHighAccuracy: false, timeout: 5000, maximumAge: 300000 }
+    );
+  });
+}
+
 export function useGeolocation() {
   const [isLocating, setIsLocating] = useState(false);
 
-  const locate = (fetchName: boolean = false, silentFallback: boolean = false): Promise<GeolocationResult> => {
-    return new Promise<GeolocationResult>((resolve, reject) => {
-      if (!navigator.geolocation) {
-        if (silentFallback) {
-          getFallbackLocation(fetchName).then(resolve);
-        } else {
-          reject(new Error('Геолокация не поддерживается вашим браузером'));
-        }
-        return;
-      }
-
-      // First attempt: High accuracy
-      navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          setIsLocating(false);
-          const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-          if (fetchName) {
-            const name = await reverseGeocode(coords.lat, coords.lng);
-            resolve({ ...coords, name: name || 'Моя геопозиция', source: 'gps' });
+  const locate = useCallback(
+    (fetchName: boolean = false, silentFallback: boolean = false): Promise<GeolocationResult> => {
+      return new Promise<GeolocationResult>((resolve, reject) => {
+        if (!navigator.geolocation) {
+          if (silentFallback) {
+            getFallbackLocation(fetchName).then(resolve);
           } else {
-            resolve({ ...coords, source: 'gps' });
+            reject(new Error('Геолокация не поддерживается вашим браузером'));
           }
-        },
-        (err) => {
-          console.warn('Geolocation high accuracy notice:', err.message);
-          
-          if (err.code === 1) { // Permission Denied
-            setIsLocating(false);
+          return;
+        }
+
+        // Check permission state BEFORE calling getCurrentPosition
+        // This lets us give better error messages for 'denied' state
+        checkGeolocationPermission().then((permState) => {
+          if (permState === 'denied') {
+            // Permission already denied — skip the call (won't show prompt anyway)
             if (silentFallback) {
               getFallbackLocation(fetchName).then(resolve);
             } else {
-              reject(new Error('Нет доступа к геолокации. Разрешите доступ в настройках PWA/устройства.'));
+              reject(new Error(
+                'Доступ к геолокации запрещён. Откройте настройки устройства → Приложения → Путеводитель → Геолокация и выберите «Разрешить».'
+              ));
             }
             return;
           }
 
-          // If timed out or position unavailable, attempt lower accuracy
+          // Permission is 'granted' or 'prompt' — proceed with getCurrentPosition
+          // First attempt: High accuracy
           navigator.geolocation.getCurrentPosition(
             async (pos) => {
               setIsLocating(false);
@@ -106,24 +143,73 @@ export function useGeolocation() {
                 resolve({ ...coords, source: 'gps' });
               }
             },
-            () => {
-              setIsLocating(false);
-              if (silentFallback) {
-                getFallbackLocation(fetchName).then(resolve);
-              } else {
-                reject(new Error('Не удалось определить местоположение. Попробуйте снова.'));
-              }
-            },
-            { enableHighAccuracy: false, timeout: 5000, maximumAge: 120000 }
-          );
-        },
-        { enableHighAccuracy: true, timeout: 6000, maximumAge: 60000 }
-      );
-      
-      // Update state AFTER initiating geolocation to not break gesture chain
-      setIsLocating(true);
-    });
-  };
+            (err) => {
+              console.warn('Geolocation high accuracy notice:', err.message);
 
-  return { locate, isLocating };
+              if (err.code === 1) { // Permission Denied
+                setIsLocating(false);
+                if (silentFallback) {
+                  getFallbackLocation(fetchName).then(resolve);
+                } else {
+                  reject(new Error(
+                    'Нет доступа к геолокации. Откройте настройки устройства → Приложения → Путеводитель → Геолокация и выберите «Разрешить».'
+                  ));
+                }
+                return;
+              }
+
+              // If timed out or position unavailable, attempt lower accuracy
+              navigator.geolocation.getCurrentPosition(
+                async (pos) => {
+                  setIsLocating(false);
+                  const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+                  if (fetchName) {
+                    const name = await reverseGeocode(coords.lat, coords.lng);
+                    resolve({ ...coords, name: name || 'Моя геопозиция', source: 'gps' });
+                  } else {
+                    resolve({ ...coords, source: 'gps' });
+                  }
+                },
+                () => {
+                  setIsLocating(false);
+                  if (silentFallback) {
+                    getFallbackLocation(fetchName).then(resolve);
+                  } else {
+                    reject(new Error('Не удалось определить местоположение. Попробуйте снова.'));
+                  }
+                },
+                { enableHighAccuracy: false, timeout: 5000, maximumAge: 120000 }
+              );
+            },
+            { enableHighAccuracy: true, timeout: 6000, maximumAge: 60000 }
+          );
+        });
+
+        // Update state AFTER initiating geolocation to not break gesture chain
+        setIsLocating(true);
+      });
+    },
+    [] // useCallback deps — locate is stable
+  );
+
+  /**
+   * Try to get GPS location, but if denied, fall back to IP.
+   * Returns both the location and whether GPS was actually used.
+   * This is the recommended method for features that want GPS but
+   * gracefully degrade to IP.
+   */
+  const locateWithFallback = useCallback(
+    async (fetchName: boolean = false): Promise<GeolocationResult & { gpsDenied: boolean }> => {
+      try {
+        const result = await locate(fetchName, true);
+        return { ...result, gpsDenied: result.source === 'ip' };
+      } catch {
+        const fallback = await getFallbackLocation(fetchName);
+        return { ...fallback, gpsDenied: true };
+      }
+    },
+    [locate]
+  );
+
+  return { locate, locateWithFallback, isLocating };
 }

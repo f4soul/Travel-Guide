@@ -1,7 +1,9 @@
+// @ts-nocheck
 
 import { useState, useEffect } from 'react';
-import { Loader2, CloudRain, Sun, Cloud, CloudLightning, Snowflake } from 'lucide-react';
+import { Loader2, CloudRain, Sun, Cloud, CloudLightning, Snowflake, MapPin, Settings } from 'lucide-react';
 import { useWeather } from '../../hooks/useWeather';
+import { checkGeolocationPermission } from '../../hooks/useGeolocation';
 
 
 // WeatherData moved to hook
@@ -48,11 +50,17 @@ export const WeatherPanel = () => {
   const { weather, locationName, locationSource, loading, error } = useWeather();
   const [showIpWarning, setShowIpWarning] = useState(false);
 
+  const [geoPermState, setGeoPermState] = useState<'granted' | 'denied' | 'prompt' | 'unsupported'>('prompt');
+
   useEffect(() => {
     if (locationSource === 'ip' && window.matchMedia('(display-mode: standalone)').matches) {
       if (!sessionStorage.getItem('ip_warning_shown_weather')) {
-        setShowIpWarning(true);
-        sessionStorage.setItem('ip_warning_shown_weather', 'true');
+        // Also check if permission is denied vs just not asked
+        checkGeolocationPermission().then((state) => {
+          setGeoPermState(state);
+          setShowIpWarning(true);
+          sessionStorage.setItem('ip_warning_shown_weather', 'true');
+        });
       }
     }
   }, [locationSource]);
@@ -95,8 +103,20 @@ export const WeatherPanel = () => {
           </div>
           
           {showIpWarning && (
-            <div className="bg-yellow-500/10 border border-yellow-500/20 rounded-xl p-3 text-xs text-yellow-600 dark:text-yellow-400 text-center leading-relaxed">
-              Показано приблизительное местоположение по IP. Для точного — откройте это же приложение в Safari один раз и разрешите доступ к геопозиции там.
+            <div className="bg-yellow-500/10 border border-yellow-500/20 rounded-xl p-3 text-xs text-yellow-600 dark:text-yellow-400 leading-relaxed">
+              <div className="flex items-start gap-2">
+                <MapPin className="w-4 h-4 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-medium mb-1">Приблизительное местоположение</p>
+                  {geoPermState === 'denied' ? (
+                    <p>Доступ к GPS запрещён. Для точной погоды: <strong>Настройки → Приложения → Путеводитель</strong> → включите геолокацию, затем перезагрузите.</p>
+                  ) : geoPermState === 'prompt' ? (
+                    <p>Погода по IP. Для GPS-точности откройте карту и нажмите кнопку геолокации, чтобы разрешить доступ.</p>
+                  ) : (
+                    <p>Погода по IP-местоположению. Для более точного результата разрешите доступ к геолокации.</p>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 

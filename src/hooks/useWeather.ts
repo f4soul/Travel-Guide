@@ -19,18 +19,60 @@ export interface WeatherData {
   };
 }
 
-async function getFastLocation(): Promise<{ lat: number; lng: number; name?: string; source: 'gps' | 'ip' }> {
-  // 1. Try IP geolocation silently (without triggering permission prompts on mount)
+/**
+ * Attempt GPS geolocation first (if permission is already granted or prompt),
+ * then fall back to IP-based location.
+ * 
+ * Unlike the old getFastLocation() which only used IP,
+ * this tries GPS when permission allows it — without triggering
+ * an intrusive permission prompt (only uses granted state).
+ */
+async function getBestLocation(): Promise<{ lat: number; lng: number; name?: string; source: 'gps' | 'ip' }> {
+  // 1. Try GPS if permission is already granted (no prompt shown)
+  try {
+    if (navigator.geolocation) {
+      // Check permission state first
+      let permState: PermissionState | undefined;
+      try {
+        if (navigator.permissions && navigator.permissions.query) {
+          const result = await navigator.permissions.query({ name: 'geolocation' as PermissionName });
+          permState = result.state;
+        }
+      } catch {
+        // Permissions API not available
+      }
+
+      // Only try GPS if permission is already granted (won't trigger prompt)
+      if (permState === 'granted') {
+        const gpsPos = await new Promise<GeolocationPosition>((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(resolve, reject, {
+            enableHighAccuracy: false,
+            timeout: 4000,
+            maximumAge: 300000, // 5 min cache
+          });
+        });
+        return {
+          lat: gpsPos.coords.latitude,
+          lng: gpsPos.coords.longitude,
+          source: 'gps',
+        };
+      }
+    }
+  } catch {
+    // GPS failed or not available, fall through to IP
+  }
+
+  // 2. Try IP geolocation
   try {
     const res = await fetch('https://ipapi.co/json/', { signal: AbortSignal.timeout(2500) });
     if (res.ok) {
       const data = await res.json();
       if (typeof data.latitude === 'number' && typeof data.longitude === 'number') {
-        return { 
-          lat: data.latitude, 
-          lng: data.longitude, 
+        return {
+          lat: data.latitude,
+          lng: data.longitude,
           name: data.city || data.region || data.country_name,
-          source: 'ip'
+          source: 'ip',
         };
       }
     }
@@ -38,7 +80,7 @@ async function getFastLocation(): Promise<{ lat: number; lng: number; name?: str
     // ignore
   }
 
-  // 2. Try config default
+  // 3. Try config default
   const config = await loadTripConfig();
   if (config.defaultLocation) {
     return { ...config.defaultLocation, source: 'ip' };
@@ -53,7 +95,14 @@ export function useWeather() {
   const [locationSource, setLocationSource] = useState<'gps' | 'ip' | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const { notes } = useDataStore();
+  const lastLocationStr = useDataStore(state => {
+    const notesWithLoc = state.notes.filter(n => n.location);
+    if (notesWithLoc.length > 0) {
+      const loc = notesWithLoc[notesWithLoc.length - 1].location!;
+      return `${loc.lat},${loc.lng},${loc.name || ''}`;
+    }
+    return null;
+  });
 
   useEffect(() => {
     let isCancelled = false;
@@ -71,7 +120,7 @@ export function useWeather() {
         );
         if (!res.ok) throw new Error('Network response was not ok');
         const data = await res.json();
-        
+
         if (!isCancelled) {
           setWeather(data);
           setError(null);
@@ -97,13 +146,13 @@ export function useWeather() {
 
     const loadData = async () => {
       // If there are notes with locations, use the latest note's location
-      const notesWithLocation = notes.filter(n => n.location);
-      if (notesWithLocation.length > 0) {
-        const loc = notesWithLocation[notesWithLocation.length - 1].location!;
-        setLocationSource('gps'); // Assuming if it's from notes, it's considered explicit (or we just don't show the warning)
-        fetchWeatherAndLocation(loc.lat, loc.lng, loc.name);
+      if (lastLocationStr) {
+        const [latStr, lngStr, name] = lastLocationStr.split(',');
+        setLocationSource('gps');
+        fetchWeatherAndLocation(parseFloat(latStr), parseFloat(lngStr), name || undefined);
       } else {
-        const location = await getFastLocation();
+        // Use GPS if permission granted, otherwise IP
+        const location = await getBestLocation();
         if (!isCancelled) {
           setLocationSource(location.source);
           fetchWeatherAndLocation(location.lat, location.lng, location.name);
@@ -116,7 +165,7 @@ export function useWeather() {
     return () => {
       isCancelled = true;
     };
-  }, [notes.length]);
+  }, [lastLocationStr]);
 
   return { weather, locationName, locationSource, loading, error };
 }
