@@ -5,6 +5,7 @@ import { useIsDesktop } from './useIsDesktop';
 
 export const useMobileGestures = () => {
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const isMultiTouchRef = useRef(false);
   const isDesktop = useIsDesktop();
 
   useEffect(() => {
@@ -12,14 +13,43 @@ export const useMobileGestures = () => {
     if (isDesktop) return;
 
     const handleTouchStart = (e: TouchEvent) => {
+      const target = e.target as HTMLElement;
+      if (target.closest('[data-no-swipe="true"]')) {
+        return;
+      }
+
+      if (e.touches.length > 1) {
+        isMultiTouchRef.current = true;
+        touchStartRef.current = null;
+        return;
+      }
+      isMultiTouchRef.current = false;
       touchStartRef.current = {
         x: e.touches[0].clientX,
         y: e.touches[0].clientY,
       };
     };
 
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches.length > 1) {
+        isMultiTouchRef.current = true;
+        touchStartRef.current = null;
+      }
+    };
+
     const handleTouchEnd = (e: TouchEvent) => {
+      if (isMultiTouchRef.current) {
+        isMultiTouchRef.current = false;
+        return;
+      }
       if (!touchStartRef.current) return;
+
+      const target = e.target as HTMLElement;
+      // Ignore gestures originating from specific elements (like Maps)
+      if (target.closest('[data-no-swipe="true"]')) {
+        touchStartRef.current = null;
+        return;
+      }
 
       const touchEndX = e.changedTouches[0].clientX;
       const touchEndY = e.changedTouches[0].clientY;
@@ -72,10 +102,12 @@ export const useMobileGestures = () => {
     };
 
     document.addEventListener('touchstart', handleTouchStart, { passive: true });
+    document.addEventListener('touchmove', handleTouchMove, { passive: true });
     document.addEventListener('touchend', handleTouchEnd, { passive: true });
 
     return () => {
       document.removeEventListener('touchstart', handleTouchStart);
+      document.removeEventListener('touchmove', handleTouchMove);
       document.removeEventListener('touchend', handleTouchEnd);
     };
   }, [isDesktop]);

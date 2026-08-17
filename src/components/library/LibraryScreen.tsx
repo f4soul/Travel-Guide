@@ -57,7 +57,7 @@ export const LibraryScreen = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[var(--bg-color)] p-6 md:p-12 pb-24 font-sans max-w-5xl mx-auto">
+    <div className="min-h-screen bg-[var(--bg-color)] p-6 pt-[calc(1.5rem+env(safe-area-inset-top,0px))] md:p-12 md:pt-[calc(3rem+env(safe-area-inset-top,0px))] pb-24 font-sans max-w-5xl mx-auto">
       <div className="flex items-center justify-between mb-8 md:mb-12">
         <div>
           <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-[var(--text-color)] mb-2">Библиотека</h1>

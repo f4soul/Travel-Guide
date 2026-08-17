@@ -158,12 +158,25 @@ export const MapPanel = () => {
     if (!isSelectingLocation) setDraftLocation(null);
   }, [isSelectingLocation]);
 
-    const { locate, isLocating } = useGeolocation();
+  const { locate, isLocating } = useGeolocation();
 
   const handleLocateUser = async () => {
-    const result = await locate(false);
-    setUserLocation({ lat: result.lat, lng: result.lng });
-    setPosition({ lat: result.lat, lng: result.lng });
+    try {
+      const result = await locate(false, false);
+      setUserLocation({ lat: result.lat, lng: result.lng });
+      setPosition({ lat: result.lat, lng: result.lng });
+    } catch (err: any) {
+      import('../../lib/toast').then(({ showToast }) => {
+        showToast(err.message || 'Нет доступа к геолокации');
+      });
+      if (!position) {
+        import('../../hooks/useGeolocation').then(({ getFallbackLocation }) => {
+           getFallbackLocation().then(fallback => {
+             setPosition({ lat: fallback.lat, lng: fallback.lng });
+           });
+        });
+      }
+    }
   };
 
   const hasInitializedPosition = useRef(false);
@@ -173,7 +186,12 @@ export const MapPanel = () => {
     if (notesWithLocation.length > 0) {
       setPosition(notesWithLocation[0].location!);
     } else {
-      handleLocateUser();
+      // Load fallback silently on mount
+      import('../../hooks/useGeolocation').then(({ getFallbackLocation }) => {
+         getFallbackLocation().then(fallback => {
+           setPosition(prev => prev || { lat: fallback.lat, lng: fallback.lng });
+         });
+      });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -211,7 +229,7 @@ export const MapPanel = () => {
   const mapColorScheme = theme === 'dark' ? 'DARK' : 'LIGHT';
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[var(--bg-color)] relative">
+    <div className="flex-1 flex flex-col min-h-0 bg-[var(--bg-color)] relative" data-no-swipe="true">
       <div className="flex-1 min-h-0 relative z-0">
         <APIProvider apiKey={API_KEY} version="weekly">
           <Map

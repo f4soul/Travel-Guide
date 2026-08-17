@@ -17,7 +17,13 @@ export const scrollToAndHighlight = (target: string | HTMLElement, offset = 120)
 
     // Recalculate because DOM might have shifted if a panel closed
     const rect = el.getBoundingClientRect();
-    const y = rect.top + window.scrollY - offset;
+    
+    // Dynamically calculate the header height to properly account for safe-area-inset-top in PWA mode
+    const header = document.querySelector('header');
+    const headerHeight = header ? header.offsetHeight : offset;
+    const actualOffset = headerHeight + 24; // Add 24px extra breathing room above the heading
+
+    const y = rect.top + window.scrollY - actualOffset;
     window.scrollTo({ top: y, behavior: 'smooth' });
 
     let isScrolling: number | null = null;

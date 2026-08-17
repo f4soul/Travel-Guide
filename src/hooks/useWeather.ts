@@ -20,21 +20,7 @@ export interface WeatherData {
 }
 
 async function getFastLocation(): Promise<{ lat: number; lng: number; name?: string }> {
-  // 1. Try browser geolocation with quick timeout
-  if (navigator.geolocation) {
-    const geoPromise = new Promise<{ lat: number; lng: number } | null>((resolve) => {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-        () => resolve(null),
-        { enableHighAccuracy: false, timeout: 3500, maximumAge: 300000 }
-      );
-    });
-
-    const geoResult = await geoPromise;
-    if (geoResult) return geoResult;
-  }
-
-  // 2. Try IP geolocation
+  // 1. Try IP geolocation silently (without triggering permission prompts on mount)
   try {
     const res = await fetch('https://ipapi.co/json/', { signal: AbortSignal.timeout(2500) });
     if (res.ok) {
@@ -51,7 +37,7 @@ async function getFastLocation(): Promise<{ lat: number; lng: number; name?: str
     // ignore
   }
 
-  // 3. Try config default
+  // 2. Try config default
   const config = await loadTripConfig();
   if (config.defaultLocation) {
     return config.defaultLocation;

@@ -8,7 +8,7 @@ export type GeolocationResult = {
   name?: string;
 };
 
-async function getIpLocation(): Promise<{ lat: number; lng: number; name?: string } | null> {
+export async function getIpLocation(): Promise<{ lat: number; lng: number; name?: string } | null> {
   try {
     const res = await fetch('https://ipapi.co/json/', { signal: AbortSignal.timeout(3000) });
     if (res.ok) {
@@ -34,38 +34,40 @@ async function getIpLocation(): Promise<{ lat: number; lng: number; name?: strin
   return null;
 }
 
+export async function getFallbackLocation(fetchName: boolean = false): Promise<GeolocationResult> {
+  // Try approximate IP location first
+  const ipLoc = await getIpLocation();
+  if (ipLoc) {
+    if (fetchName && !ipLoc.name) {
+      const name = await reverseGeocode(ipLoc.lat, ipLoc.lng);
+      return { ...ipLoc, name: name || 'Моя геопозиция' };
+    }
+    return ipLoc;
+  }
+
+  const config = await loadTripConfig();
+  const fallback = config.defaultLocation || { lat: 55.7558, lng: 37.6173 };
+  if (fetchName) {
+    const name = await reverseGeocode(fallback.lat, fallback.lng);
+    return { ...fallback, name: name || 'Моя геопозиция' };
+  }
+  return fallback;
+}
+
 export function useGeolocation() {
   const [isLocating, setIsLocating] = useState(false);
 
-  const locate = async (fetchName: boolean = false): Promise<GeolocationResult> => {
+  const locate = async (fetchName: boolean = false, silentFallback: boolean = false): Promise<GeolocationResult> => {
     setIsLocating(true);
     
-    return new Promise<GeolocationResult>((resolve) => {
-      const getFallback = async () => {
-        // Try approximate IP location first
-        const ipLoc = await getIpLocation();
-        if (ipLoc) {
-          if (fetchName && !ipLoc.name) {
-            const name = await reverseGeocode(ipLoc.lat, ipLoc.lng);
-            resolve({ ...ipLoc, name: name || 'Моя геопозиция' });
-          } else {
-            resolve(ipLoc);
-          }
-          return;
-        }
-
-        const config = await loadTripConfig();
-        const fallback = config.defaultLocation || { lat: 55.7558, lng: 37.6173 };
-        if (fetchName) {
-          const name = await reverseGeocode(fallback.lat, fallback.lng);
-          resolve({ ...fallback, name: name || 'Моя геопозиция' });
-        } else {
-          resolve(fallback);
-        }
-      };
-
+    return new Promise<GeolocationResult>((resolve, reject) => {
       if (!navigator.geolocation) {
-        getFallback().finally(() => setIsLocating(false));
+        if (silentFallback) {
+          getFallbackLocation(fetchName).then(resolve).finally(() => setIsLocating(false));
+        } else {
+          setIsLocating(false);
+          reject(new Error('Геолокация не поддерживается вашим браузером'));
+        }
         return;
       }
 
@@ -83,27 +85,39 @@ export function useGeolocation() {
         },
         (err) => {
           console.warn('Geolocation high accuracy notice:', err.message);
-          // If timed out or position unavailable, attempt lower accuracy
-          if (err.code !== 1) {
-            navigator.geolocation.getCurrentPosition(
-              async (pos) => {
-                const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-                if (fetchName) {
-                  const name = await reverseGeocode(coords.lat, coords.lng);
-                  resolve({ ...coords, name: name || 'Моя геопозиция' });
-                } else {
-                  resolve(coords);
-                }
-                setIsLocating(false);
-              },
-              () => {
-                getFallback().finally(() => setIsLocating(false));
-              },
-              { enableHighAccuracy: false, timeout: 5000, maximumAge: 120000 }
-            );
-          } else {
-            getFallback().finally(() => setIsLocating(false));
+          
+          if (err.code === 1) { // Permission Denied
+            setIsLocating(false);
+            if (silentFallback) {
+              getFallbackLocation(fetchName).then(resolve);
+            } else {
+              reject(new Error('Нет доступа к геолокации. Разрешите доступ в настройках устройства/браузера.'));
+            }
+            return;
           }
+
+          // If timed out or position unavailable, attempt lower accuracy
+          navigator.geolocation.getCurrentPosition(
+            async (pos) => {
+              const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+              if (fetchName) {
+                const name = await reverseGeocode(coords.lat, coords.lng);
+                resolve({ ...coords, name: name || 'Моя геопозиция' });
+              } else {
+                resolve(coords);
+              }
+              setIsLocating(false);
+            },
+            () => {
+              if (silentFallback) {
+                getFallbackLocation(fetchName).then(resolve).finally(() => setIsLocating(false));
+              } else {
+                setIsLocating(false);
+                reject(new Error('Не удалось определить местоположение. Попробуйте снова.'));
+              }
+            },
+            { enableHighAccuracy: false, timeout: 5000, maximumAge: 120000 }
+          );
         },
         { enableHighAccuracy: true, timeout: 6000, maximumAge: 60000 }
       );
