@@ -57,15 +57,12 @@ export async function getFallbackLocation(fetchName: boolean = false): Promise<G
 export function useGeolocation() {
   const [isLocating, setIsLocating] = useState(false);
 
-  const locate = async (fetchName: boolean = false, silentFallback: boolean = false): Promise<GeolocationResult> => {
-    setIsLocating(true);
-    
+  const locate = (fetchName: boolean = false, silentFallback: boolean = false): Promise<GeolocationResult> => {
     return new Promise<GeolocationResult>((resolve, reject) => {
       if (!navigator.geolocation) {
         if (silentFallback) {
-          getFallbackLocation(fetchName).then(resolve).finally(() => setIsLocating(false));
+          getFallbackLocation(fetchName).then(resolve);
         } else {
-          setIsLocating(false);
           reject(new Error('Геолокация не поддерживается вашим браузером'));
         }
         return;
@@ -74,6 +71,7 @@ export function useGeolocation() {
       // First attempt: High accuracy
       navigator.geolocation.getCurrentPosition(
         async (pos) => {
+          setIsLocating(false);
           const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
           if (fetchName) {
             const name = await reverseGeocode(coords.lat, coords.lng);
@@ -81,7 +79,6 @@ export function useGeolocation() {
           } else {
             resolve(coords);
           }
-          setIsLocating(false);
         },
         (err) => {
           console.warn('Geolocation high accuracy notice:', err.message);
@@ -91,7 +88,7 @@ export function useGeolocation() {
             if (silentFallback) {
               getFallbackLocation(fetchName).then(resolve);
             } else {
-              reject(new Error('Нет доступа к геолокации. Разрешите доступ в настройках устройства/браузера.'));
+              reject(new Error('Нет доступа к геолокации. Разрешите доступ в настройках PWA/устройства.'));
             }
             return;
           }
@@ -99,6 +96,7 @@ export function useGeolocation() {
           // If timed out or position unavailable, attempt lower accuracy
           navigator.geolocation.getCurrentPosition(
             async (pos) => {
+              setIsLocating(false);
               const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
               if (fetchName) {
                 const name = await reverseGeocode(coords.lat, coords.lng);
@@ -106,13 +104,12 @@ export function useGeolocation() {
               } else {
                 resolve(coords);
               }
-              setIsLocating(false);
             },
             () => {
+              setIsLocating(false);
               if (silentFallback) {
-                getFallbackLocation(fetchName).then(resolve).finally(() => setIsLocating(false));
+                getFallbackLocation(fetchName).then(resolve);
               } else {
-                setIsLocating(false);
                 reject(new Error('Не удалось определить местоположение. Попробуйте снова.'));
               }
             },
@@ -121,6 +118,9 @@ export function useGeolocation() {
         },
         { enableHighAccuracy: true, timeout: 6000, maximumAge: 60000 }
       );
+      
+      // Update state AFTER initiating geolocation to not break gesture chain
+      setIsLocating(true);
     });
   };
 
