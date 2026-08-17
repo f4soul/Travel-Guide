@@ -19,7 +19,7 @@ export interface WeatherData {
   };
 }
 
-async function getFastLocation(): Promise<{ lat: number; lng: number; name?: string }> {
+async function getFastLocation(): Promise<{ lat: number; lng: number; name?: string; source: 'gps' | 'ip' }> {
   // 1. Try IP geolocation silently (without triggering permission prompts on mount)
   try {
     const res = await fetch('https://ipapi.co/json/', { signal: AbortSignal.timeout(2500) });
@@ -29,7 +29,8 @@ async function getFastLocation(): Promise<{ lat: number; lng: number; name?: str
         return { 
           lat: data.latitude, 
           lng: data.longitude, 
-          name: data.city || data.region || data.country_name 
+          name: data.city || data.region || data.country_name,
+          source: 'ip'
         };
       }
     }
@@ -40,15 +41,16 @@ async function getFastLocation(): Promise<{ lat: number; lng: number; name?: str
   // 2. Try config default
   const config = await loadTripConfig();
   if (config.defaultLocation) {
-    return config.defaultLocation;
+    return { ...config.defaultLocation, source: 'ip' };
   }
 
-  return { lat: 55.7558, lng: 37.6173, name: 'Москва' };
+  return { lat: 55.7558, lng: 37.6173, name: 'Москва', source: 'ip' };
 }
 
 export function useWeather() {
   const [weather, setWeather] = useState<WeatherData | null>(null);
   const [locationName, setLocationName] = useState<string | null>(null);
+  const [locationSource, setLocationSource] = useState<'gps' | 'ip' | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const { notes } = useDataStore();
@@ -98,10 +100,12 @@ export function useWeather() {
       const notesWithLocation = notes.filter(n => n.location);
       if (notesWithLocation.length > 0) {
         const loc = notesWithLocation[notesWithLocation.length - 1].location!;
+        setLocationSource('gps'); // Assuming if it's from notes, it's considered explicit (or we just don't show the warning)
         fetchWeatherAndLocation(loc.lat, loc.lng, loc.name);
       } else {
         const location = await getFastLocation();
         if (!isCancelled) {
+          setLocationSource(location.source);
           fetchWeatherAndLocation(location.lat, location.lng, location.name);
         }
       }
@@ -114,5 +118,5 @@ export function useWeather() {
     };
   }, [notes.length]);
 
-  return { weather, locationName, loading, error };
+  return { weather, locationName, locationSource, loading, error };
 }

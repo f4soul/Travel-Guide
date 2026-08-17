@@ -1,4 +1,5 @@
 
+import { useState, useEffect } from 'react';
 import { Loader2, CloudRain, Sun, Cloud, CloudLightning, Snowflake } from 'lucide-react';
 import { useWeather } from '../../hooks/useWeather';
 
@@ -44,7 +45,17 @@ export const getWeatherText = (code: number) => {
 };
 
 export const WeatherPanel = () => {
-  const { weather, locationName, loading, error } = useWeather();
+  const { weather, locationName, locationSource, loading, error } = useWeather();
+  const [showIpWarning, setShowIpWarning] = useState(false);
+
+  useEffect(() => {
+    if (locationSource === 'ip' && window.matchMedia('(display-mode: standalone)').matches) {
+      if (!sessionStorage.getItem('ip_warning_shown_weather')) {
+        setShowIpWarning(true);
+        sessionStorage.setItem('ip_warning_shown_weather', 'true');
+      }
+    }
+  }, [locationSource]);
 
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-[var(--bg-color)] p-4 sm:p-6 overflow-y-auto panel-content-scroll">
@@ -82,6 +93,12 @@ export const WeatherPanel = () => {
               <span>Ветер: {weather.current_weather.windspeed} км/ч</span>
             </div>
           </div>
+          
+          {showIpWarning && (
+            <div className="bg-yellow-500/10 border border-yellow-500/20 rounded-xl p-3 text-xs text-yellow-600 dark:text-yellow-400 text-center leading-relaxed">
+              Показано приблизительное местоположение по IP. Для точного — откройте это же приложение в Safari один раз и разрешите доступ к геопозиции там.
+            </div>
+          )}
 
           {/* Forecast List */}
           <div className="flex flex-col gap-2">

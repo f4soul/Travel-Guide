@@ -6,6 +6,7 @@ export type GeolocationResult = {
   lat: number;
   lng: number;
   name?: string;
+  source: 'gps' | 'ip';
 };
 
 export async function getIpLocation(): Promise<{ lat: number; lng: number; name?: string } | null> {
@@ -40,18 +41,18 @@ export async function getFallbackLocation(fetchName: boolean = false): Promise<G
   if (ipLoc) {
     if (fetchName && !ipLoc.name) {
       const name = await reverseGeocode(ipLoc.lat, ipLoc.lng);
-      return { ...ipLoc, name: name || 'Моя геопозиция' };
+      return { ...ipLoc, name: name || 'Моя геопозиция', source: 'ip' };
     }
-    return ipLoc;
+    return { ...ipLoc, source: 'ip' };
   }
 
   const config = await loadTripConfig();
   const fallback = config.defaultLocation || { lat: 55.7558, lng: 37.6173 };
   if (fetchName) {
     const name = await reverseGeocode(fallback.lat, fallback.lng);
-    return { ...fallback, name: name || 'Моя геопозиция' };
+    return { ...fallback, name: name || 'Моя геопозиция', source: 'ip' };
   }
-  return fallback;
+  return { ...fallback, source: 'ip' };
 }
 
 export function useGeolocation() {
@@ -75,9 +76,9 @@ export function useGeolocation() {
           const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
           if (fetchName) {
             const name = await reverseGeocode(coords.lat, coords.lng);
-            resolve({ ...coords, name: name || 'Моя геопозиция' });
+            resolve({ ...coords, name: name || 'Моя геопозиция', source: 'gps' });
           } else {
-            resolve(coords);
+            resolve({ ...coords, source: 'gps' });
           }
         },
         (err) => {
@@ -100,9 +101,9 @@ export function useGeolocation() {
               const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
               if (fetchName) {
                 const name = await reverseGeocode(coords.lat, coords.lng);
-                resolve({ ...coords, name: name || 'Моя геопозиция' });
+                resolve({ ...coords, name: name || 'Моя геопозиция', source: 'gps' });
               } else {
-                resolve(coords);
+                resolve({ ...coords, source: 'gps' });
               }
             },
             () => {
