@@ -45,6 +45,7 @@ export const useUiStore = create<UiState>((set) => ({
   openNoteThread: (section) => set({ activePanel: 'notes', activeNoteSection: section }),
   openNotesList: () => {
     if (typeof window !== 'undefined' && window.history.state?.panel === 'note-thread') {
+      (window as any).__PROGRAMMATIC_BACK__ = true;
       window.history.back();
     } else {
       set({ activePanel: 'notes', activeNoteSection: null });

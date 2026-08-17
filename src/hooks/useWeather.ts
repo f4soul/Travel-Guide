@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useDataStore } from '../store/useDataStore';
 import { loadTripConfig } from '../lib/tripConfig';
+import { reverseGeocode } from '../lib/geocode';
 
 export interface WeatherData {
   current_weather: {
@@ -18,6 +19,47 @@ export interface WeatherData {
   };
 }
 
+async function getFastLocation(): Promise<{ lat: number; lng: number; name?: string }> {
+  // 1. Try browser geolocation with quick timeout
+  if (navigator.geolocation) {
+    const geoPromise = new Promise<{ lat: number; lng: number } | null>((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+        () => resolve(null),
+        { enableHighAccuracy: false, timeout: 3500, maximumAge: 300000 }
+      );
+    });
+
+    const geoResult = await geoPromise;
+    if (geoResult) return geoResult;
+  }
+
+  // 2. Try IP geolocation
+  try {
+    const res = await fetch('https://ipapi.co/json/', { signal: AbortSignal.timeout(2500) });
+    if (res.ok) {
+      const data = await res.json();
+      if (typeof data.latitude === 'number' && typeof data.longitude === 'number') {
+        return { 
+          lat: data.latitude, 
+          lng: data.longitude, 
+          name: data.city || data.region || data.country_name 
+        };
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  // 3. Try config default
+  const config = await loadTripConfig();
+  if (config.defaultLocation) {
+    return config.defaultLocation;
+  }
+
+  return { lat: 55.7558, lng: 37.6173, name: 'Москва' };
+}
+
 export function useWeather() {
   const [weather, setWeather] = useState<WeatherData | null>(null);
   const [locationName, setLocationName] = useState<string | null>(null);
@@ -26,68 +68,64 @@ export function useWeather() {
   const { notes } = useDataStore();
 
   useEffect(() => {
-    const fetchWeatherAndLocation = async (lat: number, lng: number) => {
+    let isCancelled = false;
+
+    const fetchWeatherAndLocation = async (lat: number, lng: number, initialName?: string) => {
       try {
-        setLoading(true);
-        // Fetch weather
-        const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current_weather=true&daily=weathercode,temperature_2m_max,temperature_2m_min&timezone=auto`);
+        if (initialName && !isCancelled) {
+          setLocationName(initialName);
+        }
+
+        // Fetch weather from Open-Meteo
+        const res = await fetch(
+          `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current_weather=true&daily=weathercode,temperature_2m_max,temperature_2m_min&timezone=auto`,
+          { signal: AbortSignal.timeout(6000) }
+        );
         if (!res.ok) throw new Error('Network response was not ok');
         const data = await res.json();
-        setWeather(data);
-        setError(null);
+        
+        if (!isCancelled) {
+          setWeather(data);
+          setError(null);
+          setLoading(false);
+        }
 
-        // Fetch location name (reverse geocoding)
-        try {
-          const geoRes = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=10&addressdetails=1`, {
-            headers: { 'Accept-Language': 'ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7' }
+        // Reverse geocoding in background if name not yet set
+        if (!initialName && !isCancelled) {
+          reverseGeocode(lat, lng).then((name) => {
+            if (!isCancelled && name) {
+              setLocationName(name);
+            }
           });
-          if (geoRes.ok) {
-            const geoData = await geoRes.json();
-            const city = geoData.address?.city || geoData.address?.town || geoData.address?.village || geoData.address?.state || geoData.name;
-            setLocationName(city || 'Текущее местоположение');
-          }
-        } catch (geoErr) {
-          console.warn('Failed to fetch location name:', geoErr);
-          setLocationName('Текущее местоположение');
         }
       } catch (err) {
         console.warn("Failed to fetch weather:", err);
-        setError("Не удалось загрузить данные о погоде. Проверьте подключение к сети.");
-      } finally {
-        setLoading(false);
+        if (!isCancelled) {
+          setError("Не удалось загрузить данные о погоде.");
+          setLoading(false);
+        }
       }
     };
 
     const loadData = async () => {
-      // Use last note with location, or trip config, or current position
+      // If there are notes with locations, use the latest note's location
       const notesWithLocation = notes.filter(n => n.location);
       if (notesWithLocation.length > 0) {
         const loc = notesWithLocation[notesWithLocation.length - 1].location!;
-        fetchWeatherAndLocation(loc.lat, loc.lng);
+        fetchWeatherAndLocation(loc.lat, loc.lng, loc.name);
       } else {
-        if (navigator.geolocation) {
-          navigator.geolocation.getCurrentPosition(
-            (pos) => fetchWeatherAndLocation(pos.coords.latitude, pos.coords.longitude),
-            async () => {
-              const config = await loadTripConfig();
-              if (config.defaultLocation) {
-                 fetchWeatherAndLocation(config.defaultLocation.lat, config.defaultLocation.lng);
-              } else {
-                 fetchWeatherAndLocation(51.505, -0.09); // London fallback
-              }
-            }
-          );
-        } else {
-          const config = await loadTripConfig();
-          if (config.defaultLocation) {
-             fetchWeatherAndLocation(config.defaultLocation.lat, config.defaultLocation.lng);
-          } else {
-             fetchWeatherAndLocation(51.505, -0.09); // London fallback
-          }
+        const location = await getFastLocation();
+        if (!isCancelled) {
+          fetchWeatherAndLocation(location.lat, location.lng, location.name);
         }
       }
     };
+
     loadData();
+
+    return () => {
+      isCancelled = true;
+    };
   }, [notes.length]);
 
   return { weather, locationName, loading, error };

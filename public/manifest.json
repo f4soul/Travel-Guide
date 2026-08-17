@@ -1,7 +1,7 @@
 {
-  "name": "Китай: Путеводитель",
-  "short_name": "Китай",
-  "description": "Персональный путеводитель по Китаю для офлайн чтения",
+  "name": "Путеводитель",
+  "short_name": "Путеводитель",
+  "description": "Персональный путеводитель для офлайн чтения",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",

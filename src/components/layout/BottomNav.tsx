@@ -45,10 +45,10 @@ export const BottomNav = () => {
       fixed z-[100] md:z-[105] bg-[var(--surface-color)]/95 backdrop-blur-md border border-[var(--border-color)] flex items-center shadow-[0_10px_30px_rgba(0,0,0,0.12)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.6)]
       
       /* Mobile: Bottom Floating Bar */
-      bottom-[calc(16px_+_env(safe-area-inset-bottom,_0px))] left-1/2 -translate-x-1/2 flex-row rounded-2xl px-2 py-3 w-[calc(100%_-_24px)] max-w-sm justify-between gap-1 overflow-x-auto snap-x no-scrollbar
+      bottom-[calc(16px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 flex-row rounded-2xl px-2 py-3 w-[calc(100%-24px)] max-w-sm justify-between gap-1 overflow-x-auto snap-x no-scrollbar
       
       /* Desktop: Left Sidebar */
-      md:top-0 md:bottom-0 md:left-0 md:translate-x-0 md:flex-col md:justify-start md:pt-[calc(var(--header-height)_+_24px)] md:w-[100px] md:max-w-none md:h-[100dvh] md:rounded-none md:border-t-0 md:border-l-0 md:border-b-0 md:border-r md:shadow-none md:bg-[var(--bg-color)] md:gap-8 md:px-0 md:py-0
+      md:top-0 md:bottom-0 md:left-0 md:translate-x-0 md:flex-col md:justify-start md:pt-[calc(var(--header-height)+24px)] md:w-[100px] md:max-w-none md:h-[100dvh] md:rounded-none md:border-t-0 md:border-l-0 md:border-b-0 md:border-r md:shadow-none md:bg-[var(--bg-color)] md:gap-8 md:px-0 md:py-0
     ">
       <NavItem 
         icon={<Book />} 

@@ -65,8 +65,9 @@
     width: 100%;
     position: relative;
     transition: background-color 200ms var(--easing-standard), color 200ms var(--easing-standard);
-    scrollbar-width: none;
-    -ms-overflow-style: none;
+  }
+  body.disable-transitions * {
+    transition: none !important;
   }
 
   input, button, textarea, select {
@@ -86,8 +87,9 @@
     margin: 0 auto;
     font-size: var(--reading-font-size);
     font-family: var(--font-main);
-    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
     word-break: break-word;
+    hyphens: auto;
     color: var(--text-color);
   }
   .reading-meta {
@@ -181,10 +183,10 @@
   .markdown-body table {
     font-variant-numeric: tabular-nums;
     width: 100%;
-    border-collapse: collapse;
-    margin: 1.5em 0;
-    font-size: 0.9em;
     table-layout: fixed;
+    border-collapse: collapse;
+    margin: 0;
+    font-size: 0.9em;
   }
   .markdown-body th, .markdown-body td {
     padding: 12px;
@@ -214,7 +216,6 @@
     padding: 16px;
     border-radius: 8px;
     border: 1px solid var(--border-color);
-    margin: 1.5em 0;
   }
   .markdown-body img {
     max-width: 100%;

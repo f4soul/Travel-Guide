@@ -39,7 +39,7 @@ export const InstallBanner = () => {
   if (!isVisible) return null;
 
   return (
-    <div className="fixed bottom-[calc(16px_+_env(safe-area-inset-bottom,_0px))] left-1/2 -translate-x-1/2 w-[calc(100%_-_32px)] max-w-sm z-[150] bg-[var(--surface-color)] border border-[var(--border-color)] p-4 rounded-2xl shadow-xl flex flex-col gap-3 md:bottom-6 md:left-auto md:right-6 md:-translate-x-0">
+    <div className="fixed bottom-[calc(16px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 w-[calc(100%-32px)] max-w-sm z-[150] bg-[var(--surface-color)] border border-[var(--border-color)] p-4 rounded-2xl shadow-xl flex flex-col gap-3 md:bottom-6 md:left-auto md:right-6 md:-translate-x-0">
       <button 
         onClick={handleDismiss}
         className="absolute top-2 right-2 p-1 text-[var(--text-muted)] hover:text-[var(--text-color)] bg-transparent border-none cursor-pointer rounded-full hover:bg-[var(--highlight-bg)] transition-colors"

@@ -228,7 +228,7 @@ export const NotesPanel = () => {
             <p className="text-xs opacity-75 mt-1 max-w-[240px]">Чтобы добавить заметку, нажмите на иконку карандаша около заголовка в тексте.</p>
           </div>
         ) : (
-          <ul className="list-none p-4 m-0 pb-[calc(80px_+_env(safe-area-inset-bottom,_0px))] h-full overflow-y-auto flex flex-col gap-3">
+          <ul className="list-none p-4 m-0 pb-[calc(80px+env(safe-area-inset-bottom,0px))] h-full overflow-y-auto flex flex-col gap-3">
             {sections.map(([sectionId, data]) => {
               let preview = data.lastNoteText;
               if (!preview && data.attachmentsCount > 0) {
@@ -296,7 +296,6 @@ export const NotesPanel = () => {
                   return (
                     <motion.div 
                       key={note.id} 
-                      layout
                       initial={{ opacity: 0, y: 10, scale: 0.98 }}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.2 } }}
@@ -408,7 +407,7 @@ export const NotesPanel = () => {
           </div>
 
           {/* Input Form matching Legacy behavior & uniform button height */}
-          <form onSubmit={handleSubmit} className="shrink-0 p-3 sm:p-4 pb-[calc(12px_+_env(safe-area-inset-bottom,_0px))] sm:pb-[calc(16px_+_env(safe-area-inset-bottom,_0px))] bg-[var(--bg-color)] border-t border-[var(--border-color)] flex flex-col gap-2.5">
+          <form onSubmit={handleSubmit} className="shrink-0 p-3 sm:p-4 pb-[calc(12px+env(safe-area-inset-bottom,0px))] sm:pb-[calc(16px+env(safe-area-inset-bottom,0px))] bg-[var(--bg-color)] border-t border-[var(--border-color)] flex flex-col gap-2.5">
             {(pendingAttachments.length > 0 || currentLocation) && (
               <div className="flex flex-col gap-2">
                 {currentLocation && (

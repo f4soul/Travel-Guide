@@ -27,7 +27,7 @@ export const WelcomeScreen = ({ onStart }: WelcomeScreenProps) => {
         </p>
       </div>
 
-      <div className="w-full max-w-md pb-[calc(24px_+_env(safe-area-inset-bottom,_0px))]">
+      <div className="w-full max-w-md pb-[calc(24px+env(safe-area-inset-bottom,0px))]">
         <button 
           onClick={onStart}
           className="w-full bg-[var(--accent-color)] text-white py-4 rounded-2xl font-bold text-lg hover:scale-[1.02] active:scale-[0.98] transition-transform shadow-md"

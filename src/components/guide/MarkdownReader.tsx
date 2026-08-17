@@ -143,6 +143,7 @@ export const MarkdownReader = ({ content }: MarkdownReaderProps) => {
           );
         }
 
+
         // Intercept Text for Chinese Characters (cn-copy)
         if (domNode.type === 'text' && domNode.data) {
           // Ignore parent elements that shouldn't be processed for cn-copy

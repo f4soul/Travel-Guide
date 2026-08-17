@@ -149,7 +149,16 @@ function App() {
       if (!e.state || e.state.panel !== 'note-thread') {
         const currentNoteSection = useUiStore.getState().activeNoteSection;
         if (currentNoteSection) {
-          useUiStore.getState().setActiveNoteSection(null);
+          if ((window as any).__PROGRAMMATIC_BACK__) {
+            (window as any).__PROGRAMMATIC_BACK__ = false;
+            useUiStore.getState().setActiveNoteSection(null);
+          } else {
+            document.body.classList.add('disable-transitions');
+            useUiStore.getState().setActiveNoteSection(null);
+            setTimeout(() => {
+              document.body.classList.remove('disable-transitions');
+            }, 50);
+          }
         }
       }
     };
@@ -273,7 +282,7 @@ function App() {
 
 
   return (
-    <div className="grid min-h-[100dvh]">
+    <div className="grid min-h-[100dvh] w-full max-w-full">
       <AnimatePresence>
         {!isAuthReady ? (
           <motion.div 
@@ -282,7 +291,7 @@ function App() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.3, ease: [0.32, 0.72, 0, 1] }}
-            className="col-start-1 row-start-1 min-h-[100dvh] flex flex-col items-center justify-center bg-[var(--bg-color)] text-[var(--text-color)] p-6 z-10"
+            className="col-start-1 row-start-1 min-w-0 min-h-[100dvh] flex flex-col items-center justify-center bg-[var(--bg-color)] text-[var(--text-color)] p-6 z-10"
           >
             <Loader2 className="w-10 h-10 animate-spin text-[var(--accent-color)] mb-4" />
             <p className="text-[var(--text-muted)] font-medium">Синхронизация с Firebase…</p>
@@ -294,7 +303,7 @@ function App() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -10, scale: 0.98 }}
             transition={{ duration: 0.3, ease: [0.32, 0.72, 0, 1] }}
-            className="col-start-1 row-start-1 min-h-[100dvh] bg-[var(--bg-color)] z-10"
+            className="col-start-1 row-start-1 min-w-0 min-h-[100dvh] bg-[var(--bg-color)] z-10"
           >
             <LibraryScreen />
           </motion.div>
@@ -305,7 +314,7 @@ function App() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -10, scale: 0.98 }}
             transition={{ duration: 0.3, ease: [0.32, 0.72, 0, 1] }}
-            className="col-start-1 row-start-1 min-h-[100dvh] bg-[var(--bg-color)] text-[var(--text-color)] z-10"
+            className="col-start-1 row-start-1 min-w-0 min-h-[100dvh] bg-[var(--bg-color)] text-[var(--text-color)] z-10"
           >
           <MiniMap />
           <ScrollToTop />
@@ -323,7 +332,7 @@ function App() {
               </SidePanel>
             </>
           )}
-          <main className={tripCode ? 'pt-[var(--header-height)] md:pl-[100px] w-full max-w-full relative' : 'w-full max-w-full relative'}>
+          <main style={{ paddingTop: tripCode ? 'var(--header-height)' : 0 }} className={tripCode ? 'md:pl-[100px] w-full max-w-full relative' : 'w-full max-w-full relative'}>
             {updateAvailable && (
               <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[200] bg-[var(--surface-color)] border border-[var(--accent-color)] text-[var(--text-color)] px-4 py-3 rounded-xl shadow-lg flex items-center gap-4">
                 <span className="text-sm font-medium">Доступна новая версия</span>
