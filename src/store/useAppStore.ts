@@ -12,6 +12,7 @@ interface AppState {
   userName: string | null;
   userColor: string | null;
   userUid: string | null;
+  globalLocation: { lat: number; lng: number; name?: string; source?: string } | null;
   isAuthReady: boolean;
   mapProvider: 'pending' | 'google' | 'leaflet';
   setMapProvider: (provider: 'pending' | 'google' | 'leaflet') => void;
@@ -22,6 +23,7 @@ interface AppState {
   setUserName: (name: string | null) => void;
   setUserColor: (color: string | null) => void;
   setUserUid: (uid: string | null) => void;
+  setGlobalLocation: (loc: { lat: number; lng: number; name?: string; source?: string } | null) => void;
   setAuthReady: (ready: boolean) => void;
   logout: () => void;
   triggerGuideRefresh: () => void;
@@ -69,6 +71,7 @@ export const useAppStore = create<AppState>()(
       userName: null,
       userColor: null,
       userUid: null,
+      globalLocation: null,
       isAuthReady: false,
       mapProvider: 'google',
       setMapProvider: (provider) => set({ mapProvider: provider }),
@@ -95,6 +98,7 @@ export const useAppStore = create<AppState>()(
       setUserName: (name) => set({ userName: name }),
       setUserColor: (color) => set({ userColor: color }),
       setUserUid: (uid) => set({ userUid: uid }),
+      setGlobalLocation: (loc) => set({ globalLocation: loc }),
       setAuthReady: (ready) => set({ isAuthReady: ready }),
       logout: () => set({ tripCode: null, userName: null, userColor: null, userUid: null, libraryCode: null }),
       triggerGuideRefresh: () => set((state) => ({ guideRefreshTrigger: state.guideRefreshTrigger + 1 })),

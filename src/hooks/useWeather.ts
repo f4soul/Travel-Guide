@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useDataStore } from '../store/useDataStore';
+import { useAppStore } from '../store/useAppStore';
 import { loadTripConfig } from '../lib/tripConfig';
 import { reverseGeocode } from '../lib/geocode';
 
@@ -95,6 +96,11 @@ export function useWeather() {
   const [locationSource, setLocationSource] = useState<'gps' | 'ip' | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const globalLocation = useAppStore(state => state.globalLocation);
+  const setGlobalLocation = useAppStore(state => state.setGlobalLocation);
+  
+  const lastFetchedCoords = useRef<string | null>(null);
+
   const lastLocationStr = useDataStore(state => {
     const notesWithLoc = state.notes.filter(n => n.location);
     if (notesWithLoc.length > 0) {
@@ -108,6 +114,10 @@ export function useWeather() {
     let isCancelled = false;
 
     const fetchWeatherAndLocation = async (lat: number, lng: number, initialName?: string) => {
+      const coordsKey = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+      if (lastFetchedCoords.current === coordsKey) return;
+      lastFetchedCoords.current = coordsKey;
+
       try {
         if (initialName && !isCancelled) {
           setLocationName(initialName);
@@ -145,8 +155,11 @@ export function useWeather() {
     };
 
     const loadData = async () => {
-      // If there are notes with locations, use the latest note's location
-      if (lastLocationStr) {
+      if (globalLocation) {
+        setLocationSource(globalLocation.source as any || 'gps');
+        fetchWeatherAndLocation(globalLocation.lat, globalLocation.lng, globalLocation.name);
+      } else if (lastLocationStr) {
+        // Fallback to last note location
         const [latStr, lngStr, name] = lastLocationStr.split(',');
         setLocationSource('gps');
         fetchWeatherAndLocation(parseFloat(latStr), parseFloat(lngStr), name || undefined);
@@ -156,6 +169,7 @@ export function useWeather() {
         if (!isCancelled) {
           setLocationSource(location.source);
           fetchWeatherAndLocation(location.lat, location.lng, location.name);
+          setGlobalLocation(location);
         }
       }
     };
@@ -165,7 +179,7 @@ export function useWeather() {
     return () => {
       isCancelled = true;
     };
-  }, [lastLocationStr]);
+  }, [globalLocation, lastLocationStr, setGlobalLocation]);
 
   return { weather, locationName, locationSource, loading, error };
 }

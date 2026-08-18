@@ -153,6 +153,7 @@ export const MapPanel = () => {
   const { isSelectingLocation, setIsSelectingLocation, setPendingNoteLocation, setActivePanel } = useUiStore();
   const [draftLocation, setDraftLocation] = useState<{ lat: number; lng: number; name?: string } | null>(null);
   const theme = useAppStore((state) => state.theme);
+  const setGlobalLocation = useAppStore((state) => state.setGlobalLocation);
   const [position, setPosition] = useState<{ lat: number; lng: number } | null>(null);
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
   
@@ -177,6 +178,7 @@ export const MapPanel = () => {
       const result = await locateWithFallback(false);
       setUserLocation({ lat: result.lat, lng: result.lng });
       setPosition({ lat: result.lat, lng: result.lng });
+      setGlobalLocation(result);
       
       if (result.gpsDenied || result.source === 'ip') {
         // Re-check permission state after attempt

@@ -98,6 +98,7 @@ export function FallbackMap({
     >
       <TileLayer
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        detectRetina={true}
       />
       
       <ChangeView center={position} />
