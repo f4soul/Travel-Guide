@@ -180,9 +180,18 @@ function App() {
       return;
     }
 
+    // Set a timeout to switch to Leaflet if Google Maps SDK takes too long to load (e.g. slow network/VPN issues)
+    const sdkTimeout = setTimeout(() => {
+      if (!(window as any).google?.maps) {
+        console.warn('Google Maps SDK load timeout, switching to fallback map provider.');
+        useAppStore.getState().setMapProvider('leaflet');
+      }
+    }, 7500);
+
     // Proactively check map
     (window as any).gm_authFailure = () => {
       useAppStore.getState().setMapProvider('leaflet');
+      clearTimeout(sdkTimeout);
     };
 
     const handleGlobalError = (event: ErrorEvent | PromiseRejectionEvent) => {
@@ -201,6 +210,7 @@ function App() {
         targetSrc.includes('maps.googleapis.com') || filename.includes('maps.googleapis.com')
       ) {
         useAppStore.getState().setMapProvider('leaflet');
+        clearTimeout(sdkTimeout);
       }
     };
 
@@ -212,12 +222,14 @@ function App() {
       const msg = args.join(' ');
       if (typeof msg === 'string' && (msg.includes('Maps Demo Key') || msg.includes('Google Maps JavaScript API error') || msg.includes('quota'))) {
         useAppStore.getState().setMapProvider('leaflet');
+        clearTimeout(sdkTimeout);
         return;
       }
       originalConsoleError.apply(console, args);
     };
 
     return () => {
+      clearTimeout(sdkTimeout);
       delete (window as any).gm_authFailure;
       window.removeEventListener('error', handleGlobalError, true);
       window.removeEventListener('unhandledrejection', handleGlobalError);

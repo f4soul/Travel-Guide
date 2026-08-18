@@ -92,7 +92,7 @@ export function FallbackMap({
     <MapContainer 
       center={[position.lat, position.lng]} 
       zoom={13} 
-      maxZoom={22}
+      maxZoom={19}
       style={{ height: '100%', width: '100%', cursor: isSelectingLocation ? 'crosshair' : 'default' }}
       zoomControl={false}
       attributionControl={false}
@@ -101,7 +101,7 @@ export function FallbackMap({
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         detectRetina={true}
         maxNativeZoom={19}
-        maxZoom={22}
+        maxZoom={19}
       />
       
       <ChangeView center={position} />
