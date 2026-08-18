@@ -84,18 +84,20 @@ export const LibraryScreen = () => {
         </div>
       ) : (
         <motion.div 
+          layout
           className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6"
         >
           <AnimatePresence>
             {sortedTrips.map(trip => (
               <motion.div 
                 key={trip.tripCode}
+                layout
                 initial={{ opacity: 0, scale: 0.9 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ duration: 0.25, ease: [0.32, 0.72, 0, 1] }}
                 exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.2, ease: [0.32, 0.72, 0, 1] } }}
                 onClick={() => handleTripClick(trip.tripCode)}
-                className="group relative bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl p-6 cursor-pointer hover:shadow-lg transition-all overflow-hidden"
+                className="group relative bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl p-6 cursor-pointer hover:shadow-lg transition-shadow overflow-hidden"
               >
                 <div 
                   className="absolute top-0 left-0 right-0 h-2" 
@@ -112,7 +114,7 @@ export const LibraryScreen = () => {
                   e.stopPropagation();
                   setTripToUpdate(trip.tripCode);
                 }}
-                className="absolute top-4 right-14 w-8 h-8 rounded-full flex items-center justify-center text-[var(--text-muted)] opacity-100 [@media(hover:hover)]:opacity-0 group-hover:opacity-100 hover:bg-[var(--highlight-bg)] transition-all z-10 hover:text-[var(--accent-color)]"
+                className="absolute top-4 right-14 md:top-5 md:right-14 w-10 h-10 md:w-8 md:h-8 rounded-full flex items-center justify-center cursor-pointer text-[var(--text-muted)] bg-[var(--highlight-bg)] md:bg-transparent opacity-100 [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover:opacity-100 hover:bg-[var(--highlight-bg)] transition-all z-10 hover:text-[var(--accent-color)]"
                 title="Обновить содержимое гайда"
               >
                 <FileEdit className="w-4 h-4" />
@@ -122,7 +124,7 @@ export const LibraryScreen = () => {
                   e.stopPropagation();
                   setTripToDelete(trip);
                 }}
-                className="absolute top-4 right-4 w-8 h-8 rounded-full flex items-center justify-center text-[var(--text-muted)] opacity-100 [@media(hover:hover)]:opacity-0 group-hover:opacity-100 hover:bg-[var(--highlight-bg)] transition-all z-10 hover:text-red-500"
+                className="absolute top-4 right-3 md:top-5 md:right-4 w-10 h-10 md:w-8 md:h-8 rounded-full flex items-center justify-center cursor-pointer text-[var(--text-muted)] bg-[var(--highlight-bg)] md:bg-transparent opacity-100 [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover:opacity-100 hover:bg-[var(--highlight-bg)] transition-all z-10 hover:text-red-500"
                 title="Удалить из библиотеки"
               >
                 <Trash2 className="w-4 h-4" />

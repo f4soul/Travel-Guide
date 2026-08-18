@@ -69,6 +69,29 @@ function MapEvents({
   return null;
 }
 
+function MapReadyHandler() {
+  const map = useMap();
+  useEffect(() => {
+    // Recalculate immediately after mount, with some delay 
+    // to allow the panel opening animation to finish
+    const timeoutId = setTimeout(() => map.invalidateSize(), 350);
+
+    // Additionally monitor actual changes to the map container size using ResizeObserver.
+    // This covers any case: animations, screen rotation, keyboard appearing on mobile, etc.
+    const container = map.getContainer();
+    const resizeObserver = new ResizeObserver(() => {
+      map.invalidateSize();
+    });
+    resizeObserver.observe(container);
+
+    return () => {
+      clearTimeout(timeoutId);
+      resizeObserver.disconnect();
+    };
+  }, [map]);
+  return null;
+}
+
 interface FallbackMapProps {
   position: { lat: number; lng: number };
   userLocation: GeolocationResult | null;
@@ -105,6 +128,8 @@ export function FallbackMap({
       />
       
       <ChangeView center={position} />
+      <MapReadyHandler />
+      
       <div className="leaflet-top leaflet-left" style={{ width: '100%' }}>
         <div className="leaflet-control" style={{ width: '100%', margin: 0, padding: 0 }}>
           <OSMSearchBox 
