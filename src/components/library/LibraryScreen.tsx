@@ -92,7 +92,8 @@ export const LibraryScreen = () => {
                 key={trip.tripCode}
                 initial={{ opacity: 0, scale: 0.9 }}
                 animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.2 } }}
+                transition={{ duration: 0.25, ease: [0.32, 0.72, 0, 1] }}
+                exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.2, ease: [0.32, 0.72, 0, 1] } }}
                 onClick={() => handleTripClick(trip.tripCode)}
                 className="group relative bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl p-6 cursor-pointer hover:shadow-lg transition-all overflow-hidden"
               >

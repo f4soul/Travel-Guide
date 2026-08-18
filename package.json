@@ -14,6 +14,7 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
     "@types/dompurify": "^3.0.5",
+    "@types/leaflet": "^1.9.22",
     "@types/marked": "^5.0.2",
     "@types/node": "^26.2.0",
     "@types/react": "^19.2.18",
@@ -35,10 +36,12 @@
     "firebase": "^12.16.0",
     "framer-motion": "^13.1.0",
     "html-react-parser": "^6.1.5",
+    "leaflet": "^1.9.4",
     "lucide-react": "^1.31.0",
     "marked": "^18.0.9",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
+    "react-leaflet": "^5.0.0",
     "react-quick-pinch-zoom": "^5.1.1",
     "tailwind-merge": "^3.6.0",
     "zustand": "^5.0.14"

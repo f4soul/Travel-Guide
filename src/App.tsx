@@ -172,6 +172,59 @@ function App() {
   }, [activeNoteSection]);
 
 
+
+  useEffect(() => {
+    const key = import.meta.env.VITE_GOOGLE_MAPS_PLATFORM_KEY || (window as any).process?.env?.GOOGLE_MAPS_PLATFORM_KEY;
+    if (!key) {
+      useAppStore.getState().setMapProvider('leaflet');
+      return;
+    }
+
+    // Proactively check map
+    (window as any).gm_authFailure = () => {
+      useAppStore.getState().setMapProvider('leaflet');
+    };
+
+    const handleGlobalError = (event: ErrorEvent | PromiseRejectionEvent) => {
+      const msg = 'message' in event ? event.message : (event.reason ? String(event.reason) : '');
+      const filename = 'filename' in event ? event.filename : '';
+      const targetSrc = (event.target && (event.target as any).src) ? (event.target as any).src : '';
+      
+      if (
+        (typeof msg === 'string' && (
+          msg.includes('Maps Demo Key') || 
+          msg.includes('Google Maps JavaScript API') || 
+          msg.includes('gm_authFailure') ||
+          msg.includes('quota') ||
+          msg.includes('Script error.')
+        ) && (filename.includes('maps.googleapis.com') || targetSrc.includes('maps.googleapis.com') || msg.includes('Maps Demo Key'))) ||
+        targetSrc.includes('maps.googleapis.com') || filename.includes('maps.googleapis.com')
+      ) {
+        useAppStore.getState().setMapProvider('leaflet');
+      }
+    };
+
+    window.addEventListener('error', handleGlobalError, true);
+    window.addEventListener('unhandledrejection', handleGlobalError);
+
+    const originalConsoleError = console.error;
+    console.error = function(...args) {
+      const msg = args.join(' ');
+      if (typeof msg === 'string' && (msg.includes('Maps Demo Key') || msg.includes('Google Maps JavaScript API error') || msg.includes('quota'))) {
+        useAppStore.getState().setMapProvider('leaflet');
+        return;
+      }
+      originalConsoleError.apply(console, args);
+    };
+
+    return () => {
+      delete (window as any).gm_authFailure;
+      window.removeEventListener('error', handleGlobalError, true);
+      window.removeEventListener('unhandledrejection', handleGlobalError);
+      console.error = originalConsoleError;
+    };
+  }, []);
+
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
 
@@ -281,6 +334,7 @@ function App() {
 
     loadContent();
   }, [isAuthReady, tripCode, fetchGuideContent, guideRefreshTrigger]);
+
 
 
   return (

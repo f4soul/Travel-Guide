@@ -19,9 +19,18 @@ import './index.css';
 // Prevent Flash of Unstyled Text (FOUT) by hiding body until fonts are loaded
 document.body.style.opacity = '0';
 document.body.style.transition = 'opacity 0.2s ease-in-out';
-document.fonts.ready.then(() => {
+
+const showBody = () => {
   document.body.style.opacity = '1';
-});
+};
+
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(showBody).catch(showBody);
+} else {
+  showBody();
+}
+// Guaranteed fallback timeout so body is never left invisible
+setTimeout(showBody, 150);
 
 // Suppress benign browser ResizeObserver loop notification error
 window.addEventListener('error', (e) => {

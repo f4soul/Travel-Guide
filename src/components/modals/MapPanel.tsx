@@ -5,9 +5,12 @@ import { useAppStore } from '../../store/useAppStore';
 import { useUiStore } from '../../store/useUiStore';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { checkGeolocationPermission } from '../../hooks/useGeolocation';
-import { Check, X, Search, Navigation, Settings, ShieldAlert } from 'lucide-react';
+import { FallbackMap } from './FallbackMap';
+import { Check, X, Search, Navigation, Settings, ShieldAlert, Loader2 } from 'lucide-react';
 import { APIProvider, Map, AdvancedMarker, Pin, InfoWindow, useMap, useMapsLibrary } from '@vis.gl/react-google-maps';
 declare const process: any;
+
+const GOOGLE_MAPS_LIBRARIES: ('places')[] = ['places'];
 
 const API_KEY =
   process.env.GOOGLE_MAPS_PLATFORM_KEY ||
@@ -204,6 +207,10 @@ export const MapPanel = () => {
     }
   };
 
+  const mapProvider = useAppStore(state => state.mapProvider);
+
+
+
   const hasInitializedPosition = useRef(false);
   useEffect(() => {
     if (hasInitializedPosition.current) return;
@@ -221,32 +228,12 @@ export const MapPanel = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (!hasValidKey) {
-    return (
-      <div className="flex-1 flex items-center justify-center p-6 bg-[var(--bg-color)] overflow-y-auto panel-content-scroll">
-        <div className="text-center max-w-sm">
-          <h2 className="text-xl font-bold text-[var(--text-color)] mb-4">Требуется Google Maps API Key</h2>
-          <p className="text-sm text-[var(--text-muted)] mb-4">
-            Для работы Google Maps необходимо добавить API ключ:
-          </p>
-          <ol className="text-left text-sm text-[var(--text-color)] flex flex-col gap-2 list-decimal list-inside bg-[var(--surface-color)] p-4 rounded-xl border border-[var(--border-color)]">
-            <li>Нажмите на иконку шестеренки (⚙️) в правом верхнем углу</li>
-            <li>Выберите <strong>Secrets</strong></li>
-            <li>Введите имя <code>GOOGLE_MAPS_PLATFORM_KEY</code> и нажмите Enter</li>
-            <li>Вставьте ваш API ключ от Google Maps и нажмите Enter</li>
-          </ol>
-          <p className="text-xs text-[var(--text-muted)] mt-4">
-            Приложение перезагрузится автоматически.
-          </p>
-        </div>
-      </div>
-    );
-  }
+  
 
-  if (!position) {
+  if (!position || mapProvider === 'pending') {
     return (
-      <div className="flex-1 flex items-center justify-center text-[var(--text-muted)] text-sm">
-        Загрузка карты Google Maps...
+      <div className="flex-1 flex items-center justify-center text-[var(--text-muted)] text-sm gap-2">
+        <Loader2 className="w-5 h-5 animate-spin" /> Загрузка карт...
       </div>
     );
   }
@@ -256,47 +243,59 @@ export const MapPanel = () => {
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-[var(--bg-color)] relative" data-no-swipe="true">
       <div className="flex-1 min-h-0 relative z-0">
-        <APIProvider apiKey={API_KEY} version="weekly">
-          <Map
-            defaultCenter={position}
-            defaultZoom={13}
-            mapId="DEMO_MAP_ID"
-            colorScheme={mapColorScheme}
-            internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-            style={{ width: '100%', height: '100%', cursor: isSelectingLocation ? 'crosshair' : 'default' }}
-            disableDefaultUI={true}
-            keyboardShortcuts={false}
-            gestureHandling={'greedy'}
-            onClick={(e) => {
-              if (isSelectingLocation && e.detail.latLng) {
-                setDraftLocation({ lat: e.detail.latLng.lat, lng: e.detail.latLng.lng, name: "Выбранная точка" });
-              }
-            }}
-          >
-            <MapSearchBox onPlaceSelect={(loc) => { if (isSelectingLocation) { setDraftLocation(loc); } else { setPosition(loc); } }} />
-            <ChangeView center={position} />
+        {mapProvider === 'leaflet' ? (
+          <FallbackMap 
+            position={position}
+            userLocation={userLocation}
+            notesWithLocation={notesWithLocation}
+            isSelectingLocation={isSelectingLocation}
+            draftLocation={draftLocation}
+            setDraftLocation={setDraftLocation}
+            setPosition={setPosition}
+          />
+        ) : (
+          <APIProvider apiKey={API_KEY} libraries={GOOGLE_MAPS_LIBRARIES} version="weekly">
+            <Map
+              defaultCenter={position}
+              defaultZoom={13}
+              mapId="DEMO_MAP_ID"
+              colorScheme={mapColorScheme}
+              internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
+              style={{ width: '100%', height: '100%', cursor: isSelectingLocation ? 'crosshair' : 'default' }}
+              disableDefaultUI={true}
+              keyboardShortcuts={false}
+              gestureHandling={'greedy'}
+              onClick={(e) => {
+                if (isSelectingLocation && e.detail.latLng) {
+                  setDraftLocation({ lat: e.detail.latLng.lat, lng: e.detail.latLng.lng, name: "Выбранная точка" });
+                }
+              }}
+            >
+              <MapSearchBox onPlaceSelect={(loc) => { if (isSelectingLocation) { setDraftLocation(loc); } else { setPosition(loc); } }} />
+              <ChangeView center={position} />
 
-            {/* User Location Marker */}
-            {userLocation && (
-              <AdvancedMarker position={userLocation} zIndex={100}>
-                <div className="w-4 h-4 bg-blue-500 rounded-full border-2 border-white shadow-lg ring-4 ring-blue-500/30 animate-pulse"></div>
-              </AdvancedMarker>
-            )}
+              {/* User Location Marker */}
+              {userLocation && (
+                <AdvancedMarker position={userLocation} zIndex={100}>
+                  <div className="w-4 h-4 bg-blue-500 rounded-full border-2 border-white shadow-lg ring-4 ring-blue-500/30 animate-pulse"></div>
+                </AdvancedMarker>
+              )}
 
-            
-            {/* Draft Location Marker */}
-            {isSelectingLocation && draftLocation && (
-              <AdvancedMarker position={draftLocation} zIndex={200}>
-                <Pin background="#22c55e" glyphColor="#fff" borderColor="transparent" />
-              </AdvancedMarker>
-            )}
+              
+              {/* Draft Location Marker */}
+              {isSelectingLocation && draftLocation && (
+                <AdvancedMarker position={draftLocation} zIndex={200}>
+                  <Pin background="#22c55e" glyphColor="#fff" borderColor="transparent" />
+                </AdvancedMarker>
+              )}
 
-            {/* Trip Note Markers */}
-            {notesWithLocation.map((note) => (
-              <NoteMarker key={note.id} note={note} />
-            ))}
-          </Map>
-        </APIProvider>
+              {/* Trip Note Markers */}
+              {notesWithLocation.map((note) => (
+                <NoteMarker key={note.id} note={note} />
+              ))}
+            </Map>
+          </APIProvider>
+        )}
 
         {/* Floating Controls Bar */}
         {isSelectingLocation && (

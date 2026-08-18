@@ -13,6 +13,8 @@ interface AppState {
   userColor: string | null;
   userUid: string | null;
   isAuthReady: boolean;
+  mapProvider: 'pending' | 'google' | 'leaflet';
+  setMapProvider: (provider: 'pending' | 'google' | 'leaflet') => void;
   guideRefreshTrigger: number;
   setTheme: (theme: Theme) => void;
   setLibraryCode: (code: string | null) => void;
@@ -68,6 +70,8 @@ export const useAppStore = create<AppState>()(
       userColor: null,
       userUid: null,
       isAuthReady: false,
+      mapProvider: 'google',
+      setMapProvider: (provider) => set({ mapProvider: provider }),
       guideRefreshTrigger: 0,
       setTheme: (theme) => {
         set({ theme });
