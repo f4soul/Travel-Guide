@@ -7,6 +7,7 @@ import { useGeolocationPermission,  } from '../../hooks/useGeolocationPermission
 import { showToast } from '../../lib/toast';
 
 const STORAGE_KEY = 'geo_permission_prompt_dismissed';
+const GRANTED_KEY = 'geo_permission_granted';
 const DISMISS_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 /**
@@ -33,6 +34,10 @@ export const GeolocationPermissionPrompt = () => {
     // Don't show if permission already granted
     if (permissionState === 'granted' || permissionState === 'unsupported') return;
 
+    // On iOS PWA, navigator.permissions fails, so it's always 'prompt'. 
+    // If the user already granted it via this custom prompt, don't show it again.
+    if (localStorage.getItem(GRANTED_KEY) === 'true') return;
+
     // Check cooldown
     const dismissedAt = localStorage.getItem(STORAGE_KEY);
     if (dismissedAt) {
@@ -54,6 +59,7 @@ export const GeolocationPermissionPrompt = () => {
         recheckPermission().then((state) => {
           if (state === 'granted') {
             setIsVisible(false);
+            localStorage.setItem(GRANTED_KEY, 'true');
             showToast('Доступ к геолокации получен!');
           }
         });
@@ -76,6 +82,7 @@ export const GeolocationPermissionPrompt = () => {
       setHasInteracted(true);
       if (result === 'granted') {
         setIsVisible(false);
+        localStorage.setItem(GRANTED_KEY, 'true');
         showToast('Геолокация включена!');
       } else if (result === 'denied') {
         // User denied — will update to show settings instructions

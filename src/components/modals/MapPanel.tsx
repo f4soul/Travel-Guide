@@ -154,6 +154,7 @@ export const MapPanel = () => {
   const [draftLocation, setDraftLocation] = useState<{ lat: number; lng: number; name?: string } | null>(null);
   const theme = useAppStore((state) => state.theme);
   const setGlobalLocation = useAppStore((state) => state.setGlobalLocation);
+  const globalLocation = useAppStore((state) => state.globalLocation);
   const [position, setPosition] = useState<{ lat: number; lng: number } | null>(null);
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
   
@@ -217,8 +218,11 @@ export const MapPanel = () => {
   useEffect(() => {
     if (hasInitializedPosition.current) return;
     hasInitializedPosition.current = true;
-    if (notesWithLocation.length > 0) {
-      setPosition(notesWithLocation[0].location!);
+
+    if (globalLocation) {
+      setPosition({ lat: globalLocation.lat, lng: globalLocation.lng });
+    } else if (notesWithLocation.length > 0) {
+      setPosition(notesWithLocation[notesWithLocation.length - 1].location!);
     } else {
       // Load fallback silently on mount
       import('../../hooks/useGeolocation').then(({ getFallbackLocation }) => {
@@ -228,7 +232,7 @@ export const MapPanel = () => {
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [globalLocation, notesWithLocation]);
 
   
 

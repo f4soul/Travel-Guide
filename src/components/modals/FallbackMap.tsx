@@ -92,6 +92,7 @@ export function FallbackMap({
     <MapContainer 
       center={[position.lat, position.lng]} 
       zoom={13} 
+      maxZoom={19}
       style={{ height: '100%', width: '100%', cursor: isSelectingLocation ? 'crosshair' : 'default' }}
       zoomControl={false}
       attributionControl={false}
@@ -99,6 +100,7 @@ export function FallbackMap({
       <TileLayer
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         detectRetina={true}
+        maxZoom={19}
       />
       
       <ChangeView center={position} />
