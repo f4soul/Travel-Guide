@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useDataStore } from '../store/useDataStore';
 import { useAppStore } from '../store/useAppStore';
 import { loadTripConfig } from '../lib/tripConfig';
@@ -65,7 +65,10 @@ async function getBestLocation(): Promise<{ lat: number; lng: number; name?: str
 
   // 2. Try IP geolocation
   try {
-    const res = await fetch('https://ipapi.co/json/', { signal: AbortSignal.timeout(2500) });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 2500);
+    const res = await fetch('https://ipapi.co/json/', { signal: controller.signal });
+    clearTimeout(timeoutId);
     if (res.ok) {
       const data = await res.json();
       if (typeof data.latitude === 'number' && typeof data.longitude === 'number') {
@@ -98,8 +101,6 @@ export function useWeather() {
   const [error, setError] = useState<string | null>(null);
   const globalLocation = useAppStore(state => state.globalLocation);
   const setGlobalLocation = useAppStore(state => state.setGlobalLocation);
-  
-  const lastFetchedCoords = useRef<string | null>(null);
 
   const lastLocationStr = useDataStore(state => {
     const notesWithLoc = state.notes.filter(n => n.location);
@@ -114,20 +115,19 @@ export function useWeather() {
     let isCancelled = false;
 
     const fetchWeatherAndLocation = async (lat: number, lng: number, initialName?: string) => {
-      const coordsKey = `${lat.toFixed(4)},${lng.toFixed(4)}`;
-      if (lastFetchedCoords.current === coordsKey) return;
-      lastFetchedCoords.current = coordsKey;
-
       try {
         if (initialName && !isCancelled) {
           setLocationName(initialName);
         }
 
         // Fetch weather from Open-Meteo
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 6000);
         const res = await fetch(
           `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current_weather=true&daily=weathercode,temperature_2m_max,temperature_2m_min&timezone=auto`,
-          { signal: AbortSignal.timeout(6000) }
+          { signal: controller.signal }
         );
+        clearTimeout(timeoutId);
         if (!res.ok) throw new Error('Network response was not ok');
         const data = await res.json();
 

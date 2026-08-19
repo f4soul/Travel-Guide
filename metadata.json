@@ -1,5 +1,5 @@
 {
-  "name": "Remix TravelGuide v2",
+  "name": "TravelGuide v2",
   "description": "",
   "requestFramePermissions": [
     "geolocation"

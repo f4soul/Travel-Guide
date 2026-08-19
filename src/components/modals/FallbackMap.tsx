@@ -111,66 +111,84 @@ export function FallbackMap({
   setDraftLocation,
     setPosition
 }: FallbackMapProps) {
-  return (
-    <MapContainer 
-      center={[position.lat, position.lng]} 
-      zoom={13} 
-      maxZoom={22}
-      style={{ height: '100%', width: '100%', cursor: isSelectingLocation ? 'crosshair' : 'default' }}
-      zoomControl={false}
-      attributionControl={false}
-    >
-      <TileLayer
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        detectRetina={true}
-        maxNativeZoom={19}
-        maxZoom={22}
-      />
-      
-      <ChangeView center={position} />
-      <MapReadyHandler />
-      
-      <div className="leaflet-top leaflet-left" style={{ width: '100%' }}>
-        <div className="leaflet-control" style={{ width: '100%', margin: 0, padding: 0 }}>
-          <OSMSearchBox 
-            onPlaceSelect={(loc: {lat: number, lng: number, name?: string}) => { 
-              if (isSelectingLocation) { 
-                setDraftLocation({...loc, source: 'gps'} as any); 
-              } else { 
-                setPosition(loc); 
-              } 
-            }} 
-          />
+  const mapTilerKey = import.meta.env.VITE_MAPTILER_API_KEY || (window as any).process?.env?.MAPTILER_API_KEY;
+
+  if (!mapTilerKey) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full w-full bg-[var(--surface-color)] p-6 text-center z-[1000]">
+        <div className="bg-[var(--highlight-bg)] p-6 rounded-2xl max-w-sm border border-[var(--border-color)]">
+          <h3 className="text-xl font-bold text-[var(--text-color)] mb-2">Карта недоступна</h3>
+          <p className="text-[var(--text-muted)] text-sm mb-4">Для работы резервной карты требуется API ключ MapTiler.</p>
+          <code className="text-xs bg-black/5 dark:bg-white/10 px-2 py-1 rounded text-red-500 font-mono">VITE_MAPTILER_API_KEY</code>
         </div>
       </div>
-      
-      <MapEvents 
-        isSelecting={isSelectingLocation} 
-        onSelect={(lat, lng) => setDraftLocation({ lat, lng, name: "Выбранная точка", source: 'gps' })} 
-      />
+    );
+  }
 
-      {userLocation && (
-        <Marker position={[userLocation.lat, userLocation.lng]} icon={blueIcon}>
-          <Popup>Мое местоположение</Popup>
-        </Marker>
-      )}
+  return (
+    <div className="relative h-full w-full">
+      <MapContainer 
+        center={[position.lat, position.lng]} 
+        zoom={13} 
+        maxZoom={22}
+        style={{ height: '100%', width: '100%', cursor: isSelectingLocation ? 'crosshair' : 'default' }}
+        zoomControl={false}
+        attributionControl={false}
+      >
+        <TileLayer
+          url={`https://api.maptiler.com/maps/streets-v2/256/{z}/{x}/{y}.png?key=${mapTilerKey}`}
+          detectRetina={true}
+          maxZoom={22}
+        />
+        
+        <ChangeView center={position} />
+        <MapReadyHandler />
+        
+        <div className="leaflet-top leaflet-left" style={{ width: '100%' }}>
+          <div className="leaflet-control" style={{ width: '100%', margin: 0, padding: 0 }}>
+            <OSMSearchBox 
+              onPlaceSelect={(loc: {lat: number, lng: number, name?: string}) => { 
+                if (isSelectingLocation) { 
+                  setDraftLocation({...loc, source: 'gps'} as any); 
+                } else { 
+                  setPosition(loc); 
+                } 
+              }} 
+            />
+          </div>
+        </div>
+        
+        <MapEvents 
+          isSelecting={isSelectingLocation} 
+          onSelect={(lat, lng) => setDraftLocation({ lat, lng, name: "Выбранная точка", source: 'gps' })} 
+        />
 
-      {isSelectingLocation && draftLocation && (
-        <Marker position={[draftLocation.lat, draftLocation.lng]} icon={greenIcon} />
-      )}
+        {userLocation && (
+          <Marker position={[userLocation.lat, userLocation.lng]} icon={blueIcon}>
+            <Popup>Мое местоположение</Popup>
+          </Marker>
+        )}
 
-      {notesWithLocation.map(note => (
-        <Marker 
-          key={note.id} 
-          position={[note.location!.lat, note.location!.lng]} 
-          icon={redIcon}
-        >
-          <Popup>
-            <div className="font-medium text-sm">{note.location?.name || 'Локация заметки'}</div>
-            {note.text && <div className="text-xs text-gray-500 mt-1 line-clamp-2">{note.text}</div>}
-          </Popup>
-        </Marker>
-      ))}
-    </MapContainer>
+        {isSelectingLocation && draftLocation && (
+          <Marker position={[draftLocation.lat, draftLocation.lng]} icon={greenIcon} />
+        )}
+
+        {notesWithLocation.map(note => (
+          <Marker 
+            key={note.id} 
+            position={[note.location!.lat, note.location!.lng]} 
+            icon={redIcon}
+          >
+            <Popup>
+              <div className="font-medium text-sm">{note.location?.name || 'Локация заметки'}</div>
+              {note.text && <div className="text-xs text-[var(--text-muted)] mt-1 line-clamp-2">{note.text}</div>}
+            </Popup>
+          </Marker>
+        ))}
+      </MapContainer>
+      <div className="absolute bottom-1 left-2 z-[400] text-[8px] text-[var(--text-muted)] opacity-50 pointer-events-none select-none mix-blend-difference">
+        © MapTiler © OSM
+      </div>
+    </div>
   );
 }

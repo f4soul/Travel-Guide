@@ -100,14 +100,14 @@ export const UpdateGuideModal = ({ tripCode, onClose }: { tripCode: string, onCl
           <button
             onClick={onClose}
             disabled={isUploading}
-            className="flex-1 py-2.5 rounded-lg font-medium text-[var(--text-color)] bg-[var(--surface-color)] border border-[var(--border-color)] hover:bg-[var(--highlight-bg)] transition-colors disabled:opacity-50"
+            className="flex-1 py-2.5 rounded-lg font-medium text-[var(--text-color)] bg-[var(--surface-color)] border border-[var(--border-color)] hover:bg-[var(--highlight-bg)] transition-colors disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
           >
             Отмена
           </button>
           <button
             onClick={handleUpdate}
             disabled={!file || isUploading}
-            className="flex-1 py-2.5 rounded-lg font-medium text-white bg-[var(--accent-color)] hover:opacity-90 active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center"
+            className="flex-1 py-2.5 rounded-lg font-medium text-white bg-[var(--accent-color)] hover:opacity-90 active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
           >
             {isUploading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Заменить'}
           </button>

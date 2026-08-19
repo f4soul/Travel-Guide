@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useAppStore } from '../../store/useAppStore';
 import { useUiStore } from '../../store/useUiStore';
-import { Plus, Compass, Trash2, FileEdit } from 'lucide-react';
+import { Plus, Compass, Trash2, FileEdit, MoreVertical } from 'lucide-react';
 import { UpdateGuideModal } from '../modals/UpdateGuideModal';
 
 import { AddTripModal } from './AddTripModal';
@@ -16,6 +16,13 @@ export const LibraryScreen = () => {
   const [isAdding, setIsAdding] = useState(false);
   const [tripToDelete, setTripToDelete] = useState<LibraryTrip | null>(null);
   const [tripToUpdate, setTripToUpdate] = useState<string | null>(null);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handleClickOutside = () => setOpenMenuId(null);
+    document.addEventListener('click', handleClickOutside);
+    return () => document.removeEventListener('click', handleClickOutside);
+  }, []);
 
   useEffect(() => {
     if (libraryCode) {
@@ -67,7 +74,7 @@ export const LibraryScreen = () => {
         
         <button 
           onClick={() => setIsAdding(true)}
-          className="bg-[var(--accent-color)] text-white w-12 h-12 rounded-full flex items-center justify-center shadow-md hover:scale-105 active:scale-95 transition-transform"
+          className="bg-[var(--accent-color)] text-white w-12 h-12 rounded-full flex items-center justify-center shadow-md hover:scale-105 active:scale-95 transition-transform cursor-pointer"
           title="Добавить поездку"
         >
           <Plus className="w-6 h-6" />
@@ -103,32 +110,62 @@ export const LibraryScreen = () => {
                   className="absolute top-0 left-0 right-0 h-2" 
                   style={{ backgroundColor: trip.meta.accentColor || 'var(--accent-color)' }}
                 />
-              <div className="mt-2 mb-4 pr-8">
+              <div className="mt-2 mb-4 pr-12">
                 <h3 className="text-xl font-bold text-[var(--text-color)] mb-1 truncate">{trip.meta.title || 'Новая поездка'}</h3>
                 {trip.meta.subtitle && (
                   <p className="text-sm text-[var(--text-muted)] truncate">{trip.meta.subtitle}</p>
                 )}
               </div>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setTripToUpdate(trip.tripCode);
-                }}
-                className="absolute top-4 right-14 md:top-5 md:right-14 w-10 h-10 md:w-8 md:h-8 rounded-full flex items-center justify-center cursor-pointer text-[var(--text-muted)] bg-[var(--highlight-bg)] md:bg-transparent opacity-100 [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover:opacity-100 hover:bg-[var(--highlight-bg)] transition-all z-10 hover:text-[var(--accent-color)]"
-                title="Обновить содержимое гайда"
-              >
-                <FileEdit className="w-4 h-4" />
-              </button>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setTripToDelete(trip);
-                }}
-                className="absolute top-4 right-3 md:top-5 md:right-4 w-10 h-10 md:w-8 md:h-8 rounded-full flex items-center justify-center cursor-pointer text-[var(--text-muted)] bg-[var(--highlight-bg)] md:bg-transparent opacity-100 [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover:opacity-100 hover:bg-[var(--highlight-bg)] transition-all z-10 hover:text-red-500"
-                title="Удалить из библиотеки"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
+              
+              <div className="absolute top-4 right-3 md:top-5 md:right-4 z-20">
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setOpenMenuId(openMenuId === trip.tripCode ? null : trip.tripCode);
+                  }}
+                  className="w-10 h-10 md:w-8 md:h-8 rounded-full flex items-center justify-center cursor-pointer text-[var(--text-muted)] bg-[var(--highlight-bg)] md:bg-transparent opacity-100 md:opacity-0 group-hover:opacity-100 hover:bg-[var(--highlight-bg)] transition-all hover:text-[var(--text-color)]"
+                  title="Меню"
+                >
+                  <MoreVertical className="w-5 h-5 md:w-4 md:h-4" />
+                </button>
+
+                <AnimatePresence>
+                  {openMenuId === trip.tripCode && (
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.95, y: -10 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.95, y: -10 }}
+                      transition={{ duration: 0.15 }}
+                      className="absolute right-0 mt-2 w-48 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl shadow-xl overflow-hidden z-30"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenMenuId(null);
+                          setTripToUpdate(trip.tripCode);
+                        }}
+                        className="w-full text-left px-4 py-3 text-sm flex items-center gap-3 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer"
+                      >
+                        <FileEdit className="w-4 h-4 text-[var(--text-muted)]" />
+                        Обновить гайд
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenMenuId(null);
+                          setTripToDelete(trip);
+                        }}
+                        className="w-full text-left px-4 py-3 text-sm flex items-center gap-3 hover:bg-[var(--highlight-bg)] text-red-500 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        Удалить
+                      </button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+
               <div className="flex items-center justify-between mt-auto pt-4 border-t border-[var(--border-color)]">
                 <div className="text-xs text-[var(--text-muted)] font-medium">
                   {new Date(trip.addedAt).toLocaleDateString('ru-RU')}
@@ -153,13 +190,13 @@ export const LibraryScreen = () => {
             <div className="flex gap-3 shrink-0 mt-auto">
               <button
                 onClick={() => setTripToDelete(null)}
-                className="flex-1 py-3 bg-[var(--highlight-bg)] text-[var(--text-color)] font-medium rounded-xl hover:opacity-80 transition-opacity"
+                className="flex-1 py-3 bg-[var(--highlight-bg)] text-[var(--text-color)] font-medium rounded-xl hover:opacity-80 transition-opacity cursor-pointer"
               >
                 Отмена
               </button>
               <button
                 onClick={confirmDelete}
-                className="flex-1 py-3 bg-red-500 text-white font-medium rounded-xl hover:bg-red-600 transition-colors"
+                className="flex-1 py-3 bg-red-500 text-white font-medium rounded-xl hover:bg-red-600 transition-colors cursor-pointer"
               >
                 Убрать
               </button>

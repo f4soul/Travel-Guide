@@ -111,10 +111,8 @@ function App() {
       const newLibCode = generateTripCode(); // Same format
       const doMigration = async () => {
         try {
-          console.log("Starting migration for", tripCode);
           // Attempt to create library document first
           await setDoc(doc(db, 'libraries', newLibCode), { createdAt: Date.now() });
-          console.log("Created library doc");
           // Link current trip
           await addTripToLibrary(newLibCode, tripCode, {
             title: tripConfig.title,
@@ -124,7 +122,6 @@ function App() {
             author: userName,
             authorId: auth.currentUser?.uid || userUid || null
           });
-          console.log("Added trip to library");
           setLibraryCode(newLibCode);
         } catch (e: any) {
           console.warn("Migration failed:", e.code, e.message);

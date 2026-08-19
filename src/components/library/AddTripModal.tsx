@@ -117,14 +117,14 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
         <div className="flex bg-[var(--highlight-bg)] p-1 rounded-xl mb-6">
           <button 
             type="button"
-            className={`flex-1 py-2 text-sm font-semibold rounded-lg transition-all ${activeTab === 'create' ? 'bg-[var(--surface-color)] text-[var(--text-color)] shadow-sm' : 'text-[var(--text-muted)] hover:text-[var(--text-color)]'}`}
+            className={`flex-1 py-2 text-sm font-semibold rounded-lg transition-all cursor-pointer ${activeTab === 'create' ? 'bg-[var(--surface-color)] text-[var(--text-color)] shadow-sm' : 'text-[var(--text-muted)] hover:text-[var(--text-color)]'}`}
             onClick={() => setActiveTab('create')}
           >
             Новая
           </button>
           <button 
             type="button"
-            className={`flex-1 py-2 text-sm font-semibold rounded-lg transition-all ${activeTab === 'join' ? 'bg-[var(--surface-color)] text-[var(--text-color)] shadow-sm' : 'text-[var(--text-muted)] hover:text-[var(--text-color)]'}`}
+            className={`flex-1 py-2 text-sm font-semibold rounded-lg transition-all cursor-pointer ${activeTab === 'join' ? 'bg-[var(--surface-color)] text-[var(--text-color)] shadow-sm' : 'text-[var(--text-muted)] hover:text-[var(--text-color)]'}`}
             onClick={() => setActiveTab('join')}
           >
             По коду
@@ -181,7 +181,7 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
                     key={i}
                     type="button"
                     onClick={() => setAccentColors(preset)}
-                    className={`w-8 h-8 rounded-full border-2 transition-transform ${accentColors.light === preset.light ? 'scale-110 border-[var(--text-color)] shadow-sm' : 'border-transparent hover:scale-105'}`}
+                    className={`w-8 h-8 rounded-full border-2 transition-transform cursor-pointer ${accentColors.light === preset.light ? 'scale-110 border-[var(--text-color)] shadow-sm' : 'border-transparent hover:scale-105'}`}
                     style={{ backgroundColor: preset.light }}
                   />
                 ))}

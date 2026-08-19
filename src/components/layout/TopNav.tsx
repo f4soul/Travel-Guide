@@ -57,7 +57,7 @@ export const TopNav = () => {
         copyToClipboard(tripCode, 'Код скопирован: ' + tripCode);
       }
     } catch (err) {
-      console.log('Error sharing', err);
+      console.error('Error sharing', err);
     }
   };
 
