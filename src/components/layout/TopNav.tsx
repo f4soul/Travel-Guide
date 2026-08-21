@@ -1,6 +1,7 @@
 import { Moon, Sun, LogOut, Copy, ChevronDown, ChevronRight, Library, Share2, FileEdit } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { useUiStore } from '../../store/useUiStore';
+import { useLibraryStore } from '../../store/useLibraryStore';
 import { useEffect, useState, useRef } from 'react';
 import { ReadingProgress } from './ReadingProgress';
 import { UpdateGuideModal } from '../modals/UpdateGuideModal';
@@ -17,8 +18,12 @@ const FONT_SIZE_OPTIONS = [
 ];
 
 export const TopNav = () => {
-  const { tripCode, libraryCode, theme, setTheme, logout } = useAppStore();
+  const { tripCode, libraryCode, theme, setTheme, logout, userUid } = useAppStore();
   const { setShowLibrary, setActivePanel } = useUiStore();
+  const { libraryTrips } = useLibraryStore();
+  
+  const activeTrip = libraryTrips.find(t => t.tripCode === tripCode);
+  const isTripAdmin = activeTrip?.meta?.authorId === userUid;
   const { weather, error: weatherError } = useWeather();
   const [showFontSizeMenu, setShowFontSizeMenu] = useState(false);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
@@ -43,7 +48,7 @@ export const TopNav = () => {
 
   const handleShareTrip = async () => {
     if (!tripCode) return;
-    const shareUrl = window.location.origin;
+    const shareUrl = `${window.location.origin}/?join=${tripCode}`;
     const shareData = {
       title: 'Путеводитель',
       text: `Присоединяйтесь к моему путеводителю!\nКод поездки: ${tripCode}\n\n`,
@@ -190,6 +195,15 @@ export const TopNav = () => {
         
         {/* Desktop Controls */}
         <div className="hidden md:flex items-center gap-2 shrink-0">
+          {isTripAdmin && (
+            <button 
+              onClick={() => setShowUpdateModal(true)}
+              className="bg-transparent border-none text-[var(--text-muted)] cursor-pointer p-0 w-9 h-9 flex items-center justify-center hover:text-[var(--text-color)] transition-colors opacity-70 hover:opacity-100"
+              title="Обновить гайд" aria-label="Обновить гайд"
+            >
+              <FileEdit className="w-5 h-5" />
+            </button>
+          )}
           {libraryCode && (
             <button 
               onClick={() => setShowLibrary(true)}
@@ -255,6 +269,7 @@ export const TopNav = () => {
             ref={mobileMenuRef}
             className="fixed right-4 top-[56px] w-[240px] bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl shadow-[0_4px_20px_rgba(0,0,0,0.15)] py-2 flex flex-col z-[1001] md:hidden"
           >
+            {/* --- GROUP 1: Core Navigation & Content --- */}
             {libraryCode && (
               <button 
                 className="flex items-center gap-3 w-full text-left px-4 py-3 bg-transparent border-none cursor-pointer text-[var(--text-color)] hover:bg-[var(--highlight-bg)] text-[15px]"
@@ -267,39 +282,22 @@ export const TopNav = () => {
                 <span>Библиотека</span>
               </button>
             )}
-            <button 
-              className="flex items-center gap-3 w-full text-left px-4 py-3 bg-transparent border-none cursor-pointer text-[var(--text-color)] hover:bg-[var(--highlight-bg)] text-[15px]"
-              onClick={() => {
-                handleCopyTripCode();
-              }}
-            >
-              <Copy className="w-[18px] h-[18px] text-[var(--text-muted)]" />
-              <span>Скопировать код поездки</span>
-            </button>
-            <button 
-              className="flex items-center gap-3 w-full text-left px-4 py-3 bg-transparent border-none cursor-pointer text-[var(--text-color)] hover:bg-[var(--highlight-bg)] text-[15px]"
-              onClick={() => {
-                setShowMobileMenu(false);
-                setShowUpdateModal(true);
-              }}
-            >
-              <FileEdit className="w-[18px] h-[18px] text-[var(--text-muted)]" />
-              <span>Обновить содержимое гайда</span>
-            </button>
-            {libraryCode && (
+            {isTripAdmin && (
               <button 
                 className="flex items-center gap-3 w-full text-left px-4 py-3 bg-transparent border-none cursor-pointer text-[var(--text-color)] hover:bg-[var(--highlight-bg)] text-[15px]"
                 onClick={() => {
-                  copyToClipboard(libraryCode, 'Код библиотеки скопирован: ' + libraryCode);
                   setShowMobileMenu(false);
+                  setShowUpdateModal(true);
                 }}
               >
-                <Library className="w-[18px] h-[18px] text-[var(--text-muted)]" />
-                <span>Скопировать код библ.</span>
+                <FileEdit className="w-[18px] h-[18px] text-[var(--text-muted)]" />
+                <span>Обновить гайд</span>
               </button>
             )}
 
-            {/* Nested Font Size Dropdown Submenu */}
+            <div className="h-px bg-[var(--border-color)] my-1" />
+
+            {/* --- GROUP 2: View / Appearance --- */}
             <div className="relative" ref={mobileFontMenuRef}>
               <button 
                 type="button"
@@ -331,17 +329,6 @@ export const TopNav = () => {
                 </div>
               )}
             </div>
-
-            <button 
-              className="flex items-center gap-3 w-full text-left px-4 py-3 bg-transparent border-none cursor-pointer text-[var(--text-color)] hover:bg-[var(--highlight-bg)] text-[15px]"
-              onClick={() => {
-                setShowMobileMenu(false);
-                handleShareTrip();
-              }}
-            >
-              <Share2 className="w-[18px] h-[18px] text-[var(--text-muted)]" />
-              <span>Поделиться поездкой</span>
-            </button>
             <button 
               className="flex items-center gap-3 w-full text-left px-4 py-3 bg-transparent border-none cursor-pointer text-[var(--text-color)] hover:bg-[var(--highlight-bg)] text-[15px]"
               onClick={() => {
@@ -351,7 +338,45 @@ export const TopNav = () => {
               {theme === 'light' ? <Moon className="w-[18px] h-[18px] text-[var(--text-muted)]" /> : <Sun className="w-[18px] h-[18px] text-[var(--text-muted)]" />}
               <span>{theme === 'light' ? 'Темная тема' : 'Светлая тема'}</span>
             </button>
+
             <div className="h-px bg-[var(--border-color)] my-1" />
+
+            {/* --- GROUP 3: Sharing --- */}
+            <button 
+              className="flex items-center gap-3 w-full text-left px-4 py-3 bg-transparent border-none cursor-pointer text-[var(--text-color)] hover:bg-[var(--highlight-bg)] text-[15px]"
+              onClick={() => {
+                setShowMobileMenu(false);
+                handleShareTrip();
+              }}
+            >
+              <Share2 className="w-[18px] h-[18px] text-[var(--text-muted)]" />
+              <span>Поделиться</span>
+            </button>
+            <button 
+              className="flex items-center gap-3 w-full text-left px-4 py-3 bg-transparent border-none cursor-pointer text-[var(--text-color)] hover:bg-[var(--highlight-bg)] text-[15px]"
+              onClick={() => {
+                handleCopyTripCode();
+              }}
+            >
+              <Copy className="w-[18px] h-[18px] text-[var(--text-muted)]" />
+              <span>Код поездки</span>
+            </button>
+            {libraryCode && (
+              <button 
+                className="flex items-center gap-3 w-full text-left px-4 py-3 bg-transparent border-none cursor-pointer text-[var(--text-color)] hover:bg-[var(--highlight-bg)] text-[15px]"
+                onClick={() => {
+                  copyToClipboard(libraryCode, 'Код библиотеки скопирован: ' + libraryCode);
+                  setShowMobileMenu(false);
+                }}
+              >
+                <Copy className="w-[18px] h-[18px] text-[var(--text-muted)]" />
+                <span>Код библиотеки</span>
+              </button>
+            )}
+
+            <div className="h-px bg-[var(--border-color)] my-1" />
+
+            {/* --- GROUP 4: Exit --- */}
             <button 
               className="flex items-center gap-3 w-full text-left px-4 py-3 bg-transparent border-none cursor-pointer text-[var(--text-muted)] hover:bg-[var(--highlight-bg)] text-[15px]"
               onClick={() => {
@@ -360,7 +385,7 @@ export const TopNav = () => {
               }}
             >
               <LogOut className="w-[18px] h-[18px]" />
-              <span>Выйти из поездки</span>
+              <span>Выйти</span>
             </button>
           </div>
         )}

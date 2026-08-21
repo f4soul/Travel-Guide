@@ -52,6 +52,14 @@ function App() {
   const isDesktop = useIsDesktop();
   const { isAuthReady, setAuthReady, setUserUid, libraryCode, setLibraryCode, tripCode, userName, userUid, guideRefreshTrigger } = useAppStore();
   const { activePanel, activeNoteSection, showLibrary } = useUiStore();
+  const [hasMapBeenOpened, setHasMapBeenOpened] = useState(false);
+
+  useEffect(() => {
+    if (activePanel === 'map') {
+      setHasMapBeenOpened(true);
+    }
+  }, [activePanel]);
+
   // Global Hotkeys for Desktop
   useEffect(() => {
     if (!isDesktop) return;
@@ -90,7 +98,7 @@ function App() {
   }, [isDesktop]);
 
   const { subscribeToTripData } = useDataStore();
-  const { addTripToLibrary, libraryTrips } = useLibraryStore();
+  const { fetchTripMeta, addTripToLibrary, libraryTrips } = useLibraryStore();
   const [guideContent, setGuideContent] = useState('');
   const [isLoadingGuide, setIsLoadingGuide] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(false);
@@ -101,6 +109,45 @@ function App() {
     return localStorage.getItem('guide_welcome_seen') === 'true';
   });
   const [isMigrating, setIsMigrating] = useState(false);
+  const [pendingJoinCode, setPendingJoinCode] = useState<string | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const join = params.get('join');
+    if (join) {
+      setPendingJoinCode(join);
+      // Clean up URL without reloading the page
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (pendingJoinCode && isAuthReady && libraryCode) {
+      const doJoin = async () => {
+        try {
+          const code = pendingJoinCode.toUpperCase();
+          const meta = await fetchTripMeta(code);
+          
+          if (meta) {
+            await addTripToLibrary(libraryCode, code, meta);
+            useAppStore.getState().setTripCode(code);
+            import('./lib/toast').then(({ showToast }) => {
+              showToast(`Вы успешно присоединились к поездке "${meta.title || code}"`);
+            });
+          } else {
+            import('./lib/toast').then(({ showToast }) => {
+              showToast(`Поездка с кодом ${code} не найдена`);
+            });
+          }
+        } catch (e) {
+          console.error("Error joining trip:", e);
+        } finally {
+          setPendingJoinCode(null);
+        }
+      };
+      doJoin();
+    }
+  }, [pendingJoinCode, isAuthReady, libraryCode, fetchTripMeta, addTripToLibrary]);
 
   const needsMigration = !!(userName && tripCode && !libraryCode);
 
@@ -171,7 +218,7 @@ function App() {
 
 
   useEffect(() => {
-    const key = import.meta.env.VITE_GOOGLE_MAPS_PLATFORM_KEY || (window as any).process?.env?.GOOGLE_MAPS_PLATFORM_KEY;
+    const key = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
     if (!key) {
       useAppStore.getState().setMapProvider('leaflet');
       return;
@@ -392,7 +439,13 @@ function App() {
                 {activePanel === 'search' && <SearchPanel />}
                 {activePanel === 'bookmarks' && <BookmarksPanel />}
                 {activePanel === "notes" && <NotesPanel />}
-                {activePanel === "map" && <Suspense fallback={<div className="flex-1 flex items-center justify-center bg-[var(--bg-color)]"><Loader2 className="w-8 h-8 animate-spin text-[var(--accent-color)]" /></div>}><MapPanel /></Suspense>}
+                {hasMapBeenOpened && (
+                  <div style={{ display: activePanel === "map" ? 'flex' : 'none', flex: 1, minHeight: 0 }}>
+                    <Suspense fallback={<div className="flex-1 flex items-center justify-center bg-[var(--bg-color)]"><Loader2 className="w-8 h-8 animate-spin text-[var(--accent-color)]" /></div>}>
+                      <MapPanel />
+                    </Suspense>
+                  </div>
+                )}
                 {activePanel === "weather" && <WeatherPanel />}
               </SidePanel>
             </>

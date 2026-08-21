@@ -130,16 +130,16 @@ export function FallbackMap({
       <MapContainer 
         center={[position.lat, position.lng]} 
         zoom={13} 
-        maxZoom={19}
+        maxZoom={18}
         style={{ height: '100%', width: '100%', cursor: isSelectingLocation ? 'crosshair' : 'default' }}
         zoomControl={false}
         attributionControl={false}
       >
         <TileLayer
           url={`https://api.maptiler.com/maps/streets-v2/256/{z}/{x}/{y}.png?key=${mapTilerKey}`}
-          detectRetina={true}
-          maxZoom={19}
-          maxNativeZoom={19}
+          detectRetina={false}
+          maxZoom={18}
+          maxNativeZoom={18}
         />
         
         <ChangeView center={position} />
