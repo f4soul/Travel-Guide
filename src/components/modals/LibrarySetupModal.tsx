@@ -11,7 +11,7 @@ const generateLibraryCode = () => {
   return Array.from({ length: 6 }, () => characters[Math.floor(Math.random() * characters.length)]).join('');
 };
 
-export const LibrarySetupModal = ({ onDismiss }: { onDismiss: () => void }) => {  useScrollLock(true);
+export const LibrarySetupModal = ({ onDismiss, hasPendingJoin }: { onDismiss: () => void, hasPendingJoin?: boolean }) => {  useScrollLock(true);
   // 'initial' | 'sync' | 'new' | 'add_trip'
   const [step, setStep] = useState<'initial' | 'sync' | 'new' | 'add_trip'>('initial');
   
@@ -99,8 +99,11 @@ export const LibrarySetupModal = ({ onDismiss }: { onDismiss: () => void }) => {
       setLibraryCode(newCode);
       setUserName(name);
       
-      // Move to add_trip component
-      setStep('add_trip');
+      if (hasPendingJoin) {
+        onDismiss();
+      } else {
+        setStep('add_trip');
+      }
     } catch (err) {
       console.error(err);
       setError('Ошибка при создании профиля.');

@@ -225,17 +225,21 @@ function App() {
     }
 
     // Set a timeout to switch to Leaflet if Google Maps SDK takes too long to load (e.g. slow network/VPN issues)
-    const sdkTimeout = setTimeout(() => {
-      if (!(window as any).google?.maps) {
-        console.warn('Google Maps SDK load timeout, switching to fallback map provider.');
-        useAppStore.getState().setMapProvider('leaflet');
-      }
-    }, 7500);
+    // Only start the timeout once the map panel is opened and the SDK script is actually injected.
+    let sdkTimeout: ReturnType<typeof setTimeout> | undefined;
+    if (hasMapBeenOpened) {
+      sdkTimeout = setTimeout(() => {
+        if (!(window as any).google?.maps) {
+          console.warn('Google Maps SDK load timeout, switching to fallback map provider.');
+          useAppStore.getState().setMapProvider('leaflet');
+        }
+      }, 7500);
+    }
 
     // Proactively check map
     (window as any).gm_authFailure = () => {
       useAppStore.getState().setMapProvider('leaflet');
-      clearTimeout(sdkTimeout);
+      if (sdkTimeout) clearTimeout(sdkTimeout);
     };
 
     const handleGlobalError = (event: ErrorEvent | PromiseRejectionEvent) => {
@@ -266,20 +270,20 @@ function App() {
       const msg = args.join(' ');
       if (typeof msg === 'string' && (msg.includes('Maps Demo Key') || msg.includes('Google Maps JavaScript API error') || msg.includes('quota'))) {
         useAppStore.getState().setMapProvider('leaflet');
-        clearTimeout(sdkTimeout);
+        if (sdkTimeout) clearTimeout(sdkTimeout);
         return;
       }
       originalConsoleError.apply(console, args);
     };
 
     return () => {
-      clearTimeout(sdkTimeout);
+      if (sdkTimeout) clearTimeout(sdkTimeout);
       delete (window as any).gm_authFailure;
       window.removeEventListener('error', handleGlobalError, true);
       window.removeEventListener('unhandledrejection', handleGlobalError);
       console.error = originalConsoleError;
     };
-  }, []);
+  }, [hasMapBeenOpened]);
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
@@ -476,7 +480,7 @@ function App() {
             }} />
           )}
           {!libraryCode && !needsMigration && !isWelcomeDismissed && !isMigrating && hasSeenWelcome && (
-            <LibrarySetupModal onDismiss={() => setIsWelcomeDismissed(true)} />
+            <LibrarySetupModal onDismiss={() => setIsWelcomeDismissed(true)} hasPendingJoin={!!pendingJoinCode} />
           )}
 
         {tripCode && !userName && isAuthReady && <UserNamePromptModal />}
