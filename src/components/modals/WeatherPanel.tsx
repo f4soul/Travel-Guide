@@ -66,7 +66,7 @@ export const WeatherPanel = () => {
   }, [locationSource]);
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[var(--bg-color)] p-4 sm:p-6 overflow-y-auto panel-content-scroll">
+    <div className="flex-1 flex flex-col min-h-0 bg-[var(--bg-color)] p-4 sm:p-6 pb-[calc(16px+env(safe-area-inset-bottom,0px))] sm:pb-[calc(24px+env(safe-area-inset-bottom,0px))] overflow-y-auto panel-content-scroll">
       {loading ? (
         <div className="flex-1 flex flex-col items-center justify-center text-[var(--text-muted)] gap-2">
           <Loader2 className="w-8 h-8 animate-spin text-[var(--accent-color)]" />

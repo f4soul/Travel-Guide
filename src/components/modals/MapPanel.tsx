@@ -245,7 +245,7 @@ export const MapPanel = () => {
   const mapColorScheme = theme === 'dark' ? 'DARK' : 'LIGHT';
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[var(--bg-color)] relative" data-no-swipe="true">
+    <div className="flex-1 flex flex-col min-h-0 bg-[var(--bg-color)] relative pb-[env(safe-area-inset-bottom,0px)]" data-no-swipe="true">
       <div className="flex-1 min-h-0 relative z-0">
         {mapProvider === 'leaflet' ? (
           <FallbackMap 
@@ -303,7 +303,7 @@ export const MapPanel = () => {
 
         {/* Floating Controls Bar */}
         {isSelectingLocation && (
-          <div className="absolute bottom-[calc(24px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 w-[calc(100%-32px)] max-w-sm z-[400]">
+          <div className="absolute bottom-6 left-1/2 -translate-x-1/2 w-[calc(100%-32px)] max-w-sm z-[400]">
             <div className="bg-[var(--surface-color)]/95 backdrop-blur-sm border border-[var(--border-color)] rounded-xl p-3 shadow-lg">
               <p className="text-sm font-semibold text-[var(--text-color)] mb-1 text-center">Выбор геопозиции</p>
               <p className="text-xs text-[var(--text-muted)] mb-3 text-center">Нажмите на карту или найдите место.</p>
@@ -340,7 +340,7 @@ export const MapPanel = () => {
         <div 
           className="absolute right-3 z-[400] flex flex-col gap-2 transition-transform duration-300 ease-in-out items-end"
           style={{ 
-            bottom: 'calc(24px + env(safe-area-inset-bottom, 0px))',
+            bottom: '24px',
             transform: isSelectingLocation ? 'translateY(-136px)' : 'translateY(0)' 
           }}
         >
