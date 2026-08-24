@@ -15,7 +15,7 @@ export default defineConfig({
             urlPattern: /^https:\/\/[a-d]\.basemaps\.cartocdn\.com\/.*/i,
             handler: "CacheFirst",
             options: {
-              cacheName: "cartodb-map-tiles-v2",
+              cacheName: "cartodb-map-tiles-v3",
               expiration: {
                 maxEntries: 2000,
                 maxAgeSeconds: 60 * 60 * 24 * 30 // 30 days
