@@ -342,7 +342,7 @@
     right: 0;
     width: 100%;
     max-width: 800px;
-    height: 85dvh;
+    height: calc(var(--vv-height, 100vh) * 0.85);
     margin: 0 auto;
     display: flex;
     flex-direction: column;
@@ -535,7 +535,7 @@
       right: auto;
       width: 380px;
       max-width: calc(100vw - 100px);
-      height: calc(100dvh - var(--header-height));
+      height: calc(var(--vv-height, 100vh) - var(--header-height));
       margin: 0;
       border-radius: 0;
       border-right: 1px solid var(--border-color);
@@ -693,4 +693,17 @@ body.mobile-modal-open {
 }
 .panel-content-scroll {
   overscroll-behavior: contain;
+}
+
+/* Safe area for map attributions and logos (to prevent hiding behind the Home Indicator on iOS) */
+.leaflet-bottom {
+  bottom: env(safe-area-inset-bottom, 0px) !important;
+}
+
+/* Google Maps safe area shift for logo and attribution */
+.gmnoprint, .gm-style-cc {
+  margin-bottom: env(safe-area-inset-bottom, 0px) !important;
+}
+.gm-style > div:nth-child(2) > a { /* Target Google logo anchor */
+  transform: translateY(calc(-1 * env(safe-area-inset-bottom, 0px))) !important;
 }

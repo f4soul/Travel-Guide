@@ -1,6 +1,6 @@
 {
-  "name": "Путеводитель",
-  "short_name": "Путеводитель",
+  "name": "Nomadic",
+  "short_name": "Nomadic",
   "description": "Персональный путеводитель для офлайн чтения",
   "start_url": "/",
   "display": "standalone",

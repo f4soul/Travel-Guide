@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, Suspense, lazy } from 'react';
 import { Loader2 } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, setDoc } from 'firebase/firestore';
@@ -17,14 +17,16 @@ import { MarkdownReader } from './components/guide/MarkdownReader';
 import { SidePanel } from './components/modals/SidePanel';
 import { TocPanel } from './components/modals/TocPanel';
 import { BookmarksPanel } from './components/modals/BookmarksPanel';
-import { NotesPanel } from './components/modals/NotesPanel';
-import { SearchPanel } from "./components/modals/SearchPanel";
-import { Suspense, lazy } from 'react';
 const MapPanel = lazy(() => import('./components/modals/MapPanel').then(m => ({ default: m.MapPanel })));
-import { WeatherPanel } from "./components/modals/WeatherPanel";
+const WeatherPanel = lazy(() => import('./components/modals/WeatherPanel').then(m => ({ default: m.WeatherPanel })));
+const NotesPanel = lazy(() => import('./components/modals/NotesPanel').then(m => ({ default: m.NotesPanel })));
+const LibraryScreen = lazy(() => import('./components/library/LibraryScreen').then(m => ({ default: m.LibraryScreen })));
+const SearchPanel = lazy(() => import('./components/modals/SearchPanel').then(m => ({ default: m.SearchPanel })));
+
 import { LibrarySetupModal } from './components/modals/LibrarySetupModal';
 import { WelcomeScreen } from './components/modals/WelcomeScreen';
-import { LibraryScreen } from './components/library/LibraryScreen';
+import { UserNamePromptModal } from './components/modals/UserNamePromptModal';
+import { GeolocationPermissionPrompt } from './components/modals/GeolocationPermissionPrompt';
 import { useMobileGestures } from './hooks/useMobileGestures';
 import { useIsDesktop } from './hooks/useIsDesktop';
 
@@ -44,12 +46,33 @@ const generateTripCode = () => {
   return Array.from({ length: 6 }, () => characters[Math.floor(Math.random() * characters.length)]).join('');
 };
 
-import { UserNamePromptModal } from './components/modals/UserNamePromptModal';
-import { GeolocationPermissionPrompt } from './components/modals/GeolocationPermissionPrompt';
-
 function App() {
   useMobileGestures();
   const isDesktop = useIsDesktop();
+  
+  // Sync visual viewport height to a CSS variable to fix iOS Safari dvh bugs with keyboard
+  useEffect(() => {
+    const updateVvHeight = () => {
+      const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+      document.documentElement.style.setProperty('--vv-height', `${vh}px`);
+    };
+    
+    updateVvHeight();
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', updateVvHeight);
+    } else {
+      window.addEventListener('resize', updateVvHeight);
+    }
+    
+    return () => {
+      if (window.visualViewport) {
+        window.visualViewport.removeEventListener('resize', updateVvHeight);
+      } else {
+        window.removeEventListener('resize', updateVvHeight);
+      }
+    };
+  }, []);
+
   const { isAuthReady, setAuthReady, setUserUid, libraryCode, setLibraryCode, tripCode, userName, userUid, guideRefreshTrigger } = useAppStore();
   const { activePanel, activeNoteSection, showLibrary } = useUiStore();
   const [hasMapBeenOpened, setHasMapBeenOpened] = useState(false);
@@ -421,7 +444,9 @@ function App() {
             transition={{ duration: 0.3, ease: [0.32, 0.72, 0, 1] }}
             className="col-start-1 row-start-1 min-w-0 min-h-[100dvh] bg-[var(--bg-color)] z-10"
           >
-            <LibraryScreen />
+            <Suspense fallback={<div className="flex-1 min-h-[100dvh] flex items-center justify-center bg-[var(--bg-color)]"><Loader2 className="w-8 h-8 animate-spin text-[var(--accent-color)]" /></div>}>
+              <LibraryScreen />
+            </Suspense>
           </motion.div>
         ) : (
           <motion.div 
@@ -439,18 +464,18 @@ function App() {
               <TopNav />
               <BottomNav />
               <SidePanel title={activePanel ? PANEL_TITLES[activePanel] : ''}>
-                {activePanel === 'toc' && <TocPanel />}
-                {activePanel === 'search' && <SearchPanel />}
-                {activePanel === 'bookmarks' && <BookmarksPanel />}
-                {activePanel === "notes" && <NotesPanel />}
-                {hasMapBeenOpened && (
-                  <div style={{ display: activePanel === "map" ? 'flex' : 'none', flex: 1, minHeight: 0 }}>
-                    <Suspense fallback={<div className="flex-1 flex items-center justify-center bg-[var(--bg-color)]"><Loader2 className="w-8 h-8 animate-spin text-[var(--accent-color)]" /></div>}>
+                <Suspense fallback={<div className="flex-1 flex items-center justify-center bg-[var(--bg-color)] h-full"><Loader2 className="w-8 h-8 animate-spin text-[var(--accent-color)]" /></div>}>
+                  {activePanel === 'toc' && <TocPanel />}
+                  {activePanel === 'search' && <SearchPanel />}
+                  {activePanel === 'bookmarks' && <BookmarksPanel />}
+                  {activePanel === "notes" && <NotesPanel />}
+                  {hasMapBeenOpened && (
+                    <div style={{ display: activePanel === "map" ? 'flex' : 'none', flex: 1, minHeight: 0 }}>
                       <MapPanel />
-                    </Suspense>
-                  </div>
-                )}
-                {activePanel === "weather" && <WeatherPanel />}
+                    </div>
+                  )}
+                  {activePanel === "weather" && <WeatherPanel />}
+                </Suspense>
               </SidePanel>
             </>
           )}

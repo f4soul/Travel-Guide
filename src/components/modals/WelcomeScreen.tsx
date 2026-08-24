@@ -20,7 +20,7 @@ export const WelcomeScreen = ({ onStart }: WelcomeScreenProps) => {  useScrollLo
         </div>
         
         <h1 className="text-4xl md:text-5xl font-bold text-[var(--text-color)]" style={{ fontFamily: 'var(--font-serif, Literata, serif)' }}>
-          Путеводитель
+          Nomadic
         </h1>
         
         <p className="text-lg md:text-xl text-[var(--text-muted)] leading-relaxed mt-2" style={{ fontFamily: 'var(--font-main, Inter, sans-serif)' }}>

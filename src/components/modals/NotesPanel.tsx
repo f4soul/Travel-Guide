@@ -80,8 +80,10 @@ export const NotesPanel = () => {
       // Not updating location on edit for now to keep it simple, or we could.
       await updateNote(editingId, inputText, readyAttachments);
       setEditingId(null);
+      vibrate(10);
     } else {
       await addNote(activeNoteSection.id, activeNoteSection.title, inputText, readyAttachments, currentLocation);
+      vibrate(10);
     }
     
     setInputText('');
@@ -472,6 +474,7 @@ export const NotesPanel = () => {
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               placeholder="Новая заметка..."
+              autoCapitalize="sentences"
               className="w-full bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-3 text-sm text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)] resize-none font-inherit leading-relaxed"
               rows={2}
               onKeyDown={(e) => {

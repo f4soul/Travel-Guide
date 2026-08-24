@@ -33,6 +33,9 @@ export const UserNamePromptModal = () => {  useScrollLock(true);
               onChange={e => setName(e.target.value)}
               required
               placeholder="Ваше имя"
+              autoCapitalize="words"
+              autoComplete="name"
+              enterKeyHint="done"
               className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl px-4 py-3 text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)]"
             />
           </div>

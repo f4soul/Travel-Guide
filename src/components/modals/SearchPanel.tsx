@@ -7,6 +7,7 @@ import { scrollToAndHighlight } from '../../lib/scroll';
 export const SearchPanel = () => {
   const { setActivePanel } = useUiStore();
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -17,11 +18,18 @@ export const SearchPanel = () => {
     return () => clearTimeout(timer);
   }, []);
 
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedQuery(query);
+    }, 250);
+    return () => clearTimeout(handler);
+  }, [query]);
+
   // Perform search across rendered guide DOM blocks
   const results = useMemo(() => {
-    if (!query.trim() || query.length < 2) return [];
+    if (!debouncedQuery.trim() || debouncedQuery.length < 2) return [];
     
-    const searchTerms = query.toLowerCase().split(/\s+/).filter(t => t.length > 0);
+    const searchTerms = debouncedQuery.toLowerCase().split(/\s+/).filter(t => t.length > 0);
     if (searchTerms.length === 0) return [];
 
     const container = document.querySelector('.markdown-body');
@@ -107,8 +115,8 @@ export const SearchPanel = () => {
       }
     });
 
-    return matched;
-  }, [query]);
+    return matched.slice(0, 50);
+  }, [debouncedQuery]);
 
   const handleScrollToResult = (targetEl: HTMLElement, snippetHtml: string) => {
     setActivePanel(null);
@@ -137,7 +145,11 @@ export const SearchPanel = () => {
       <div className="relative w-full p-4 pb-2 shrink-0">
         <input 
           ref={inputRef}
-            type="text" 
+          type="search" 
+          enterKeyHint="search"
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck="false"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Поиск по путеводителю..." 

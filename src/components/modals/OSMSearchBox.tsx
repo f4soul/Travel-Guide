@@ -53,12 +53,14 @@ export function OSMSearchBox({ onPlaceSelect }: OSMSearchBoxProps) {
           {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Search className="w-5 h-5" />}
         </div>
         <input
-          type="text"
+          type="search"
+          enterKeyHint="search"
+          autoComplete="off"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onFocus={() => setIsFocused(true)}
           placeholder="Поиск места..."
-          className="flex-1 h-12 bg-transparent text-[var(--text-color)] text-[15px] outline-none placeholder:text-[var(--text-muted)] w-full"
+          className="flex-1 h-12 bg-transparent text-[var(--text-color)] text-[15px] outline-none placeholder:text-[var(--text-color)]/50 w-full"
         />
         {query && (
           <button

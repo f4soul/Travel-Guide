@@ -170,6 +170,10 @@ export const LibrarySetupModal = ({ onDismiss, hasPendingJoin }: { onDismiss: ()
                   onChange={e => setInputLibraryCode(e.target.value)}
                   required
                   placeholder="Например: A1B2C3"
+                  autoCapitalize="characters"
+                  autoCorrect="off"
+                  spellCheck="false"
+                  enterKeyHint="next"
                   className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl px-4 py-3 text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)] uppercase font-mono tracking-wider"
                 />
               </div>
@@ -182,6 +186,9 @@ export const LibrarySetupModal = ({ onDismiss, hasPendingJoin }: { onDismiss: ()
                   onChange={e => setInputUserName(e.target.value)}
                   required
                   placeholder="Ваше имя"
+                  autoCapitalize="words"
+                  autoComplete="name"
+                  enterKeyHint="done"
                   className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl px-4 py-3 text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
               </div>
@@ -234,6 +241,9 @@ export const LibrarySetupModal = ({ onDismiss, hasPendingJoin }: { onDismiss: ()
                     onChange={e => setInputUserName(e.target.value)}
                     required
                     placeholder="Ваше имя"
+                    autoCapitalize="words"
+                    autoComplete="name"
+                    enterKeyHint="done"
                     className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl pl-11 pr-4 py-3 text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>

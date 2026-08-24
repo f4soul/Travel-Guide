@@ -158,6 +158,8 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
                 onChange={e => setTitle(e.target.value)}
                 required
                 placeholder="Например: Италия 2026"
+                autoCapitalize="sentences"
+                enterKeyHint="next"
                 className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl px-4 py-2.5 text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)]"
               />
             </div>
@@ -169,6 +171,8 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
                 value={subtitle}
                 onChange={e => setSubtitle(e.target.value)}
                 placeholder="Например: Рим, Флоренция, Венеция"
+                autoCapitalize="sentences"
+                enterKeyHint="done"
                 className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl px-4 py-2.5 text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)]"
               />
             </div>
@@ -218,6 +222,10 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
                 minLength={6}
                 maxLength={6}
                 placeholder="Например: 0UB621"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck="false"
+                enterKeyHint="done"
                 className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl px-4 py-2.5 text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)] uppercase"
               />
             </div>

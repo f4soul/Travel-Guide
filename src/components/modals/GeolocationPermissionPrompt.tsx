@@ -100,13 +100,13 @@ export const GeolocationPermissionPrompt = () => {
     if (isIOS) {
       return {
         platform: 'iOS',
-        path: 'Настройки → Конфиденциальность → Геолокация → Путеводитель',
+        path: 'Настройки → Конфиденциальность → Геолокация → Nomadic',
       };
     }
     if (isAndroid) {
       return {
         platform: 'Android',
-        path: 'Настройки → Приложения → Путеводитель → Разрешения → Местоположение',
+        path: 'Настройки → Приложения → Nomadic → Разрешения → Местоположение',
       };
     }
     return {

@@ -6,7 +6,7 @@ import { useUiStore } from '../../store/useUiStore';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { checkGeolocationPermission } from '../../hooks/useGeolocation';
 import { FallbackMap } from './FallbackMap';
-import { Check, X, Search, Navigation, Settings, ShieldAlert, Loader2 } from 'lucide-react';
+import { Check, X, Search, Navigation, Settings, ShieldAlert, Loader2, Plus, Minus } from 'lucide-react';
 import { APIProvider, Map, AdvancedMarker, Pin, InfoWindow, useMap, useMapsLibrary } from '@vis.gl/react-google-maps';
 declare const process: any;
 
@@ -80,7 +80,9 @@ function MapSearchBox({ onPlaceSelect }: { onPlaceSelect: (location: {lat: numbe
     <div className="absolute top-3 left-1/2 -translate-x-1/2 w-[calc(100%-24px)] max-w-sm z-[500]">
       <div className="relative">
         <input
-          type="text"
+          type="search"
+          enterKeyHint="search"
+          autoComplete="off"
           value={input}
           onChange={e => setInput(e.target.value)}
           onFocus={() => setIsFocused(true)}
@@ -146,6 +148,53 @@ function NoteMarker({ note }: { note: any }) {
   );
 }
 
+const GoogleMapZoomControl = ({ isSelectingLocation }: { isSelectingLocation: boolean }) => {
+  const map = useMap();
+  const [zoom, setZoom] = useState(map?.getZoom() || 13);
+  
+  useEffect(() => {
+    if (!map) return;
+    const listener = map.addListener('zoom_changed', () => {
+      setZoom(map.getZoom() as number);
+    });
+    // @ts-ignore
+    return () => google.maps.event.removeListener(listener);
+  }, [map]);
+
+  const maxZoom = 21;
+  const minZoom = 0;
+
+  return (
+    <div 
+      className="absolute right-3 w-11 z-[400] flex flex-col transition-transform duration-300 ease-in-out bg-[var(--surface-color)] rounded-xl shadow-md border border-[var(--border-color)] overflow-hidden"
+      style={{ 
+        bottom: '160px', 
+        transform: isSelectingLocation ? 'translateY(-136px)' : 'translateY(0)' 
+      }}
+    >
+      <button 
+        type="button"
+        onClick={() => map?.setZoom((map.getZoom() || 13) + 1)}
+        disabled={zoom >= maxZoom}
+        className="w-full aspect-square flex items-center justify-center text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors active:scale-95 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+      >
+        <Plus className="w-4 h-4" />
+      </button>
+      <div className="h-[1px] w-full bg-[var(--border-color)]" />
+      <button 
+        type="button"
+        onClick={() => map?.setZoom((map.getZoom() || 13) - 1)}
+        disabled={zoom <= minZoom}
+        className="w-full aspect-square flex items-center justify-center text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors active:scale-95 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+      >
+        <Minus className="w-4 h-4" />
+      </button>
+    </div>
+  );
+};
+
+import { vibrate } from '../../lib/haptics';
+
 export const MapPanel = () => {
   const { notes } = useDataStore();
   const { isSelectingLocation, setIsSelectingLocation, setPendingNoteLocation, setActivePanel } = useUiStore();
@@ -174,7 +223,9 @@ export const MapPanel = () => {
 
   const handleLocateUser = async () => {
     try {
+      vibrate(10);
       const result = await locateWithFallback(false);
+      vibrate([10, 30, 10]);
       setUserLocation({ lat: result.lat, lng: result.lng });
       setPosition({ lat: result.lat, lng: result.lng });
       setGlobalLocation(result);
@@ -245,7 +296,7 @@ export const MapPanel = () => {
   const mapColorScheme = theme === 'dark' ? 'DARK' : 'LIGHT';
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[var(--bg-color)] relative pb-[env(safe-area-inset-bottom,0px)]" data-no-swipe="true">
+    <div className="flex-1 flex flex-col min-h-0 bg-[var(--bg-color)] relative" data-no-swipe="true">
       <div className="flex-1 min-h-0 relative z-0">
         {mapProvider === 'leaflet' ? (
           <FallbackMap 
@@ -277,6 +328,7 @@ export const MapPanel = () => {
             >
               <MapSearchBox onPlaceSelect={(loc) => { if (isSelectingLocation) { setDraftLocation(loc); } else { setPosition(loc); } }} />
               <ChangeView center={position} />
+              <GoogleMapZoomControl isSelectingLocation={isSelectingLocation} />
 
               {/* User Location Marker */}
               {userLocation && (
@@ -352,7 +404,7 @@ export const MapPanel = () => {
                 <div>
                   <p className="font-medium mb-1">Приблизительное местоположение</p>
                   {geoPermState === 'denied' ? (
-                    <p>Доступ к геолокации запрещён. Откройте <strong>Настройки устройства → Приложения → Путеводитель</strong> и включите геолокацию.</p>
+                    <p>Доступ к геолокации запрещён. Откройте <strong>Настройки устройства → Приложения → Nomadic</strong> и включите геолокацию.</p>
                   ) : (
                     <p>Показано местоположение по IP. Нажмите кнопку ниже для точного GPS.</p>
                   )}

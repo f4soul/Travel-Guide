@@ -9,8 +9,8 @@ export interface TripConfig {
 }
 
 export const defaultTripConfig: TripConfig = {
-  title: 'Путеводитель',
-  shortTitle: 'Путеводитель',
+  title: 'Nomadic',
+  shortTitle: 'Nomadic',
   subtitle: '',
   accentColor: '#c1440e',
   accentColorDark: '#e35a1c',

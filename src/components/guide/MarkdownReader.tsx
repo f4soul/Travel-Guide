@@ -14,6 +14,8 @@ interface MarkdownReaderProps {
   content: string;
 }
 
+import { vibrate } from '../../lib/haptics';
+
 const HeaderActions = ({ id, legacyId, title }: { id: string, legacyId: string, title: string }) => {
   const { bookmarks, notes, toggleBookmark } = useDataStore();
   const { openNoteThread } = useUiStore();
@@ -37,6 +39,7 @@ const HeaderActions = ({ id, legacyId, title }: { id: string, legacyId: string, 
         onClick={(e) => { 
           e.preventDefault(); 
           e.stopPropagation(); 
+          vibrate(15);
           toggleBookmark(id, title); 
           showToast(isBookmarked ? 'Удалено из закладок' : 'Добавлено в закладки');
         }}
@@ -72,7 +75,7 @@ const extractTextFromNode = (node: any): string => {
   return '';
 };
 
-export const MarkdownReader = ({ content }: MarkdownReaderProps) => {
+export const MarkdownReader = React.memo(({ content }: MarkdownReaderProps) => {
   
   const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -283,4 +286,4 @@ export const MarkdownReader = ({ content }: MarkdownReaderProps) => {
       )}
     </div>
   );
-};
+});
