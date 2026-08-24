@@ -86,7 +86,7 @@ const FallbackZoomControl = ({ isSelectingLocation }: { isSelectingLocation: boo
     <div 
       className="absolute right-3 w-11 z-[400] flex flex-col transition-transform duration-300 ease-in-out bg-[var(--surface-color)] rounded-xl shadow-md border border-[var(--border-color)] overflow-hidden"
       style={{ 
-        bottom: '160px', 
+        bottom: '220px', 
         transform: isSelectingLocation ? 'translateY(-136px)' : 'translateY(0)' 
       }}
     >

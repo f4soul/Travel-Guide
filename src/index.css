@@ -702,8 +702,11 @@ body.mobile-modal-open {
 
 /* Google Maps safe area shift for logo and attribution */
 .gmnoprint, .gm-style-cc {
-  margin-bottom: env(safe-area-inset-bottom, 0px) !important;
+  display: none !important;
 }
-.gm-style > div:nth-child(2) > a { /* Target Google logo anchor */
-  transform: translateY(calc(-1 * env(safe-area-inset-bottom, 0px))) !important;
+a[href^="https://maps.google.com/maps"],
+a[href^="https://www.google.com/maps"],
+.gm-style > div:nth-child(2) > a {
+  display: block !important;
+  transform: translateY(calc(-1 * env(safe-area-inset-bottom, 24px) - 20px)) !important;
 }
