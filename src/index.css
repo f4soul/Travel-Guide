@@ -337,7 +337,7 @@
   .side-panel {
     position: fixed;
     z-index: 201;
-    bottom: 0;
+    top: calc(var(--vv-height, 100vh) * 0.15);
     left: 0;
     right: 0;
     width: 100%;

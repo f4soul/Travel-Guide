@@ -152,6 +152,13 @@ export const SearchPanel = () => {
           spellCheck="false"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          onFocus={() => {
+            // Fix for iOS Safari PWA scroll jumping
+            setTimeout(() => {
+              window.scrollTo(0, 0);
+              document.body.scrollTop = 0;
+            }, 50);
+          }}
           placeholder="Поиск по путеводителю..." 
           className="w-full bg-[var(--surface-color)] border border-[var(--border-color)] rounded-lg pl-4 pr-10 py-3 text-[16px] text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)] focus:shadow-[0_0_0_1px_var(--accent-color)] transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]"
           autoFocus

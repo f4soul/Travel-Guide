@@ -473,6 +473,13 @@ export const NotesPanel = () => {
             <textarea
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
+              onFocus={() => {
+                // Fix for iOS Safari PWA scroll jumping
+                setTimeout(() => {
+                  window.scrollTo(0, 0);
+                  document.body.scrollTop = 0;
+                }, 50);
+              }}
               placeholder="Новая заметка..."
               autoCapitalize="sentences"
               className="w-full bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-3 text-sm text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)] resize-none font-inherit leading-relaxed"
