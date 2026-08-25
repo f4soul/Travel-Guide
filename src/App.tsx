@@ -418,6 +418,30 @@ function App() {
     loadContent();
   }, [isAuthReady, tripCode, fetchGuideContent, guideRefreshTrigger]);
 
+  // Prefetch dynamic chunks after guide content has loaded
+  useEffect(() => {
+    if (isLoadingGuide) return;
+    
+    let timer: ReturnType<typeof setTimeout>;
+    
+    const prefetchChunks = () => {
+      import('./components/modals/MapPanel');
+      import('./components/modals/WeatherPanel');
+      import('./components/modals/NotesPanel');
+      import('./components/modals/SearchPanel');
+      import('./components/library/LibraryScreen');
+    };
+
+    if ('requestIdleCallback' in window) {
+      timer = setTimeout(() => {
+        (window as any).requestIdleCallback(prefetchChunks);
+      }, 2500);
+    } else {
+      timer = setTimeout(prefetchChunks, 2500);
+    }
+    
+    return () => clearTimeout(timer);
+  }, [isLoadingGuide]);
 
 
   return (

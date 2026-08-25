@@ -1,12 +1,10 @@
-const CACHE_NAME = 'travel-guide-cache-v16';
+const CACHE_NAME = 'travel-guide-cache-v17';
 
 // Only precache files we are 100% sure exist at these exact URLs 
 // (the ones in the public directory and the CDN)
 const ASSETS_TO_CACHE = [
     '/',
     '/index.html',
-    '/trip-config.json',
-    '/guide.md',
     '/manifest.json',
     '/offline.html',
     '/favicon.ico',
