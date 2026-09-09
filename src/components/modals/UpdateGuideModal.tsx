@@ -1,16 +1,18 @@
 import React, { useState, useRef } from 'react';
-import { Loader2, AlertTriangle, FileText, Upload } from 'lucide-react';
+import { Loader2, AlertTriangle, FileText, Upload, Download } from 'lucide-react';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useAppStore } from '../../store/useAppStore';
 import { showToast } from '../../lib/toast';
 import { motion } from 'framer-motion';
 import { useScrollLock } from '../../hooks/useScrollLock';
+import { downloadMarkdownGuide } from '../../lib/downloadGuide';
 
 export const UpdateGuideModal = ({ tripCode, onClose }: { tripCode: string, onClose: () => void }) => {
   const [file, setFile] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [isDownloadingBackup, setIsDownloadingBackup] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const { updateGuideContent } = useLibraryStore();
+  const { updateGuideContent, fetchGuideContent, fetchTripMeta } = useLibraryStore();
   const { triggerGuideRefresh, tripCode: currentActiveTripCode } = useAppStore();
 
   useScrollLock(true);
@@ -19,6 +21,24 @@ export const UpdateGuideModal = ({ tripCode, onClose }: { tripCode: string, onCl
     const selected = e.target.files?.[0];
     if (selected) {
       setFile(selected);
+    }
+  };
+
+  const handleDownloadBackup = async () => {
+    setIsDownloadingBackup(true);
+    try {
+      const content = await fetchGuideContent(tripCode);
+      if (!content) {
+        showToast('Не удалось загрузить текущий гайд');
+        return;
+      }
+      const meta = await fetchTripMeta(tripCode);
+      downloadMarkdownGuide(content, meta?.title ? `${meta.title} (копия)` : `guide-${tripCode}`, tripCode);
+    } catch (err) {
+      console.error(err);
+      showToast('Ошибка при скачивании копии');
+    } finally {
+      setIsDownloadingBackup(false);
     }
   };
 
@@ -54,12 +74,26 @@ export const UpdateGuideModal = ({ tripCode, onClose }: { tripCode: string, onCl
             Обновить содержимое гайда
           </h2>
           
-          <div className="bg-yellow-500/10 border border-yellow-500/20 text-yellow-600 dark:text-yellow-500 text-sm p-4 rounded-xl mb-6 flex gap-3 shrink-0">
+          <div className="bg-yellow-500/10 border border-yellow-500/20 text-yellow-600 dark:text-yellow-500 text-sm p-4 rounded-xl mb-4 flex gap-3 shrink-0">
             <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" />
             <p>
               Это заменит текущий текст гайда новым. Заметки и закладки останутся, но если структура заголовков изменится (добавятся/удалятся разделы ближе к началу документа), некоторые старые заметки могут визуально привязаться не к тому разделу, что раньше — сама заметка не потеряется, но её место в списке может сместиться.
             </p>
           </div>
+
+          <button
+            type="button"
+            onClick={handleDownloadBackup}
+            disabled={isDownloadingBackup}
+            className="w-full mb-5 py-2.5 px-3.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-color)] hover:bg-[var(--highlight-bg)] text-xs font-medium text-[var(--text-color)] flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+          >
+            {isDownloadingBackup ? (
+              <Loader2 className="w-4 h-4 animate-spin text-[var(--accent-color)]" />
+            ) : (
+              <Download className="w-4 h-4 text-[var(--accent-color)]" />
+            )}
+            <span>Скачать текущую версию перед заменой (.md)</span>
+          </button>
 
           <div
             className={`border-2 border-dashed rounded-xl p-6 flex flex-col items-center justify-center text-center cursor-pointer transition-colors shrink-0 ${

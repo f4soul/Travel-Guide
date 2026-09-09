@@ -1,7 +1,0 @@
-/* Google Maps safe area shift for logo and attribution */
-.gmnoprint, .gm-style-cc {
-  display: none !important;
-}
-.gm-style > div:nth-child(2) > a {
-  transform: translateY(calc(-1 * env(safe-area-inset-bottom, 24px) - 16px)) !important;
-}

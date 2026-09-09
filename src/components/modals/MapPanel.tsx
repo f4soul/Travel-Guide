@@ -202,8 +202,12 @@ export const MapPanel = () => {
   const theme = useAppStore((state) => state.theme);
   const setGlobalLocation = useAppStore((state) => state.setGlobalLocation);
   const globalLocation = useAppStore((state) => state.globalLocation);
-  const [position, setPosition] = useState<{ lat: number; lng: number } | null>(null);
-  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [position, setPosition] = useState<{ lat: number; lng: number } | null>(() => {
+    return globalLocation ? { lat: globalLocation.lat, lng: globalLocation.lng } : null;
+  });
+  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(() => {
+    return globalLocation ? { lat: globalLocation.lat, lng: globalLocation.lng } : null;
+  });
   
   // Filter notes that have locations attached
   const notesWithLocation = notes.filter((n) => n.location);
@@ -270,6 +274,7 @@ export const MapPanel = () => {
 
     if (globalLocation) {
       setPosition({ lat: globalLocation.lat, lng: globalLocation.lng });
+      setUserLocation({ lat: globalLocation.lat, lng: globalLocation.lng });
     } else if (notesWithLocation.length > 0) {
       setPosition(notesWithLocation[notesWithLocation.length - 1].location!);
     } else {

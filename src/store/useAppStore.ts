@@ -106,7 +106,14 @@ export const useAppStore = create<AppState>()(
     }),
     {
       name: 'travel-guide-storage',
-      partialize: (state) => ({ theme: state.theme, libraryCode: state.libraryCode, tripCode: state.tripCode, userName: state.userName, userColor: state.userColor }), // Only persist these fields
+      partialize: (state) => ({
+        theme: state.theme,
+        libraryCode: state.libraryCode,
+        tripCode: state.tripCode,
+        userName: state.userName,
+        userColor: state.userColor,
+        globalLocation: state.globalLocation,
+      }), // Persist these fields across cold restarts
       onRehydrateStorage: () => (state) => {
 
         // Apply theme on initial load

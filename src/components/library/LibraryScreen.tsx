@@ -3,15 +3,17 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useAppStore } from '../../store/useAppStore';
 import { useUiStore } from '../../store/useUiStore';
-import { Plus, Compass, Trash2, FileEdit, MoreVertical } from 'lucide-react';
+import { Plus, Compass, Trash2, FileEdit, MoreVertical, Download } from 'lucide-react';
 import { UpdateGuideModal } from '../modals/UpdateGuideModal';
 
 import { AddTripModal } from './AddTripModal';
 import { LibraryTrip } from '../../store/useLibraryStore';
+import { downloadMarkdownGuide } from '../../lib/downloadGuide';
+import { showToast } from '../../lib/toast';
 
 export const LibraryScreen = () => {
   const { libraryCode, setTripCode, tripCode } = useAppStore();
-  const { libraryTrips, subscribeToLibrary, removeTripFromLibrary } = useLibraryStore();
+  const { libraryTrips, subscribeToLibrary, removeTripFromLibrary, fetchGuideContent } = useLibraryStore();
   const { setShowLibrary, showLibrary } = useUiStore();
   const [isAdding, setIsAdding] = useState(false);
   const [tripToDelete, setTripToDelete] = useState<LibraryTrip | null>(null);
@@ -46,8 +48,20 @@ export const LibraryScreen = () => {
     setShowLibrary(false);
   };
 
-
-
+  const handleDownloadTrip = async (trip: LibraryTrip) => {
+    try {
+      showToast('Подготовка файла...');
+      const content = await fetchGuideContent(trip.tripCode);
+      if (!content) {
+        showToast('Не удалось загрузить содержимое гайда');
+        return;
+      }
+      downloadMarkdownGuide(content, trip.meta.title, trip.tripCode);
+    } catch (e) {
+      console.error(e);
+      showToast('Ошибка при скачивании файла');
+    }
+  };
 
   const confirmDelete = async () => {
     if (!tripToDelete || !libraryCode) return;
@@ -92,8 +106,17 @@ export const LibraryScreen = () => {
       ) : (
         <motion.div 
           layout
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6"
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6 relative"
         >
+          {openMenuId && (
+            <div 
+              className="fixed inset-0 z-20 cursor-default" 
+              onClick={(e) => {
+                e.stopPropagation();
+                setOpenMenuId(null);
+              }} 
+            />
+          )}
           <AnimatePresence>
             {sortedTrips.map(trip => (
               <motion.div 
@@ -104,10 +127,12 @@ export const LibraryScreen = () => {
                 transition={{ duration: 0.25, ease: [0.32, 0.72, 0, 1] }}
                 exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.2, ease: [0.32, 0.72, 0, 1] } }}
                 onClick={() => handleTripClick(trip.tripCode)}
-                className="group relative bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl p-6 cursor-pointer hover:shadow-lg transition-shadow overflow-hidden"
+                className={`group relative bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl p-6 cursor-pointer hover:shadow-lg transition-shadow ${
+                  openMenuId === trip.tripCode ? 'z-30' : 'z-1 hover:z-10'
+                }`}
               >
                 <div 
-                  className="absolute top-0 left-0 right-0 h-2" 
+                  className="absolute top-0 left-0 right-0 h-2 rounded-t-2xl pointer-events-none" 
                   style={{ backgroundColor: trip.meta.accentColor || 'var(--accent-color)' }}
                 />
               <div className="mt-2 mb-4 pr-12">
@@ -117,7 +142,7 @@ export const LibraryScreen = () => {
                 )}
               </div>
               
-              <div className="absolute top-4 right-3 md:top-5 md:right-4 z-20">
+              <div className="absolute top-4 right-3 md:top-5 md:right-4 z-30">
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
@@ -132,13 +157,24 @@ export const LibraryScreen = () => {
                 <AnimatePresence>
                   {openMenuId === trip.tripCode && (
                     <motion.div
-                      initial={{ opacity: 0, scale: 0.95, y: -10 }}
+                      initial={{ opacity: 0, scale: 0.95, y: -6 }}
                       animate={{ opacity: 1, scale: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.95, y: -10 }}
+                      exit={{ opacity: 0, scale: 0.95, y: -6 }}
                       transition={{ duration: 0.15 }}
-                      className="absolute right-0 mt-2 w-48 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl shadow-xl overflow-hidden z-30"
+                      className="absolute right-0 mt-2 w-48 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl shadow-2xl overflow-hidden z-40"
                       onClick={(e) => e.stopPropagation()}
                     >
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenMenuId(null);
+                          handleDownloadTrip(trip);
+                        }}
+                        className="w-full text-left px-4 py-3 text-sm flex items-center gap-3 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer"
+                      >
+                        <Download className="w-4 h-4 text-[var(--text-muted)]" />
+                        Скачать (.md)
+                      </button>
                       <button
                         onClick={(e) => {
                           e.stopPropagation();

@@ -1,14 +1,15 @@
-import { Moon, Sun, LogOut, Copy, ChevronDown, ChevronRight, Library, Share2, FileEdit } from 'lucide-react';
+import { Moon, Sun, LogOut, Copy, ChevronDown, ChevronRight, Library, Share2, FileEdit, Download } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { useUiStore } from '../../store/useUiStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useEffect, useState, useRef } from 'react';
 import { ReadingProgress } from './ReadingProgress';
 import { UpdateGuideModal } from '../modals/UpdateGuideModal';
-import { copyToClipboard } from '../../lib/toast';
+import { copyToClipboard, showToast } from '../../lib/toast';
 import { useIsDesktop } from '../../hooks/useIsDesktop';
 import { useWeather } from '../../hooks/useWeather';
 import { getWeatherIcon } from '../modals/WeatherPanel';
+import { downloadMarkdownGuide } from '../../lib/downloadGuide';
 
 const FONT_SIZE_OPTIONS = [
   { size: '15px', label: 'Мелкий' },
@@ -63,6 +64,23 @@ export const TopNav = () => {
       }
     } catch (err) {
       console.error('Error sharing', err);
+    }
+  };
+
+  const handleDownloadGuide = async () => {
+    if (!tripCode) return;
+    try {
+      showToast('Подготовка файла...');
+      const content = await useLibraryStore.getState().fetchGuideContent(tripCode);
+      if (!content) {
+        showToast('Не удалось загрузить текст гайда');
+        return;
+      }
+      const meta = await useLibraryStore.getState().fetchTripMeta(tripCode);
+      downloadMarkdownGuide(content, meta?.title || 'Китай 2026', tripCode);
+    } catch (e) {
+      console.error(e);
+      showToast('Ошибка при скачивании');
     }
   };
 
@@ -195,6 +213,13 @@ export const TopNav = () => {
         
         {/* Desktop Controls */}
         <div className="hidden md:flex items-center gap-2 shrink-0">
+          <button 
+            onClick={handleDownloadGuide}
+            className="bg-transparent border-none text-[var(--text-muted)] cursor-pointer p-0 w-9 h-9 flex items-center justify-center hover:text-[var(--text-color)] transition-colors opacity-70 hover:opacity-100"
+            title="Скачать гайд (.md)" aria-label="Скачать гайд (.md)"
+          >
+            <Download className="w-5 h-5" />
+          </button>
           {isTripAdmin && (
             <button 
               onClick={() => setShowUpdateModal(true)}
@@ -282,6 +307,16 @@ export const TopNav = () => {
                 <span>Библиотека</span>
               </button>
             )}
+            <button 
+              className="flex items-center gap-3 w-full text-left px-4 py-3 bg-transparent border-none cursor-pointer text-[var(--text-color)] hover:bg-[var(--highlight-bg)] text-[15px]"
+              onClick={() => {
+                setShowMobileMenu(false);
+                handleDownloadGuide();
+              }}
+            >
+              <Download className="w-[18px] h-[18px] text-[var(--text-muted)]" />
+              <span>Скачать гайд (.md)</span>
+            </button>
             {isTripAdmin && (
               <button 
                 className="flex items-center gap-3 w-full text-left px-4 py-3 bg-transparent border-none cursor-pointer text-[var(--text-color)] hover:bg-[var(--highlight-bg)] text-[15px]"
