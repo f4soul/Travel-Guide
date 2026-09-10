@@ -131,6 +131,13 @@ export const LibraryScreen = () => {
           </div>
           <h3 className="text-xl font-semibold text-[var(--text-color)] mb-2">Здесь пока пусто</h3>
           <p className="text-[var(--text-muted)] max-w-xs">Создайте первую поездку, загрузив путеводитель в формате Markdown.</p>
+          <button
+            type="button"
+            onClick={() => setIsAdding(true)}
+            className="bg-[var(--accent-color)] text-white rounded-xl px-5 py-3 font-semibold mt-4 hover:opacity-90 active:scale-95 transition-all cursor-pointer"
+          >
+            Создать первую поездку
+          </button>
         </div>
       ) : (
         <div 

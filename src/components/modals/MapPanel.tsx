@@ -8,6 +8,7 @@ import { FallbackMap } from './FallbackMap';
 import { Check, X, Search, Navigation, ShieldAlert, Loader2, Plus, Minus, ChevronRight } from 'lucide-react';
 import { APIProvider, Map, AdvancedMarker, Pin, InfoWindow, useMap, useMapsLibrary } from '@vis.gl/react-google-maps';
 import { scrollToAndHighlight } from '../../lib/scroll';
+import { vibrate } from '../../lib/haptics';
 
 const GOOGLE_MAPS_LIBRARIES: ('places')[] = ['places'];
 
@@ -231,8 +232,6 @@ const GoogleMapZoomControl = ({ isSelectingLocation }: { isSelectingLocation: bo
   );
 };
 
-import { vibrate } from '../../lib/haptics';
-
 export const MapPanel = () => {
   const { notes } = useDataStore();
   const { isSelectingLocation, setIsSelectingLocation, setPendingNoteLocation, setActivePanel } = useUiStore();
@@ -435,7 +434,7 @@ export const MapPanel = () => {
         <div 
           className="absolute right-3 z-[400] flex flex-col gap-2 transition-transform duration-300 ease-in-out items-end"
           style={{ 
-            bottom: '48px',
+            bottom: '28px',
             transform: isSelectingLocation ? 'translateY(-136px)' : 'translateY(0)' 
           }}
         >

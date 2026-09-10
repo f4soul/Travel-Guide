@@ -4,7 +4,11 @@ import {
   doc, 
   onSnapshot, 
   query, 
-  orderBy 
+  orderBy,
+  setDoc,
+  deleteDoc,
+  updateDoc,
+  getDoc
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAppStore } from './useAppStore';
@@ -69,6 +73,7 @@ export const isItemOwner = (item: Note | Bookmark | undefined, userUid: string |
 };
 
 export const useDataStore = create<DataState>((set, get) => {
+  let currentSubscribedTripCode: string | null = null;
   let unsubBookmarks: (() => void) | null = null;
   let unsubNotes: (() => void) | null = null;
 
@@ -129,9 +134,21 @@ export const useDataStore = create<DataState>((set, get) => {
     notes: [],
 
     subscribeToTripData: (tripCode: string) => {
+      // If already subscribed to this exact trip, avoid reconnecting and dropping active stream
+      if (currentSubscribedTripCode === tripCode && unsubBookmarks && unsubNotes) {
+        return () => {
+          if (unsubBookmarks) unsubBookmarks();
+          if (unsubNotes) unsubNotes();
+          unsubBookmarks = null;
+          unsubNotes = null;
+          currentSubscribedTripCode = null;
+        };
+      }
+
       // Clear previous subscriptions
       if (unsubBookmarks) unsubBookmarks();
       if (unsubNotes) unsubNotes();
+      currentSubscribedTripCode = tripCode;
 
       const bookmarksRef = collection(db, 'trips', tripCode, 'bookmarks');
       const bookmarksQuery = query(bookmarksRef, orderBy('createdAt', 'desc'));
@@ -161,8 +178,13 @@ export const useDataStore = create<DataState>((set, get) => {
 
       // Return cleanup function
       return () => {
-        if (unsubBookmarks) unsubBookmarks();
-        if (unsubNotes) unsubNotes();
+        if (currentSubscribedTripCode === tripCode) {
+          if (unsubBookmarks) unsubBookmarks();
+          if (unsubNotes) unsubNotes();
+          unsubBookmarks = null;
+          unsubNotes = null;
+          currentSubscribedTripCode = null;
+        }
       };
     },
 
@@ -175,7 +197,6 @@ export const useDataStore = create<DataState>((set, get) => {
       }
 
       const currentBookmarks = get().bookmarks;
-      
       const newId = `${sectionId}_${state.userUid}`;
       
       // Allow checking for legacy bookmarks that might have just used sectionId
@@ -188,7 +209,6 @@ export const useDataStore = create<DataState>((set, get) => {
       );
 
       try {
-        const { setDoc, deleteDoc } = await import('firebase/firestore');
         if (existingBookmark) {
           await deleteDoc(doc(db, 'trips', state.tripCode, 'bookmarks', existingBookmark.id));
         } else {
@@ -212,10 +232,32 @@ export const useDataStore = create<DataState>((set, get) => {
       const state = useAppStore.getState();
       if (!state.tripCode || !state.userUid) return;
 
-      const notesRef = collection(db, 'trips', state.tripCode, 'notes');
+      const noteDocRef = doc(collection(db, 'trips', state.tripCode, 'notes'));
+      const noteId = noteDocRef.id;
+      const now = Date.now();
+
+      const newNote: Note = {
+        id: noteId,
+        sectionId,
+        title,
+        text,
+        authorId: state.userUid,
+        authorName: state.userName || 'Аноним',
+        authorKey: (state.userName || 'Аноним').trim().toLowerCase(),
+        authorColor: state.userColor || '#f87171',
+        createdAt: now,
+        updatedAt: now,
+        attachments,
+        ...(location ? { location } : {})
+      };
+
+      // 1. Optimistic update: show instantly on the local device
+      const previousNotes = get().notes;
+      set({ notes: [newNote, ...previousNotes] });
+
+      // 2. Direct Firestore push
       try {
-        const { addDoc } = await import('firebase/firestore');
-        const noteData: any = {
+        const noteData: Record<string, any> = {
           sectionId,
           title,
           text,
@@ -223,14 +265,18 @@ export const useDataStore = create<DataState>((set, get) => {
           authorName: state.userName || 'Аноним',
           authorKey: (state.userName || 'Аноним').trim().toLowerCase(),
           authorColor: state.userColor || '#f87171',
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
+          createdAt: now,
+          updatedAt: now,
           attachments
         };
         if (location) noteData.location = location;
-        await addDoc(notesRef, noteData);
+
+        await setDoc(noteDocRef, noteData);
       } catch (e) {
         console.warn("Error adding note:", e);
+        // Rollback on failure
+        set({ notes: previousNotes });
+        throw e;
       }
     },
 
@@ -239,16 +285,28 @@ export const useDataStore = create<DataState>((set, get) => {
       const note = get().notes.find((item) => item.id === noteId);
       if (!state.tripCode || !state.userUid || !isItemOwner(note, state.userUid, state.userName)) return;
 
+      const previousNotes = get().notes;
+      const now = Date.now();
+
+      // 1. Optimistic update: render immediately on the local device
+      set({
+        notes: previousNotes.map((item) =>
+          item.id === noteId ? { ...item, text, attachments, updatedAt: now } : item
+        )
+      });
+
+      // 2. Direct Firestore update
       const noteRef = doc(db, 'trips', state.tripCode, 'notes', noteId);
       try {
-        const { updateDoc } = await import('firebase/firestore');
         await updateDoc(noteRef, {
           text,
           attachments,
-          updatedAt: Date.now()
+          updatedAt: now
         });
       } catch (e) {
         console.warn("Error updating note:", e);
+        set({ notes: previousNotes });
+        throw e;
       }
     },
 
@@ -257,31 +315,40 @@ export const useDataStore = create<DataState>((set, get) => {
       const note = get().notes.find((item) => item.id === noteId);
       if (!note || !state.tripCode || !state.userUid || !isItemOwner(note, state.userUid, state.userName)) return;
 
+      // 1. Optimistic local removal
       const previousNotes = get().notes;
       set({ notes: previousNotes.filter((item) => item.id !== noteId) });
 
       const noteRef = doc(db, 'trips', state.tripCode, 'notes', noteId);
       try {
-        const { deleteDoc, getDoc } = await import('firebase/firestore');
-        // Clean up attached files and their chunks if present
-        if (note.attachments && note.attachments.length > 0) {
-          for (const att of note.attachments) {
-            try {
-              const fileRef = doc(db, 'trips', state.tripCode, 'files', att.fileId);
-              const fileSnap = await getDoc(fileRef);
-              if (fileSnap.exists()) {
-                const numChunks = fileSnap.data().numChunks || 0;
-                for (let c = 0; c < numChunks; c++) {
-                  await deleteDoc(doc(db, 'trips', state.tripCode, 'files', att.fileId, 'chunks', c.toString())).catch(() => {});
-                }
-                await deleteDoc(fileRef).catch(() => {});
-              }
-            } catch (err) {
-              console.warn("Failed to clean up attachment", att.fileId, err);
-            }
-          }
-        }
+        // 2. Delete the note document FIRST so all other devices observe the deletion immediately!
         await deleteDoc(noteRef);
+
+        // 3. Asynchronously clean up any attached files and chunks in the background without blocking sync
+        if (note.attachments && note.attachments.length > 0) {
+          const tripCode = state.tripCode;
+          (async () => {
+            for (const att of note.attachments!) {
+              try {
+                const fileRef = doc(db, 'trips', tripCode, 'files', att.fileId);
+                const fileSnap = await getDoc(fileRef);
+                if (fileSnap.exists()) {
+                  const numChunks = fileSnap.data().numChunks || 0;
+                  const chunkDeletions: Promise<any>[] = [];
+                  for (let c = 0; c < numChunks; c++) {
+                    chunkDeletions.push(
+                      deleteDoc(doc(db, 'trips', tripCode, 'files', att.fileId, 'chunks', c.toString())).catch(() => {})
+                    );
+                  }
+                  await Promise.all(chunkDeletions);
+                  await deleteDoc(fileRef).catch(() => {});
+                }
+              } catch (err) {
+                console.warn("Failed to clean up attachment", att.fileId, err);
+              }
+            }
+          })();
+        }
       } catch (e) {
         console.warn("Error deleting note:", e);
         set({ notes: previousNotes });
@@ -299,19 +366,21 @@ export const useDataStore = create<DataState>((set, get) => {
       const chunkSize = 600000; // Safe margin below 1MB limit for Firestore documents
       const numChunks = Math.ceil(base64.length / chunkSize);
       
-      const { setDoc } = await import('firebase/firestore');
-      
       const fileRef = doc(db, 'trips', state.tripCode, 'files', fileId);
       
+      const chunkUploads: Promise<any>[] = [];
       for (let c = 0; c < numChunks; c++) {
         const chunkRef = doc(db, 'trips', state.tripCode, 'files', fileId, 'chunks', c.toString());
-        await setDoc(chunkRef, { 
+        chunkUploads.push(
+          setDoc(chunkRef, { 
             data: base64.substring(c * chunkSize, (c + 1) * chunkSize), 
             authorId: state.userUid,
             authorName: state.userName || 'Аноним',
             authorKey: (state.userName || 'Аноним').trim().toLowerCase()
-        });
+          })
+        );
       }
+      await Promise.all(chunkUploads);
       
       await setDoc(fileRef, {
         name: file.name,
@@ -336,22 +405,26 @@ export const useDataStore = create<DataState>((set, get) => {
       if (!state.tripCode) return null;
 
       try {
-        const { getDoc } = await import('firebase/firestore');
         const fileRef = doc(db, 'trips', state.tripCode, 'files', fileId);
         const fileDoc = await getDoc(fileRef);
         
         if (!fileDoc.exists()) {
-            return null;
+          return null;
         }
         
         const numChunks = fileDoc.data().numChunks;
-        let base64 = '';
+        const chunkPromises: Promise<any>[] = [];
         
         for (let i = 0; i < numChunks; i++) {
-            const chunkDoc = await getDoc(doc(db, 'trips', state.tripCode, 'files', fileId, 'chunks', i.toString()));
-            if (chunkDoc.exists()) {
-                base64 += chunkDoc.data().data;
-            }
+          chunkPromises.push(getDoc(doc(db, 'trips', state.tripCode, 'files', fileId, 'chunks', i.toString())));
+        }
+
+        const chunkDocs = await Promise.all(chunkPromises);
+        let base64 = '';
+        for (const chunkDoc of chunkDocs) {
+          if (chunkDoc.exists()) {
+            base64 += chunkDoc.data().data;
+          }
         }
         
         return base64;

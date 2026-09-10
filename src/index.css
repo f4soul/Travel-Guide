@@ -695,22 +695,19 @@ body.mobile-modal-open {
   overscroll-behavior: contain;
 }
 
-/* Safe area for map attributions and logos (to prevent hiding behind the Home Indicator on iOS) */
+/* Google Maps & Leaflet: Keep attributions and logos flush at the bottom edge of the map container */
 .leaflet-bottom {
-  bottom: env(safe-area-inset-bottom, 0px) !important;
+  bottom: 0 !important;
 }
 
-/* Google Maps: lift the logo & attribution just above the iOS Home Indicator.
-   env() resolves to 0px on desktop, so nothing shifts there —
-   the plate sits flush with the bottom edge of the map. */
 .gm-style-cc {
-  margin-bottom: env(safe-area-inset-bottom, 0px) !important;
+  margin-bottom: 0 !important;
 }
 a[href^="https://maps.google.com/maps"],
 a[href^="https://www.google.com/maps"],
 .gm-style > div:nth-child(2) > a {
   display: block !important;
-  transform: translateY(calc(-1 * env(safe-area-inset-bottom, 0px))) !important;
+  transform: none !important;
 }
 
 /* Hide native clear buttons on search inputs —

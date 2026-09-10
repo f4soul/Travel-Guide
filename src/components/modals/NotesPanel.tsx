@@ -114,19 +114,34 @@ export const NotesPanel = () => {
     if ((!inputText.trim() && readyAttachments.length === 0 && !currentLocation) || !activeNoteSection) return;
     if (pendingAttachments.some(a => a.uploading)) return;
 
-    if (editingId) {
-      // Not updating location on edit for now to keep it simple, or we could.
-      await updateNote(editingId, inputText, readyAttachments);
-      setEditingId(null);
-      vibrate(10);
-    } else {
-      await addNote(activeNoteSection.id, activeNoteSection.title, inputText, readyAttachments, currentLocation);
-      vibrate(10);
-    }
-    
+    const textToSubmit = inputText;
+    const attachmentsToSubmit = readyAttachments;
+    const locationToSubmit = currentLocation;
+    const currentEditId = editingId;
+
+    // Instantly reset UI inputs for immediate responsiveness
     setInputText('');
     setPendingAttachments([]);
     setCurrentLocation(null);
+    if (currentEditId) {
+      setEditingId(null);
+    }
+
+    try {
+      if (currentEditId) {
+        await updateNote(currentEditId, textToSubmit, attachmentsToSubmit);
+        vibrate(10);
+      } else {
+        await addNote(activeNoteSection.id, activeNoteSection.title, textToSubmit, attachmentsToSubmit, locationToSubmit);
+        vibrate(10);
+      }
+    } catch (err) {
+      console.warn("Failed to submit note", err);
+      showToast("Не удалось сохранить заметку");
+      setInputText(textToSubmit);
+      if (currentEditId) setEditingId(currentEditId);
+      if (locationToSubmit) setCurrentLocation(locationToSubmit);
+    }
   };
 
   const handleEdit = (note: Note) => {

@@ -1,8 +1,9 @@
 import { useScrollLock } from "../../hooks/useScrollLock";
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Loader2, Upload, FileText } from 'lucide-react';
 import { useAppStore, registerAuthor } from '../../store/useAppStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
+import { useUiStore } from '../../store/useUiStore';
 import { showToast } from '../../lib/toast';
 
 const generateTripCode = () => {
@@ -32,6 +33,16 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
     { light: '#D4A5A5', dark: '#BC8F8F' }
   ];
   const [accentColors, setAccentColors] = useState(presets[0]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isUploading) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose, isUploading]);
 
   const processFile = (selected: File) => {
     if (!selected.name.endsWith('.md') && !selected.type.includes('markdown')) {
@@ -82,7 +93,9 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
       };
       await uploadGuideContent(newCode, text);
       await addTripToLibrary(libraryCode, newCode, meta);
-      
+      setTripCode(newCode);
+      useUiStore.getState().setShowLibrary(false);
+      window.scrollTo({ top: 0, behavior: 'instant' });
       onClose();
     } catch (e) {
       console.warn(e);
@@ -114,6 +127,8 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
       }
 
       setTripCode(code);
+      useUiStore.getState().setShowLibrary(false);
+      window.scrollTo({ top: 0, behavior: 'instant' });
       onClose();
     } catch (e) {
       console.warn(e);
@@ -124,7 +139,14 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
   };
 
   return (
-    <div className="fixed inset-0 z-[500] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-black/60 backdrop-blur-sm">
+    <div 
+      className="fixed inset-0 z-[500] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-black/60 backdrop-blur-sm"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isUploading) {
+          onClose();
+        }
+      }}
+    >
       <div className="bg-[var(--surface-color)] p-6 rounded-3xl w-full max-w-md shadow-2xl relative border border-[var(--border-color)] max-h-[85vh] overflow-y-auto min-h-0 flex flex-col shrink-0">
         <h2 className="text-2xl font-bold text-[var(--text-color)] mb-4">Добавить поездку</h2>
         

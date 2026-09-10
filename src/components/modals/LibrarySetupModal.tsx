@@ -126,7 +126,7 @@ export const LibrarySetupModal = ({ onDismiss, hasPendingJoin }: { onDismiss: ()
               <Compass className="w-8 h-8 text-[var(--accent-color)]" />
             </div>
             <h2 className="text-2xl font-bold text-[var(--text-color)] mb-2">Добро пожаловать</h2>
-            <p className="text-[var(--text-muted)] mb-8">Уже пользуетесь Путеводителем на другом устройстве?</p>
+            <p className="text-[var(--text-muted)] mb-8">У вас есть код библиотеки — от попутчика или с другого устройства?</p>
 
             <div className="flex flex-col gap-3 w-full">
               <button
@@ -135,7 +135,7 @@ export const LibrarySetupModal = ({ onDismiss, hasPendingJoin }: { onDismiss: ()
               >
                 <div className="flex items-center gap-3">
                   <Library className="w-5 h-5 opacity-70" />
-                  <span>Да, синхронизировать</span>
+                  <span>Да, ввести код</span>
                 </div>
                 <ArrowRight className="w-4 h-4 opacity-50 group-hover:opacity-100 group-hover:translate-x-1 transition-all" />
               </button>
@@ -144,7 +144,7 @@ export const LibrarySetupModal = ({ onDismiss, hasPendingJoin }: { onDismiss: ()
                 onClick={() => setStep('new')}
                 className="w-full py-3.5 px-4 bg-[var(--accent-color)] text-white font-medium rounded-xl hover:opacity-90 transition-opacity flex items-center justify-center cursor-pointer"
               >
-                Нет, я новый пользователь
+                Нет, начать с нуля
               </button>
             </div>
           </div>

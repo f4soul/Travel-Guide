@@ -16,6 +16,8 @@ interface MarkdownReaderProps {
 }
 
 import { vibrate } from '../../lib/haptics';
+import { TripHero } from './TripHero';
+import { extractTripInfo } from '../../lib/tripInfo';
 
 const HeaderActions = ({ id, legacyId, title }: { id: string, legacyId: string, title: string }) => {
   const isBookmarked = useDataStore((s) => 
@@ -98,7 +100,7 @@ export const MarkdownReader = React.memo(({ content }: MarkdownReaderProps) => {
   const setHeaders = useUiStore(s => s.setHeaders);
   const setActiveSectionId = useUiStore(s => s.setActiveSectionId);
 
-  const { reactContent, extractedHeaders, estimatedTime } = useMemo(() => {
+  const { reactContent, extractedHeaders, estimatedTime, tripInfo, firstH1Title } = useMemo(() => {
     marked.setOptions({ breaks: true });
     const rawHtml = marked.parse(content) as string;
     
@@ -111,6 +113,8 @@ export const MarkdownReader = React.memo(({ content }: MarkdownReaderProps) => {
     const wordCount = textOnly.split(/\s+/).filter(w => w.length > 0).length;
     const estimatedTime = Math.max(1, Math.ceil(wordCount / 220));
     
+
+    const tripInfo = extractTripInfo(content);
 
     const safeHtml = DOMPurify.sanitize(rawHtml, {
       ADD_ATTR: ['target', 'id', 'data-id', 'data-legacy-id', 'data-title']
@@ -206,7 +210,9 @@ export const MarkdownReader = React.memo(({ content }: MarkdownReaderProps) => {
     };
 
     const parsed = parse(safeHtml, options);
-    return { reactContent: parsed, extractedHeaders: headers, estimatedTime };
+    const firstH1 = headers.find(h => h.level === 1);
+    const firstH1Title = firstH1 ? firstH1.title : null;
+    return { reactContent: parsed, extractedHeaders: headers, estimatedTime, tripInfo, firstH1Title };
   }, [content]);
 
   useEffect(() => {
@@ -252,14 +258,12 @@ export const MarkdownReader = React.memo(({ content }: MarkdownReaderProps) => {
 
   return (
     <div className="relative">
+      <TripHero
+        tripInfo={tripInfo}
+        estimatedTime={estimatedTime}
+        firstH1Title={firstH1Title}
+      />
       <div ref={containerRef} className="markdown-body">
-        <div className="reading-meta">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="12" cy="12" r="10"></circle>
-            <polyline points="12 6 12 12 16 14"></polyline>
-          </svg>
-          <span>Время чтения: ~{estimatedTime} мин</span>
-        </div>
         {reactContent}
       </div>
 

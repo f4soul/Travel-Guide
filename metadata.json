@@ -1,6 +1,6 @@
 {
   "name": "Nomadic",
-  "description": "",
+  "description": "Universal collaborative PWA travel guide with trip hero card, reading progress tracking, offline maps, notes, and bookmarks.",
   "requestFramePermissions": [
     "geolocation"
   ],
