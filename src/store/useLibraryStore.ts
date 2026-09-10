@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
 import { db } from '../lib/firebase';
 import { doc, setDoc, getDoc, deleteDoc, collection, onSnapshot, query } from 'firebase/firestore';
 import { useAppStore } from './useAppStore';
@@ -21,6 +22,7 @@ export interface LibraryTrip {
 
 interface LibraryState {
   libraryTrips: LibraryTrip[];
+  isLibraryLoading: boolean;
   uploadGuideContent: (tripCode: string, markdownText: string) => Promise<void>;
   updateGuideContent: (tripCode: string, markdownText: string) => Promise<void>;
   fetchGuideContent: (tripCode: string) => Promise<string | null>;
@@ -30,11 +32,14 @@ interface LibraryState {
   subscribeToLibrary: (libraryCode: string) => () => void;
 }
 
-export const useLibraryStore = create<LibraryState>((set) => {
-  let unsubLibrary: (() => void) | null = null;
+let currentSubscribedLibraryCode: string | null = null;
+let unsubLibrary: (() => void) | null = null;
 
-  return {
-    libraryTrips: [],
+export const useLibraryStore = create<LibraryState>()(
+  persist(
+    (set) => ({
+      libraryTrips: [],
+      isLibraryLoading: true,
 
     updateGuideContent: async (tripCode: string, markdownText: string) => {
       const state = useAppStore.getState();
@@ -46,7 +51,8 @@ export const useLibraryStore = create<LibraryState>((set) => {
       
       const oldNumChunks = infoDoc.data().guideNumChunks || 0;
 
-      const chunkSize = 800000;
+      // Limit chunk size to 350,000 characters to stay safely below Firestore 1MB byte limit for UTF-8 Cyrillic
+      const chunkSize = 350000;
       const newNumChunks = Math.ceil(markdownText.length / chunkSize);
       
       for (let c = 0; c < newNumChunks; c++) {
@@ -73,7 +79,8 @@ export const useLibraryStore = create<LibraryState>((set) => {
       const state = useAppStore.getState();
       if (!state.userUid) throw new Error("No user UID");
 
-      const chunkSize = 800000;
+      // Limit chunk size to 350,000 characters to stay safely below Firestore 1MB byte limit for UTF-8 Cyrillic
+      const chunkSize = 350000;
       const numChunks = Math.ceil(markdownText.length / chunkSize);
       
       for (let c = 0; c < numChunks; c++) {
@@ -136,7 +143,15 @@ export const useLibraryStore = create<LibraryState>((set) => {
     },
 
     subscribeToLibrary: (libraryCode: string) => {
-      if (unsubLibrary) unsubLibrary();
+      if (currentSubscribedLibraryCode === libraryCode && unsubLibrary) {
+        return () => {};
+      }
+
+      if (unsubLibrary) {
+        unsubLibrary();
+        unsubLibrary = null;
+      }
+      currentSubscribedLibraryCode = libraryCode;
 
       const q = query(collection(db, 'libraries', libraryCode, 'trips'));
       unsubLibrary = onSnapshot(q, (snapshot) => {
@@ -146,12 +161,19 @@ export const useLibraryStore = create<LibraryState>((set) => {
         });
         // Sort by addedAt descending
         trips.sort((a, b) => b.addedAt - a.addedAt);
-        set({ libraryTrips: trips });
+        set({ libraryTrips: trips, isLibraryLoading: false });
       }, (error) => {
         console.warn("Error subscribing to library:", error);
+        set({ isLibraryLoading: false });
       });
 
-      return () => { if (unsubLibrary) unsubLibrary(); };
+      return () => {
+        // Keep active subscription alive in the background
+      };
     }
-  };
-});
+  }),
+  {
+    name: 'nomadic_library_trips',
+    partialize: (state) => ({ libraryTrips: state.libraryTrips })
+  }
+));

@@ -1,11 +1,21 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { useUiStore } from '../../store/useUiStore';
+import { useAppStore } from '../../store/useAppStore';
 import { Search, X } from 'lucide-react';
 import DOMPurify from 'dompurify';
 import { scrollToAndHighlight } from '../../lib/scroll';
 
+interface IndexedBlock {
+  id: string;
+  rawText: string;
+  lowerText: string;
+  element: HTMLElement;
+  headingContext?: string;
+}
+
 export const SearchPanel = () => {
-  const { setActivePanel } = useUiStore();
+  const setActivePanel = useUiStore((s) => s.setActivePanel);
+  const guideRefreshTrigger = useAppStore((s) => s.guideRefreshTrigger);
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -21,26 +31,20 @@ export const SearchPanel = () => {
   useEffect(() => {
     const handler = setTimeout(() => {
       setDebouncedQuery(query);
-    }, 250);
+    }, 180);
     return () => clearTimeout(handler);
   }, [query]);
 
-  // Perform search across rendered guide DOM blocks
-  const results = useMemo(() => {
-    if (!debouncedQuery.trim() || debouncedQuery.length < 2) return [];
-    
-    const searchTerms = debouncedQuery.toLowerCase().split(/\s+/).filter(t => t.length > 0);
-    if (searchTerms.length === 0) return [];
-
+  // Pre-build index of text blocks and heading hierarchy once per guide
+  const indexedBlocks = useMemo<IndexedBlock[]>(() => {
     const container = document.querySelector('.markdown-body');
     if (!container) return [];
 
-    // Query all block elements inside rendered markdown
     const elements = Array.from(
       container.querySelectorAll('h1, h2, h3, h4, p, li, blockquote, tr')
     ) as HTMLElement[];
 
-    const matched: { id: string; snippetHtml: string; element: HTMLElement; headingContext?: string }[] = [];
+    const blocks: IndexedBlock[] = [];
     const seenTexts = new Set<string>();
 
     elements.forEach((el, index) => {
@@ -48,75 +52,95 @@ export const SearchPanel = () => {
       const clone = el.cloneNode(true) as HTMLElement;
       clone.querySelector('.header-actions')?.remove();
       const rawText = clone.textContent?.trim() || '';
-      
+
       if (!rawText || rawText.length < 2) return;
 
-      const lowerText = rawText.toLowerCase();
-      const matchesAll = searchTerms.every(term => lowerText.includes(term));
+      const textKey = rawText.substring(0, 80);
+      if (seenTexts.has(textKey)) return;
+      seenTexts.add(textKey);
 
-      if (matchesAll) {
-        // Deduplicate identical parent/child strings
-        const textKey = rawText.substring(0, 80);
-        if (seenTexts.has(textKey)) return;
-        seenTexts.add(textKey);
+      // Find header path for context
+      const headerPath: string[] = [];
+      let currentLevel = 5;
+      let current: Element | null = el;
 
-        const firstTermIndex = lowerText.indexOf(searchTerms[0]);
-        const start = Math.max(0, firstTermIndex - 35);
-        const end = Math.min(rawText.length, firstTermIndex + 90);
-
-        let snippet = rawText.slice(start, end);
-        if (start > 0) snippet = '...' + snippet;
-        if (end < rawText.length) snippet = snippet + '...';
-
-        // Highlight terms
-        let highlighted = snippet;
-        searchTerms.forEach(term => {
-          const regex = new RegExp(`(${term.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')})`, 'gi');
-          highlighted = highlighted.replace(
-            regex,
-            '<mark class="bg-[var(--accent-color)]/30 text-[var(--accent-color)] font-semibold px-0.5 rounded">$1</mark>'
-          );
-        });
-
-        // Find header path for context
-        const headerPath: string[] = [];
-        let currentLevel = 5; // Start lower than any H1-H4
-        let current: Element | null = el;
-        
-        while (current) {
-          let prev: Element | null = current.previousElementSibling;
-          while (prev && currentLevel > 1) {
-            const tagName = prev.tagName;
-            if (['H1', 'H2', 'H3', 'H4'].includes(tagName)) {
-              const level = parseInt(tagName[1], 10);
-              if (level < currentLevel) {
-                currentLevel = level;
-                const hClone = prev.cloneNode(true) as HTMLElement;
-                hClone.querySelector('.header-actions')?.remove();
-                const text = hClone.textContent?.trim();
-                if (text) headerPath.push(text);
-              }
+      while (current) {
+        let prev: Element | null = current.previousElementSibling;
+        while (prev && currentLevel > 1) {
+          const tagName = prev.tagName;
+          if (['H1', 'H2', 'H3', 'H4'].includes(tagName)) {
+            const level = parseInt(tagName[1], 10);
+            if (level < currentLevel) {
+              currentLevel = level;
+              const hClone = prev.cloneNode(true) as HTMLElement;
+              hClone.querySelector('.header-actions')?.remove();
+              const text = hClone.textContent?.trim();
+              if (text) headerPath.push(text);
             }
-            prev = prev.previousElementSibling;
           }
-          current = current.parentElement;
-          if (current?.classList.contains('markdown-body')) break;
+          prev = prev.previousElementSibling;
         }
-        
-        const headingText = headerPath.reverse().join(' › ');
-
-        const id = el.id || `search-el-${index}`;
-        matched.push({
-          id,
-          snippetHtml: DOMPurify.sanitize(highlighted),
-          element: el,
-          headingContext: headingText
-        });
+        current = current.parentElement;
+        if (current?.classList.contains('markdown-body')) break;
       }
+
+      const headingText = headerPath.reverse().join(' › ');
+      const id = el.id || `search-el-${index}`;
+
+      blocks.push({
+        id,
+        rawText,
+        lowerText: rawText.toLowerCase(),
+        element: el,
+        headingContext: headingText
+      });
     });
 
-    return matched.slice(0, 50);
-  }, [debouncedQuery]);
+    return blocks;
+  }, [guideRefreshTrigger]);
+
+  // Fast in-memory search over pre-indexed blocks
+  const results = useMemo(() => {
+    if (!debouncedQuery.trim() || debouncedQuery.length < 2) return [];
+
+    const searchTerms = debouncedQuery.toLowerCase().split(/\s+/).filter(t => t.length > 0);
+    if (searchTerms.length === 0) return [];
+
+    const matched: { id: string; snippetHtml: string; element: HTMLElement; headingContext?: string }[] = [];
+
+    for (const block of indexedBlocks) {
+      const matchesAll = searchTerms.every(term => block.lowerText.includes(term));
+      if (!matchesAll) continue;
+
+      const firstTermIndex = block.lowerText.indexOf(searchTerms[0]);
+      const start = Math.max(0, firstTermIndex - 35);
+      const end = Math.min(block.rawText.length, firstTermIndex + 90);
+
+      let snippet = block.rawText.slice(start, end);
+      if (start > 0) snippet = '...' + snippet;
+      if (end < block.rawText.length) snippet = snippet + '...';
+
+      let highlighted = snippet;
+      searchTerms.forEach(term => {
+        const regex = new RegExp(`(${term.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')})`, 'gi');
+        highlighted = highlighted.replace(
+          regex,
+          '<mark class="bg-[var(--accent-color)]/30 text-[var(--accent-color)] font-semibold px-0.5 rounded">$1</mark>'
+        );
+      });
+
+      matched.push({
+        id: block.id,
+        snippetHtml: DOMPurify.sanitize(highlighted),
+        element: block.element,
+        headingContext: block.headingContext
+      });
+
+      if (matched.length >= 50) break;
+    }
+
+    return matched;
+  }, [debouncedQuery, indexedBlocks]);
 
   const handleScrollToResult = (targetEl: HTMLElement, snippetHtml: string) => {
     setActivePanel(null);
@@ -142,35 +166,40 @@ export const SearchPanel = () => {
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <div className="relative w-full p-4 pb-2 shrink-0">
-        <input 
-          ref={inputRef}
-          type="search" 
-          enterKeyHint="search"
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck="false"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onFocus={() => {
-            // Fix for iOS Safari PWA scroll jumping
-            setTimeout(() => {
-              window.scrollTo(0, 0);
-              document.body.scrollTop = 0;
-            }, 50);
-          }}
-          placeholder="Поиск по путеводителю..." 
-          className="w-full bg-[var(--surface-color)] border border-[var(--border-color)] rounded-lg pl-4 pr-10 py-3 text-[16px] text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)] focus:shadow-[0_0_0_1px_var(--accent-color)] transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]"
-          autoFocus
-        />
-        {query && (
-          <button 
-            onClick={() => setQuery('')}
-            className="absolute right-7 top-1/2 -translate-y-1/2 p-1 text-[var(--text-muted)] hover:text-[var(--text-color)] rounded-full border-none bg-transparent flex items-center justify-center cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        )}
+      <div className="w-full p-4 pb-2 shrink-0">
+        <div className="relative">
+          <input 
+            ref={inputRef}
+            type="search" 
+            enterKeyHint="search"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck="false"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onFocus={() => {
+              // Fix for iOS Safari PWA scroll jumping
+              setTimeout(() => {
+                window.scrollTo(0, 0);
+                document.body.scrollTop = 0;
+              }, 50);
+            }}
+            placeholder="Поиск по путеводителю..." 
+            className="w-full bg-[var(--surface-color)] border border-[var(--border-color)] rounded-lg pl-4 pr-10 py-3 text-[16px] text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)] focus:shadow-[0_0_0_1px_var(--accent-color)] transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]"
+            autoFocus
+          />
+          {query && (
+            <button 
+              type="button"
+              onClick={() => setQuery('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--text-muted)] hover:text-[var(--text-color)] rounded-full border-none bg-transparent flex items-center justify-center cursor-pointer transition-colors"
+              title="Очистить поиск"
+              aria-label="Очистить поиск"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto panel-content-scroll px-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))]">

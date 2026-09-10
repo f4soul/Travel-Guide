@@ -1,7 +1,5 @@
-// @ts-nocheck
-
 import { useState, useEffect } from 'react';
-import { Loader2, CloudRain, Sun, Cloud, CloudLightning, Snowflake, MapPin, Settings } from 'lucide-react';
+import { Loader2, CloudRain, Sun, Cloud, CloudLightning, Snowflake, MapPin } from 'lucide-react';
 import { useWeather } from '../../hooks/useWeather';
 import { checkGeolocationPermission } from '../../hooks/useGeolocation';
 

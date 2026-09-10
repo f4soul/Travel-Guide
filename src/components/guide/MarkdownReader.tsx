@@ -8,6 +8,7 @@ import { Loader2 } from 'lucide-react';
 const QuickPinchZoom = React.lazy(() => import('react-quick-pinch-zoom'));
 import { useUiStore, HeaderItem } from '../../store/useUiStore';
 import { useDataStore } from '../../store/useDataStore';
+import { useScrollLock } from '../../hooks/useScrollLock';
 import { copyToClipboard, showToast } from '../../lib/toast';
 
 interface MarkdownReaderProps {
@@ -17,18 +18,20 @@ interface MarkdownReaderProps {
 import { vibrate } from '../../lib/haptics';
 
 const HeaderActions = ({ id, legacyId, title }: { id: string, legacyId: string, title: string }) => {
-  const { bookmarks, notes, toggleBookmark } = useDataStore();
-  const { openNoteThread } = useUiStore();
-
-  const isBookmarked = bookmarks.some(b => 
-    b.sectionId === id || b.sectionId === legacyId || b.id === id || b.id === legacyId || (b.id && b.id.startsWith(id + '_'))
+  const isBookmarked = useDataStore((s) => 
+    s.bookmarks.some(b => 
+      b.sectionId === id || b.sectionId === legacyId || b.id === id || b.id === legacyId || (b.id && b.id.startsWith(id + '_'))
+    )
   );
 
-  const sectionNotes = notes.filter(n => 
-    n.sectionId === id || (legacyId && n.sectionId === legacyId)
+  const count = useDataStore((s) => 
+    s.notes.filter(n => 
+      n.sectionId === id || (legacyId && n.sectionId === legacyId)
+    ).length
   );
 
-  const count = sectionNotes.length;
+  const toggleBookmark = useDataStore((s) => s.toggleBookmark);
+  const openNoteThread = useUiStore((s) => s.openNoteThread);
 
   return (
     <div className="header-actions" data-panel-trigger="true">
@@ -76,10 +79,24 @@ const extractTextFromNode = (node: any): string => {
 };
 
 export const MarkdownReader = React.memo(({ content }: MarkdownReaderProps) => {
-  
   const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null);
+  useScrollLock(!!lightboxImage);
+
+  useEffect(() => {
+    if (!lightboxImage) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setLightboxImage(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [lightboxImage]);
+
   const containerRef = useRef<HTMLDivElement>(null);
-  const { setHeaders, setActiveSectionId } = useUiStore();
+  const setHeaders = useUiStore(s => s.setHeaders);
+  const setActiveSectionId = useUiStore(s => s.setActiveSectionId);
 
   const { reactContent, extractedHeaders, estimatedTime } = useMemo(() => {
     marked.setOptions({ breaks: true });
@@ -143,6 +160,7 @@ export const MarkdownReader = React.memo(({ content }: MarkdownReaderProps) => {
           return (
             <img
               {...domNode.attribs}
+              loading="lazy"
               onClick={() => setLightboxImage({ src: domNode.attribs.src || '', alt: domNode.attribs.alt || 'Изображение' })}
               className={`${domNode.attribs.class || ''} cursor-zoom-in hover:opacity-95 transition-opacity`.trim()}
             />
@@ -246,7 +264,12 @@ export const MarkdownReader = React.memo(({ content }: MarkdownReaderProps) => {
       </div>
 
       {lightboxImage && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/95">
+        <div 
+          role="dialog"
+          aria-modal="true"
+          aria-label="Просмотр увеличенного изображения"
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/95"
+        >
           <button
             type="button"
             className="absolute top-[env(safe-area-inset-top,1rem)] right-4 z-[10000] p-3 text-white/70 hover:text-white bg-black/50 hover:bg-black/80 rounded-full transition-colors"

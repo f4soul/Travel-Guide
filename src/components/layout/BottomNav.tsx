@@ -10,10 +10,10 @@ interface NavItemProps {
   hint?: string;
 }
 
-const NavItem = ({ icon, label, onClick, isActive }: NavItemProps) => (
+const NavItem = ({ icon, label, onClick, isActive, hint }: NavItemProps) => (
   <button aria-label={label} 
     onClick={onClick}
-    className={`bg-none border-none flex flex-col items-center justify-center p-0 cursor-pointer transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] active:scale-[0.92] gap-1 md:gap-2 shrink-0 min-w-[56px] min-h-[48px] md:min-w-0 md:min-h-0 md:w-full py-1 md:py-0 ${
+    className={`bg-none border-none flex flex-col items-center justify-center p-0 cursor-pointer transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] active:scale-[0.92] gap-1 md:gap-1.5 shrink-0 min-w-[56px] min-h-[48px] md:min-w-0 md:min-h-0 md:w-full py-1 md:py-0 ${
       isActive ? 'text-[var(--accent-color)] opacity-100' : 'text-[var(--text-muted)] opacity-70 hover:opacity-100'
     }`}
   >
@@ -23,6 +23,11 @@ const NavItem = ({ icon, label, onClick, isActive }: NavItemProps) => (
     <span className="inline text-[11px] md:text-[10px] font-medium md:font-bold md:uppercase tracking-tight md:tracking-[0.05em] leading-none text-center">
       {label}
     </span>
+    {hint && (
+      <span className="hidden md:inline-block text-[9px] font-semibold text-[var(--text-muted)] bg-[var(--highlight-bg)] border border-[var(--border-color)] px-1.5 py-0.5 rounded-md leading-none select-none">
+        {hint}
+      </span>
+    )}
   </button>
 );
 

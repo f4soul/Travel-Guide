@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { useEffect, useState, useRef } from 'react';
 import { useDataStore } from '../../store/useDataStore';
 import { useAppStore } from '../../store/useAppStore';
@@ -6,16 +5,15 @@ import { useUiStore } from '../../store/useUiStore';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { checkGeolocationPermission } from '../../hooks/useGeolocation';
 import { FallbackMap } from './FallbackMap';
-import { Check, X, Search, Navigation, Settings, ShieldAlert, Loader2, Plus, Minus } from 'lucide-react';
+import { Check, X, Search, Navigation, ShieldAlert, Loader2, Plus, Minus, ChevronRight } from 'lucide-react';
 import { APIProvider, Map, AdvancedMarker, Pin, InfoWindow, useMap, useMapsLibrary } from '@vis.gl/react-google-maps';
-declare const process: any;
+import { scrollToAndHighlight } from '../../lib/scroll';
 
 const GOOGLE_MAPS_LIBRARIES: ('places')[] = ['places'];
 
 const API_KEY =
   (import.meta as any).env?.VITE_GOOGLE_MAPS_API_KEY ||
   '';
-const hasValidKey = Boolean(API_KEY) && API_KEY !== 'YOUR_API_KEY';
 
 // Component to handle map re-centering
 
@@ -88,9 +86,21 @@ function MapSearchBox({ onPlaceSelect }: { onPlaceSelect: (location: {lat: numbe
           onFocus={() => setIsFocused(true)}
           onBlur={() => setTimeout(() => setIsFocused(false), 150)}
           placeholder="Поиск места..."
-          className="w-full h-11 pl-10 pr-4 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl text-[var(--text-color)] text-sm shadow-lg focus:outline-none focus:border-[var(--accent-color)]"
+          className="w-full h-11 pl-10 pr-10 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl text-[var(--text-color)] text-sm shadow-lg focus:outline-none focus:border-[var(--accent-color)]"
         />
         <Search className="w-5 h-5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+
+        {/* Custom clear button (native webkit cancel button is hidden globally) */}
+        {input && (
+          <button
+            type="button"
+            onMouseDown={(e) => { e.preventDefault(); setInput(''); }}
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--text-muted)] hover:text-[var(--text-color)] rounded-full border-none bg-transparent flex items-center justify-center cursor-pointer"
+            title="Очистить"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
         
         {/* Dropdown */}
         {isFocused && suggestions.length > 0 && (
@@ -125,7 +135,20 @@ const ChangeView = ({ center }: { center: { lat: number; lng: number } | null })
 
 function NoteMarker({ note }: { note: any }) {
   const [open, setOpen] = useState(false);
+  const closePanel = useUiStore((s) => s.closePanel);
   const position = { lat: note.location.lat, lng: note.location.lng };
+  
+  const handleOpenSection = () => {
+    if (!note.sectionId) return;
+    setOpen(false);
+    closePanel();
+    setTimeout(() => {
+      const el = document.getElementById(note.sectionId) || document.querySelector(`[data-legacy-id="${note.sectionId}"]`);
+      if (el) {
+        scrollToAndHighlight(el as HTMLElement, 100);
+      }
+    }, 150);
+  };
   
   return (
     <>
@@ -137,6 +160,16 @@ function NoteMarker({ note }: { note: any }) {
           <div className="p-1 max-w-[220px] font-sans text-left mt-1">
             <div className="font-bold text-sm text-gray-900">{note.title}</div>
             <div className="text-xs text-gray-700 mt-1 whitespace-pre-wrap line-clamp-3">{note.text}</div>
+            {note.sectionId && (
+              <button
+                type="button"
+                onClick={handleOpenSection}
+                className="mt-2 w-full text-left text-xs text-[var(--accent-color)] hover:underline flex items-center justify-between font-medium cursor-pointer bg-transparent border-0 p-0"
+              >
+                <span>Открыть секцию гида</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            )}
             <div className="text-[10px] text-gray-500 mt-2 flex items-center justify-between border-t pt-1 border-gray-200">
               <span>Автор: {note.authorName}</span>
               {note.updatedAt && <span>{new Date(note.updatedAt).toLocaleDateString()}</span>}
@@ -157,8 +190,13 @@ const GoogleMapZoomControl = ({ isSelectingLocation }: { isSelectingLocation: bo
     const listener = map.addListener('zoom_changed', () => {
       setZoom(map.getZoom() as number);
     });
-    // @ts-ignore
-    return () => google.maps.event.removeListener(listener);
+    return () => {
+      if (listener && typeof listener.remove === 'function') {
+        listener.remove();
+      } else {
+        (window as any).google?.maps?.event?.removeListener(listener);
+      }
+    };
   }, [map]);
 
   const maxZoom = 21;
@@ -216,7 +254,7 @@ export const MapPanel = () => {
     if (!isSelectingLocation) setDraftLocation(null);
   }, [isSelectingLocation]);
 
-  const { locate, locateWithFallback, isLocating } = useGeolocation();
+  const { locateWithFallback, isLocating } = useGeolocation();
   const [showIpWarning, setShowIpWarning] = useState(false);
   const [geoPermState, setGeoPermState] = useState<'granted' | 'denied' | 'prompt' | 'unsupported'>('prompt');
 

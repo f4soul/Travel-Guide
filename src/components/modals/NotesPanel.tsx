@@ -5,9 +5,21 @@ import { useDataStore, Note, Attachment } from '../../store/useDataStore';
 import { useUiStore } from '../../store/useUiStore';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useAppStore } from '../../store/useAppStore';
+import { useScrollLock } from '../../hooks/useScrollLock';
 import { vibrate } from '../../lib/haptics';
 import { Trash2, Pencil, ChevronRight, MessageSquare, Paperclip, Loader2, X, MapPin, Map } from 'lucide-react';
 import { showToast } from '../../lib/toast';
+
+const ruPluralRules = new Intl.PluralRules('ru-RU');
+
+function pluralizeRu(n: number, one: string, few: string, many: string): string {
+  const rule = ruPluralRules.select(n);
+  switch (rule) {
+    case 'one': return `${n} ${one}`;
+    case 'few': return `${n} ${few}`;
+    default: return `${n} ${many}`;
+  }
+}
 
 const formatNoteTime = (timestamp: number) => {
   if (!timestamp) return '';
@@ -15,12 +27,12 @@ const formatNoteTime = (timestamp: number) => {
   const diff = now - timestamp;
   const minutes = Math.floor(diff / 60000);
   if (minutes < 1) return 'только что';
-  if (minutes < 60) return `${minutes} мин. назад`;
+  if (minutes < 60) return `${pluralizeRu(minutes, 'минуту', 'минуты', 'минут')} назад`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} ч. назад`;
+  if (hours < 24) return `${pluralizeRu(hours, 'час', 'часа', 'часов')} назад`;
   const days = Math.floor(hours / 24);
   if (days === 1) return 'вчера';
-  if (days < 30) return `${days} дней назад`;
+  if (days < 30) return `${pluralizeRu(days, 'день', 'дня', 'дней')} назад`;
   return new Date(timestamp).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
 };
 
@@ -57,6 +69,32 @@ export const NotesPanel = () => {
     }
   }, [activeNoteSection]);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+  const [noteToDelete, setNoteToDelete] = useState<Note | null>(null);
+  useScrollLock(!!lightboxImage || !!noteToDelete);
+
+  useEffect(() => {
+    if (!lightboxImage) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setLightboxImage(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [lightboxImage]);
+
+  useEffect(() => {
+    if (!noteToDelete) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setNoteToDelete(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [noteToDelete]);
   const [currentLocation, setCurrentLocation] = useState<{lat: number, lng: number, name?: string} | null>(null);
   useEffect(() => {
     if (pendingNoteLocation) {
@@ -392,7 +430,7 @@ export const NotesPanel = () => {
                           </button>
                           <button
                             type="button"
-                            onClick={() => { vibrate([10, 30, 10]); deleteNote(note.id); }}
+                            onClick={() => setNoteToDelete(note)}
                             className="inline-flex items-center gap-1 hover:text-red-400 transition-colors border-none bg-transparent p-0 cursor-pointer"
                           >
                             <Trash2 className="w-3 h-3" />
@@ -575,6 +613,9 @@ export const NotesPanel = () => {
       {/* Lightbox for images */}
       {lightboxImage && createPortal(
         <div 
+          role="dialog"
+          aria-modal="true"
+          aria-label="Просмотр фотографии"
           className="fixed inset-0 z-[9999] bg-black/90 flex items-center justify-center p-4 cursor-pointer"
           onClick={() => setLightboxImage(null)}
         >
@@ -590,6 +631,54 @@ export const NotesPanel = () => {
           >
             <X className="w-8 h-8" />
           </button>
+        </div>,
+        document.body
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {noteToDelete && createPortal(
+        <div 
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-note-title"
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fade-in"
+          onClick={() => setNoteToDelete(null)}
+        >
+          <div 
+            className="bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl p-5 sm:p-6 max-w-sm w-full shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 id="delete-note-title" className="text-base sm:text-lg font-bold text-[var(--text-color)] mb-2">Удалить заметку?</h3>
+            <p className="text-xs sm:text-sm text-[var(--text-muted)] mb-5 line-clamp-3">
+              {noteToDelete.text || (noteToDelete.attachments?.length ? 'Заметка с прикрепленными файлами' : 'Заметка будет удалена безвозвратно.')}
+            </p>
+            <div className="flex justify-end gap-2.5">
+              <button 
+                type="button"
+                onClick={() => setNoteToDelete(null)}
+                className="px-4 py-2 rounded-xl border border-[var(--border-color)] text-[var(--text-color)] hover:bg-[var(--highlight-bg)] text-xs sm:text-sm font-medium transition-colors cursor-pointer"
+              >
+                Отмена
+              </button>
+              <button 
+                type="button"
+                onClick={async () => {
+                  vibrate([10, 30, 10]);
+                  const id = noteToDelete.id;
+                  setNoteToDelete(null);
+                  try {
+                    await deleteNote(id);
+                    showToast("Заметка удалена");
+                  } catch (e) {
+                    showToast("Не удалось удалить заметку");
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-red-500 hover:bg-red-600 active:bg-red-700 text-white text-xs sm:text-sm font-medium transition-colors shadow-sm cursor-pointer border-none"
+              >
+                Удалить
+              </button>
+            </div>
+          </div>
         </div>,
         document.body
       )}

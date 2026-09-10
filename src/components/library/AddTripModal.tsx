@@ -1,8 +1,9 @@
 import { useScrollLock } from "../../hooks/useScrollLock";
 import React, { useState, useRef } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Upload, FileText } from 'lucide-react';
 import { useAppStore, registerAuthor } from '../../store/useAppStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
+import { showToast } from '../../lib/toast';
 
 const generateTripCode = () => {
   const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -13,6 +14,7 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
   const [activeTab, setActiveTab] = useState<'create' | 'join'>('create');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [joinCode, setJoinCode] = useState('');
@@ -31,22 +33,34 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
   ];
   const [accentColors, setAccentColors] = useState(presets[0]);
 
+  const processFile = (selected: File) => {
+    if (!selected.name.endsWith('.md') && !selected.type.includes('markdown')) {
+      showToast('Пожалуйста, выберите файл .md');
+      return;
+    }
+    if (selected.size === 0) {
+      showToast('Выбранный файл пуст');
+      return;
+    }
+    setFile(selected);
+    // Auto-extract H1
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const text = e.target?.result as string;
+      const h1Match = text.match(/^#\s+(.+)$/m);
+      if (h1Match && h1Match[1]) {
+        setTitle(h1Match[1].trim());
+      } else {
+        setTitle(selected.name.replace('.md', ''));
+      }
+    };
+    reader.readAsText(selected);
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = e.target.files?.[0];
     if (selected) {
-      setFile(selected);
-      // Auto-extract H1
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const text = e.target?.result as string;
-        const h1Match = text.match(/^#\s+(.+)$/m);
-        if (h1Match && h1Match[1]) {
-          setTitle(h1Match[1].trim());
-        } else {
-          setTitle(selected.name.replace('.md', ''));
-        }
-      };
-      reader.readAsText(selected);
+      processFile(selected);
     }
   };
 
@@ -61,7 +75,7 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
       const meta = {
         title,
         subtitle,
-        accentColorLight: accentColors.light,
+        accentColor: accentColors.light,
         accentColorDark: accentColors.dark,
         author: userName || 'Unknown',
         authorId: userUid
@@ -72,7 +86,7 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
       onClose();
     } catch (e) {
       console.warn(e);
-      alert('Ошибка загрузки путеводителя.');
+      showToast('Ошибка загрузки путеводителя.');
     } finally {
       setIsUploading(false);
     }
@@ -87,7 +101,7 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
     try {
       const meta = await fetchTripMeta(code);
       if (!meta) {
-        alert('Поездка с таким кодом не найдена.');
+        showToast('Поездка с таким кодом не найдена.');
         setIsUploading(false);
         return;
       }
@@ -103,7 +117,7 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
       onClose();
     } catch (e) {
       console.warn(e);
-      alert('Ошибка подключения к поездке.');
+      showToast('Ошибка подключения к поездке.');
     } finally {
       setIsUploading(false);
     }
@@ -135,19 +149,57 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
           <form onSubmit={handleCreateSubmit} className="flex flex-col gap-4">
             <div>
               <label className="block text-sm font-medium text-[var(--text-muted)] mb-1">Файл путеводителя (.md)</label>
-              <input 
-                type="file" 
-                accept=".md" 
-                onChange={handleFileChange}
-                required
-                ref={fileInputRef}
-                className="block w-full text-sm text-[var(--text-muted)]
-                  file:mr-4 file:py-2 file:px-4
-                  file:rounded-xl file:border-0
-                  file:text-sm file:font-semibold
-                  file:bg-[var(--highlight-bg)] file:text-[var(--text-color)]
-                  hover:file:bg-[var(--border-color)] transition-colors cursor-pointer"
-              />
+              <div
+                className={`border-2 border-dashed rounded-xl p-5 flex flex-col items-center justify-center text-center cursor-pointer transition-all ${
+                  isDragging
+                    ? 'border-[var(--accent-color)] bg-[var(--highlight-bg)] scale-[1.01]'
+                    : file
+                    ? 'border-[var(--accent-color)] bg-[var(--accent-color)]/5'
+                    : 'border-[var(--border-color)] hover:bg-[var(--highlight-bg)]'
+                }`}
+                onClick={() => fileInputRef.current?.click()}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragLeave={(e) => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                  const dropped = e.dataTransfer.files?.[0];
+                  if (dropped) processFile(dropped);
+                }}
+              >
+                {file ? (
+                  <>
+                    <FileText className="w-7 h-7 text-[var(--accent-color)] mb-1.5" />
+                    <p className="text-sm font-medium text-[var(--text-color)] break-all">{file.name}</p>
+                    <p className="text-xs text-[var(--text-muted)] mt-1">
+                      {(file.size / 1024).toFixed(1)} КБ • Нажмите или перетащите для замены
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-7 h-7 text-[var(--text-muted)] mb-1.5" />
+                    <p className="text-sm font-medium text-[var(--text-color)]">
+                      {isDragging ? 'Отпустите файл здесь' : 'Перетащите или выберите .md файл'}
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)] mt-1">
+                      Формат Markdown (.md)
+                    </p>
+                  </>
+                )}
+                <input 
+                  type="file" 
+                  accept=".md,text/markdown" 
+                  onChange={handleFileChange}
+                  ref={fileInputRef}
+                  className="hidden"
+                />
+              </div>
             </div>
 
             <div>

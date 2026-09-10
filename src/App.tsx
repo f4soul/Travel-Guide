@@ -1,5 +1,5 @@
 import { useEffect, useState, Suspense, lazy } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2, AlertCircle } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, setDoc } from 'firebase/firestore';
 import { auth, db, signInAnonymously } from './lib/firebase';
@@ -8,6 +8,9 @@ import { useAppStore, registerAuthor } from './store/useAppStore';
 import { useUiStore, PanelType } from './store/useUiStore';
 import { useDataStore } from './store/useDataStore';
 import { useLibraryStore } from './store/useLibraryStore';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { getCachedGuide, setCachedGuide } from './lib/guideCache';
+import { showToast } from './lib/toast';
 import { TopNav } from './components/layout/TopNav';
 import { InstallBanner } from './components/layout/InstallBanner';
 import { BottomNav } from './components/layout/BottomNav';
@@ -20,7 +23,8 @@ import { BookmarksPanel } from './components/modals/BookmarksPanel';
 const MapPanel = lazy(() => import('./components/modals/MapPanel').then(m => ({ default: m.MapPanel })));
 const WeatherPanel = lazy(() => import('./components/modals/WeatherPanel').then(m => ({ default: m.WeatherPanel })));
 const NotesPanel = lazy(() => import('./components/modals/NotesPanel').then(m => ({ default: m.NotesPanel })));
-const LibraryScreen = lazy(() => import('./components/library/LibraryScreen').then(m => ({ default: m.LibraryScreen })));
+const libraryScreenPromise = import('./components/library/LibraryScreen');
+const LibraryScreen = lazy(() => libraryScreenPromise.then(m => ({ default: m.LibraryScreen })));
 const SearchPanel = lazy(() => import('./components/modals/SearchPanel').then(m => ({ default: m.SearchPanel })));
 
 import { LibrarySetupModal } from './components/modals/LibrarySetupModal';
@@ -74,7 +78,7 @@ function App() {
   }, []);
 
   const { isAuthReady, setAuthReady, setUserUid, libraryCode, setLibraryCode, tripCode, userName, userUid, guideRefreshTrigger } = useAppStore();
-  const { activePanel, activeNoteSection, showLibrary } = useUiStore();
+  const { activePanel, activeNoteSection, showLibrary, setShowLibrary } = useUiStore();
   const [hasMapBeenOpened, setHasMapBeenOpened] = useState(false);
 
   useEffect(() => {
@@ -124,6 +128,7 @@ function App() {
   const { fetchTripMeta, addTripToLibrary, libraryTrips } = useLibraryStore();
   const [guideContent, setGuideContent] = useState('');
   const [isLoadingGuide, setIsLoadingGuide] = useState(false);
+  const [guideLoadError, setGuideLoadError] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
   const [tripConfig, setTripConfig] = useState<TripConfig>(defaultTripConfig);
@@ -208,6 +213,13 @@ function App() {
       registerAuthor(userName, tripCode);
     }
   }, [isAuthReady, tripCode, userName, userUid]);
+
+  useEffect(() => {
+    if (isAuthReady && libraryCode) {
+      const unsub = useLibraryStore.getState().subscribeToLibrary(libraryCode);
+      return () => unsub();
+    }
+  }, [isAuthReady, libraryCode]);
 
   useEffect(() => {
     if (activeNoteSection) {
@@ -395,30 +407,76 @@ function App() {
 
   const { fetchGuideContent } = useLibraryStore();
 
-  // Load guide content when trip code is available
+  // Load guide content when trip code is available (offline-first with IndexedDB/localStorage)
   useEffect(() => {
     if (!isAuthReady || !tripCode) return;
-    setIsLoadingGuide(true);
     
+    let isCancelled = false;
+
     const loadContent = async () => {
+      setGuideLoadError(false);
+
+      // 1. Fast path: load cached guide if available (offline-first)
+      let cached: string | null = null;
       try {
-        const content = await fetchGuideContent(tripCode);
-        if (!content) {
+        cached = await getCachedGuide(tripCode);
+        if (!isCancelled && cached) {
+          setGuideContent(cached);
+          setIsLoadingGuide(false);
+        } else if (!isCancelled) {
+          setIsLoadingGuide(true);
+        }
+      } catch {
+        if (!isCancelled) setIsLoadingGuide(true);
+      }
+
+      // 2. Fresh fetch from Firestore
+      try {
+        const remoteContent = await fetchGuideContent(tripCode);
+        if (isCancelled) return;
+
+        if (remoteContent) {
+          if (cached && remoteContent !== cached) {
+            showToast('Путеводитель обновлён');
+          }
+          setGuideContent(remoteContent);
+          await setCachedGuide(tripCode, remoteContent);
+        } else if (!cached) {
           throw new Error('Guide content not found in database');
         }
-        setGuideContent(content);
       } catch (error) {
         console.warn("Guide load error", error);
-        setGuideContent('# Ошибка\n\nНе удалось загрузить путеводитель.');
+        if (!isCancelled && !cached) {
+          setGuideLoadError(true);
+        }
       } finally {
-        setIsLoadingGuide(false);
+        if (!isCancelled) {
+          setIsLoadingGuide(false);
+        }
       }
     };
 
     loadContent();
+    return () => {
+      isCancelled = true;
+    };
   }, [isAuthReady, tripCode, fetchGuideContent, guideRefreshTrigger]);
 
-  // Prefetch dynamic chunks after guide content has loaded
+  // Prefetch dynamic chunks: immediately prefetch the library chunk, and defer heavier panels
+  useEffect(() => {
+    import('./components/library/LibraryScreen');
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && showLibrary && tripCode) {
+        setShowLibrary(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showLibrary, tripCode, setShowLibrary]);
+
   useEffect(() => {
     if (isLoadingGuide) return;
     
@@ -429,7 +487,6 @@ function App() {
       import('./components/modals/WeatherPanel');
       import('./components/modals/NotesPanel');
       import('./components/modals/SearchPanel');
-      import('./components/library/LibraryScreen');
     };
 
     if ('requestIdleCallback' in window) {
@@ -445,98 +502,133 @@ function App() {
 
 
   return (
-    <div className="grid min-h-[100dvh] w-full max-w-full">
-      <AnimatePresence>
+    <div className="min-h-[100dvh] w-full max-w-full relative">
+      <AnimatePresence mode="wait">
         {!isAuthReady ? (
           <motion.div 
             key="loader"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.3, ease: [0.32, 0.72, 0, 1] }}
-            className="col-start-1 row-start-1 min-w-0 min-h-[100dvh] flex flex-col items-center justify-center bg-[var(--bg-color)] text-[var(--text-color)] p-6 z-10"
+            transition={{ duration: 0.2 }}
+            className="min-h-[100dvh] flex flex-col items-center justify-center bg-[var(--bg-color)] text-[var(--text-color)] p-6 z-10"
           >
             <Loader2 className="w-10 h-10 animate-spin text-[var(--accent-color)] mb-4" />
             <p className="text-[var(--text-muted)] font-medium">Синхронизация с Firebase…</p>
           </motion.div>
-        ) : libraryCode && (showLibrary || !tripCode) ? (
+        ) : libraryCode && !tripCode ? (
           <motion.div
-            key="library"
-            initial={{ opacity: 0, y: 10, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.98 }}
-            transition={{ duration: 0.3, ease: [0.32, 0.72, 0, 1] }}
-            className="col-start-1 row-start-1 min-w-0 min-h-[100dvh] bg-[var(--bg-color)] z-10"
+            key="library-standalone"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="min-h-[100dvh] bg-[var(--bg-color)] z-10"
           >
-            <Suspense fallback={<div className="flex-1 min-h-[100dvh] flex items-center justify-center bg-[var(--bg-color)]"><Loader2 className="w-8 h-8 animate-spin text-[var(--accent-color)]" /></div>}>
-              <LibraryScreen />
-            </Suspense>
+            <ErrorBoundary>
+              <Suspense fallback={<div className="min-h-[100dvh] flex items-center justify-center bg-[var(--bg-color)]"><Loader2 className="w-8 h-8 animate-spin text-[var(--accent-color)]" /></div>}>
+                <LibraryScreen />
+              </Suspense>
+            </ErrorBoundary>
           </motion.div>
         ) : (
-          <motion.div 
-            key="guide"
-            initial={{ opacity: 0, y: 10, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.98 }}
-            transition={{ duration: 0.3, ease: [0.32, 0.72, 0, 1] }}
-            className="col-start-1 row-start-1 min-w-0 min-h-[100dvh] bg-[var(--bg-color)] text-[var(--text-color)] z-10"
+          <div 
+            key="guide-container"
+            className="min-h-[100dvh] bg-[var(--bg-color)] text-[var(--text-color)]"
           >
-          <MiniMap />
-          <ScrollToTop />
-          {tripCode && (
-            <>
-              <TopNav />
-              <BottomNav />
-              <SidePanel title={activePanel ? PANEL_TITLES[activePanel] : ''}>
-                <Suspense fallback={<div className="flex-1 flex items-center justify-center bg-[var(--bg-color)] h-full"><Loader2 className="w-8 h-8 animate-spin text-[var(--accent-color)]" /></div>}>
-                  {activePanel === 'toc' && <TocPanel />}
-                  {activePanel === 'search' && <SearchPanel />}
-                  {activePanel === 'bookmarks' && <BookmarksPanel />}
-                  {activePanel === "notes" && <NotesPanel />}
-                  {hasMapBeenOpened && (
-                    <div style={{ display: activePanel === "map" ? 'flex' : 'none', flex: 1, minHeight: 0 }}>
-                      <MapPanel />
-                    </div>
-                  )}
-                  {activePanel === "weather" && <WeatherPanel />}
-                </Suspense>
-              </SidePanel>
-            </>
-          )}
-          <main style={{ paddingTop: tripCode ? 'var(--header-height)' : 0 }} className={tripCode ? 'md:pl-[100px] w-full max-w-full relative' : 'w-full max-w-full relative'}>
-            {updateAvailable && (
-              <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[200] bg-[var(--surface-color)] border border-[var(--accent-color)] text-[var(--text-color)] px-4 py-3 rounded-xl shadow-lg flex items-center gap-4">
-                <span className="text-sm font-medium">Доступна новая версия</span>
-                <button onClick={() => waitingWorker?.postMessage({ type: 'SKIP_WAITING' })} className="bg-[var(--accent-color)] text-white px-3 py-1.5 rounded-lg text-sm font-bold hover:opacity-90">
-                  Обновить
-                </button>
-              </div>
+            <MiniMap />
+            <ScrollToTop />
+            {tripCode && (
+              <>
+                <TopNav />
+                <BottomNav />
+                <SidePanel title={activePanel ? PANEL_TITLES[activePanel] : ''}>
+                  <ErrorBoundary>
+                    <Suspense fallback={<div className="flex-1 flex items-center justify-center bg-[var(--bg-color)] h-full"><Loader2 className="w-8 h-8 animate-spin text-[var(--accent-color)]" /></div>}>
+                      {activePanel === 'toc' && <TocPanel />}
+                      {activePanel === 'search' && <SearchPanel />}
+                      {activePanel === 'bookmarks' && <BookmarksPanel />}
+                      {activePanel === "notes" && <NotesPanel />}
+                      {hasMapBeenOpened && (
+                        <div style={{ display: activePanel === "map" ? 'flex' : 'none', flex: 1, minHeight: 0 }}>
+                          <MapPanel />
+                        </div>
+                      )}
+                      {activePanel === "weather" && <WeatherPanel />}
+                    </Suspense>
+                  </ErrorBoundary>
+                </SidePanel>
+              </>
             )}
-            {isLoadingGuide ? (
-              <div className="flex flex-col items-center justify-center py-20">
-                <Loader2 className="w-8 h-8 animate-spin text-[var(--accent-color)] mb-4" />
-                <p className="text-[var(--text-muted)]">Загрузка путеводителя…</p>
-              </div>
-            ) : (
-              <MarkdownReader content={guideContent} />
-            )}
-          </main>
-          
-          {!libraryCode && !needsMigration && !isMigrating && !hasSeenWelcome && (
-            <WelcomeScreen onStart={() => {
-              localStorage.setItem('guide_welcome_seen', 'true');
-              setHasSeenWelcome(true);
-            }} />
-          )}
-          {!libraryCode && !needsMigration && !isWelcomeDismissed && !isMigrating && hasSeenWelcome && (
-            <LibrarySetupModal onDismiss={() => setIsWelcomeDismissed(true)} hasPendingJoin={!!pendingJoinCode} />
-          )}
+            <main style={{ paddingTop: tripCode ? 'var(--header-height)' : 0 }} className={tripCode ? 'md:pl-[100px] w-full max-w-full relative' : 'w-full max-w-full relative'}>
+              {updateAvailable && (
+                <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[200] bg-[var(--surface-color)] border border-[var(--accent-color)] text-[var(--text-color)] px-4 py-3 rounded-xl shadow-lg flex items-center gap-4">
+                  <span className="text-sm font-medium">Доступна новая версия</span>
+                  <button onClick={() => waitingWorker?.postMessage({ type: 'SKIP_WAITING' })} className="bg-[var(--accent-color)] text-white px-3 py-1.5 rounded-lg text-sm font-bold hover:opacity-90">
+                    Обновить
+                  </button>
+                </div>
+              )}
+              {isLoadingGuide ? (
+                <div className="flex flex-col items-center justify-center py-20">
+                  <Loader2 className="w-8 h-8 animate-spin text-[var(--accent-color)] mb-4" />
+                  <p className="text-[var(--text-muted)]">Загрузка путеводителя…</p>
+                </div>
+              ) : guideLoadError && !guideContent ? (
+                <div className="flex flex-col items-center justify-center py-20 px-4 text-center">
+                  <AlertCircle className="w-10 h-10 text-red-500 mb-3" />
+                  <h2 className="text-lg font-bold mb-1">Не удалось загрузить путеводитель</h2>
+                  <p className="text-sm text-[var(--text-muted)] max-w-sm mb-4">
+                    Проверьте интернет-соединение или повторите попытку.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => useAppStore.getState().triggerGuideRefresh()}
+                    className="px-4 py-2 bg-[var(--accent-color)] text-white rounded-lg text-sm font-semibold hover:opacity-90 active:scale-95 transition-all cursor-pointer border-none"
+                  >
+                    Попробовать снова
+                  </button>
+                </div>
+              ) : (
+                <MarkdownReader content={guideContent} />
+              )}
+            </main>
 
-        {tripCode && !userName && isAuthReady && <UserNamePromptModal />}
-        <GeolocationPermissionPrompt />
-        <InstallBanner />
-        </motion.div>
-      )}
+            {/* Modal / Overlay: Full-screen Library Screen when opened from an active guide */}
+            <AnimatePresence>
+              {showLibrary && tripCode && (
+                <motion.div
+                  key="library-overlay"
+                  initial={{ opacity: 0, y: 14 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 14 }}
+                  transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                  className="fixed inset-0 z-[250] bg-[var(--bg-color)] overflow-y-auto"
+                >
+                  <ErrorBoundary>
+                    <Suspense fallback={<div className="min-h-screen bg-[var(--bg-color)]" />}>
+                      <LibraryScreen />
+                    </Suspense>
+                  </ErrorBoundary>
+                </motion.div>
+              )}
+            </AnimatePresence>
+            
+            {!libraryCode && !needsMigration && !isMigrating && !hasSeenWelcome && (
+              <WelcomeScreen onStart={() => {
+                localStorage.setItem('guide_welcome_seen', 'true');
+                setHasSeenWelcome(true);
+              }} />
+            )}
+            {!libraryCode && !needsMigration && !isWelcomeDismissed && !isMigrating && hasSeenWelcome && (
+              <LibrarySetupModal onDismiss={() => setIsWelcomeDismissed(true)} hasPendingJoin={!!pendingJoinCode} />
+            )}
+
+            {tripCode && !userName && isAuthReady && <UserNamePromptModal />}
+            <GeolocationPermissionPrompt />
+            <InstallBanner />
+          </div>
+        )}
       </AnimatePresence>
     </div>
   );

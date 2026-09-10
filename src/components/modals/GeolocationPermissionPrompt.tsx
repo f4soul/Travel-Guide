@@ -1,9 +1,7 @@
-// @ts-nocheck
 import { useState, useEffect } from 'react';
-// @ts-nocheck
 import { motion, AnimatePresence } from 'framer-motion';
 import { MapPin, Settings, X, Smartphone, Info } from 'lucide-react';
-import { useGeolocationPermission,  } from '../../hooks/useGeolocationPermission';
+import { useGeolocationPermission } from '../../hooks/useGeolocationPermission';
 import { showToast } from '../../lib/toast';
 
 const STORAGE_KEY = 'geo_permission_prompt_dismissed';
@@ -22,10 +20,9 @@ const DISMISS_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
  * - Dismissed state stored in localStorage with 7-day cooldown
  */
 export const GeolocationPermissionPrompt = () => {
-  const { permissionState, isStandalone, isIOS, isAndroid, canPrompt, requestPermission, recheckPermission } = useGeolocationPermission();
+  const { permissionState, isStandalone, isIOS, isAndroid, requestPermission, recheckPermission } = useGeolocationPermission();
   const [isVisible, setIsVisible] = useState(false);
   const [isRequesting, setIsRequesting] = useState(false);
-  const [hasInteracted, setHasInteracted] = useState(false);
 
   useEffect(() => {
     // Only show in PWA standalone mode
@@ -79,7 +76,6 @@ export const GeolocationPermissionPrompt = () => {
     setIsRequesting(true);
     try {
       const result = await requestPermission();
-      setHasInteracted(true);
       if (result === 'granted') {
         setIsVisible(false);
         localStorage.setItem(GRANTED_KEY, 'true');

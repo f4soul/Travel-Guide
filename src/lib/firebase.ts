@@ -1,6 +1,10 @@
 import { FirebaseOptions, initializeApp } from 'firebase/app';
 import { getAuth, signInAnonymously } from 'firebase/auth';
-import { enableIndexedDbPersistence, initializeFirestore } from 'firebase/firestore';
+import { 
+  initializeFirestore, 
+  persistentLocalCache, 
+  persistentMultipleTabManager 
+} from 'firebase/firestore';
 import defaultFirebaseConfig from '../../firebase-applet-config.json';
 
 const firebaseConfig: FirebaseOptions = {
@@ -15,20 +19,32 @@ const firebaseConfig: FirebaseOptions = {
 
 const app = initializeApp(firebaseConfig);
 
-// Initialize Firestore with specific cache size 50MB
+// Initialize Firestore with modern persistentLocalCache and multi-tab support (50MB)
 const db = initializeFirestore(app, {
-  cacheSizeBytes: 50 * 1024 * 1024
+  localCache: persistentLocalCache({
+    tabManager: persistentMultipleTabManager(),
+    cacheSizeBytes: 50 * 1024 * 1024
+  })
 }, import.meta.env.VITE_FIREBASE_DATABASE_ID || defaultFirebaseConfig.firestoreDatabaseId);
 
 const auth = getAuth(app);
 
-// Enable offline persistence
-enableIndexedDbPersistence(db).catch((err) => {
-  if (err.code == 'failed-precondition') {
-    console.warn('Firebase persistence failed: multiple tabs open');
-  } else if (err.code == 'unimplemented') {
-    console.warn('Firebase persistence not available in this browser');
-  }
-});
+// Optional App Check initialization (reCAPTCHA Enterprise)
+const recaptchaSiteKey = import.meta.env.VITE_RECAPTCHA_ENTERPRISE_SITE_KEY;
+if (typeof window !== 'undefined' && recaptchaSiteKey) {
+  import('firebase/app-check').then(({ initializeAppCheck, ReCaptchaEnterpriseProvider }) => {
+    try {
+      initializeAppCheck(app, {
+        provider: new ReCaptchaEnterpriseProvider(recaptchaSiteKey),
+        isTokenAutoRefreshEnabled: true
+      });
+      console.log('Firebase App Check initialized successfully');
+    } catch (err) {
+      console.warn('App Check initialization failed:', err);
+    }
+  }).catch((e) => {
+    console.warn('Error loading firebase/app-check:', e);
+  });
+}
 
 export { app, auth, db, signInAnonymously };

@@ -9,6 +9,7 @@ import { downloadMarkdownGuide } from '../../lib/downloadGuide';
 
 export const UpdateGuideModal = ({ tripCode, onClose }: { tripCode: string, onClose: () => void }) => {
   const [file, setFile] = useState<File | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [isDownloadingBackup, setIsDownloadingBackup] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -17,10 +18,22 @@ export const UpdateGuideModal = ({ tripCode, onClose }: { tripCode: string, onCl
 
   useScrollLock(true);
 
+  const processSelectedFile = (selected: File) => {
+    if (!selected.name.endsWith('.md') && !selected.type.includes('markdown')) {
+      showToast('Пожалуйста, выберите файл .md');
+      return;
+    }
+    if (selected.size === 0) {
+      showToast('Выбранный файл пуст');
+      return;
+    }
+    setFile(selected);
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = e.target.files?.[0];
     if (selected) {
-      setFile(selected);
+      processSelectedFile(selected);
     }
   };
 
@@ -96,27 +109,47 @@ export const UpdateGuideModal = ({ tripCode, onClose }: { tripCode: string, onCl
           </button>
 
           <div
-            className={`border-2 border-dashed rounded-xl p-6 flex flex-col items-center justify-center text-center cursor-pointer transition-colors shrink-0 ${
-              file ? 'border-[var(--accent-color)] bg-[var(--accent-color)]/5' : 'border-[var(--border-color)] hover:bg-[var(--highlight-bg)]'
+            className={`border-2 border-dashed rounded-xl p-6 flex flex-col items-center justify-center text-center cursor-pointer transition-all shrink-0 ${
+              isDragging
+                ? 'border-[var(--accent-color)] bg-[var(--highlight-bg)] scale-[1.01]'
+                : file
+                ? 'border-[var(--accent-color)] bg-[var(--accent-color)]/5'
+                : 'border-[var(--border-color)] hover:bg-[var(--highlight-bg)]'
             }`}
             onClick={() => fileInputRef.current?.click()}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={(e) => {
+              e.preventDefault();
+              setIsDragging(false);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDragging(false);
+              const droppedFile = e.dataTransfer.files?.[0];
+              if (droppedFile) {
+                processSelectedFile(droppedFile);
+              }
+            }}
           >
             {file ? (
               <>
                 <FileText className="w-8 h-8 text-[var(--accent-color)] mb-2" />
                 <p className="text-sm font-medium text-[var(--text-color)]">{file.name}</p>
                 <p className="text-xs text-[var(--text-muted)] mt-1">
-                  Нажмите, чтобы выбрать другой файл
+                  Перетащите другой файл или нажмите для выбора
                 </p>
               </>
             ) : (
               <>
                 <Upload className="w-8 h-8 text-[var(--text-muted)] mb-2" />
                 <p className="text-sm font-medium text-[var(--text-color)]">
-                  Выберите файл путеводителя
+                  {isDragging ? 'Отпустите файл здесь' : 'Перетащите или выберите файл'}
                 </p>
                 <p className="text-xs text-[var(--text-muted)] mt-1">
-                  Поддерживается формат Markdown (.md)
+                  Формат Markdown (.md)
                 </p>
               </>
             )}

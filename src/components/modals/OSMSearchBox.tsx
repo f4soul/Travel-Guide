@@ -20,19 +20,29 @@ export function OSMSearchBox({ onPlaceSelect }: OSMSearchBoxProps) {
     }
 
     setIsLoading(true);
+    const controller = new AbortController();
     const delayFn = setTimeout(async () => {
       try {
-        const res = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=5&addressdetails=1`);
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=5&addressdetails=1`,
+          { signal: controller.signal }
+        );
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         setResults(data);
-      } catch (e) {
-        console.error("OSM Search Error", e);
+      } catch (e: any) {
+        if (e.name !== 'AbortError') {
+          console.error("OSM Search Error", e);
+        }
       } finally {
         setIsLoading(false);
       }
-    }, 600);
+    }, 450);
 
-    return () => clearTimeout(delayFn);
+    return () => {
+      clearTimeout(delayFn);
+      controller.abort();
+    };
   }, [query]);
 
   // Handle outside click

@@ -1,15 +1,15 @@
-import { Moon, Sun, LogOut, Copy, ChevronDown, ChevronRight, Library, Share2, FileEdit, Download } from 'lucide-react';
+import { Moon, Sun, LogOut, Copy, ChevronDown, ChevronRight, Library, Share2, FileEdit } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { useUiStore } from '../../store/useUiStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useEffect, useState, useRef } from 'react';
 import { ReadingProgress } from './ReadingProgress';
 import { UpdateGuideModal } from '../modals/UpdateGuideModal';
-import { copyToClipboard, showToast } from '../../lib/toast';
+import { copyToClipboard } from '../../lib/toast';
 import { useIsDesktop } from '../../hooks/useIsDesktop';
 import { useWeather } from '../../hooks/useWeather';
 import { getWeatherIcon } from '../modals/WeatherPanel';
-import { downloadMarkdownGuide } from '../../lib/downloadGuide';
+import { useNetStatus } from '../../lib/netStatus';
 
 const FONT_SIZE_OPTIONS = [
   { size: '15px', label: 'Мелкий' },
@@ -26,7 +26,14 @@ export const TopNav = () => {
   const activeTrip = libraryTrips.find(t => t.tripCode === tripCode);
   const isTripAdmin = activeTrip?.meta?.authorId === userUid;
   const { weather, error: weatherError } = useWeather();
+  const netStatus = useNetStatus();
   const [showFontSizeMenu, setShowFontSizeMenu] = useState(false);
+
+  const getNetDotColor = () => {
+    if (netStatus.status === 'online') return 'bg-emerald-500';
+    if (netStatus.status === 'reconnecting') return 'bg-amber-500 animate-pulse';
+    return 'bg-zinc-400 dark:bg-zinc-500';
+  };
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [fontSize, setFontSizeState] = useState('17px');
@@ -64,23 +71,6 @@ export const TopNav = () => {
       }
     } catch (err) {
       console.error('Error sharing', err);
-    }
-  };
-
-  const handleDownloadGuide = async () => {
-    if (!tripCode) return;
-    try {
-      showToast('Подготовка файла...');
-      const content = await useLibraryStore.getState().fetchGuideContent(tripCode);
-      if (!content) {
-        showToast('Не удалось загрузить текст гайда');
-        return;
-      }
-      const meta = await useLibraryStore.getState().fetchTripMeta(tripCode);
-      downloadMarkdownGuide(content, meta?.title || 'Китай 2026', tripCode);
-    } catch (e) {
-      console.error(e);
-      showToast('Ошибка при скачивании');
     }
   };
 
@@ -137,16 +127,18 @@ export const TopNav = () => {
       <header className="fixed top-0 left-0 right-0 h-[var(--header-height)] pt-[env(safe-area-inset-top,0px)] transform-gpu bg-[var(--bg-color)] border-b border-[var(--border-color)] flex items-center justify-between px-4 md:px-6 z-[201] md:left-[100px]">
         {/* Left Side: Title and Desktop Badges */}
         <div className="flex items-center gap-2 min-w-0 flex-1 md:flex-initial">
-          <h1 className="text-[19px] md:text-[20px] font-bold tracking-[-0.025em] m-0 text-[var(--text-color)] truncate">Nomadic</h1>
+          <h1 className="text-[19px] md:text-[20px] font-bold tracking-[-0.025em] m-0 text-[var(--text-color)] truncate">
+            {activeTrip?.meta?.title || 'Nomadic'}
+          </h1>
           
           {/* Desktop Trip Code Badge */}
           {tripCode && (
             <div 
               className="tabular-nums text-[11px] font-semibold text-[var(--accent-gold)] cursor-pointer hidden md:inline-flex items-center bg-[var(--highlight-bg)] px-2 py-1 rounded-[12px] shrink-0 select-none hover:opacity-80 transition-opacity"
               onClick={handleCopyTripCode}
-              title="Нажмите, чтобы скопировать"
+              title={`Код поездки: ${tripCode} (${netStatus.label}). Нажмите, чтобы скопировать`}
             >
-              <div className="w-1.5 h-1.5 rounded-full bg-green-500 mr-1.5" title="Подключение"></div>
+              <div className={`w-1.5 h-1.5 rounded-full ${getNetDotColor()} mr-1.5 transition-colors`} title={netStatus.label}></div>
               <span>{tripCode}</span>
             </div>
           )}
@@ -202,10 +194,10 @@ export const TopNav = () => {
               ref={badgeTriggerRef}
               className="tabular-nums text-[11px] font-semibold text-[var(--accent-gold)] cursor-pointer inline-flex items-center bg-[var(--highlight-bg)] px-2.5 py-1 rounded-[12px] shrink-0 select-none active:scale-95 transition-transform"
               onClick={handleTripCodeClick}
-              title="Нажмите для меню"
+              title={`Код: ${tripCode} (${netStatus.label}). Нажмите для меню`}
             >
               <ChevronDown className={`w-3.5 h-3.5 mr-1 opacity-70 transition-transform duration-200 ${showMobileMenu ? 'rotate-180' : ''}`} />
-              <div className="w-1.5 h-1.5 rounded-full bg-green-500 mr-1.5" title="Подключение"></div>
+              <div className={`w-1.5 h-1.5 rounded-full ${getNetDotColor()} mr-1.5 transition-colors`} title={netStatus.label}></div>
               <span>{tripCode}</span>
             </div>
           )}
@@ -213,13 +205,6 @@ export const TopNav = () => {
         
         {/* Desktop Controls */}
         <div className="hidden md:flex items-center gap-2 shrink-0">
-          <button 
-            onClick={handleDownloadGuide}
-            className="bg-transparent border-none text-[var(--text-muted)] cursor-pointer p-0 w-9 h-9 flex items-center justify-center hover:text-[var(--text-color)] transition-colors opacity-70 hover:opacity-100"
-            title="Скачать гайд (.md)" aria-label="Скачать гайд (.md)"
-          >
-            <Download className="w-5 h-5" />
-          </button>
           {isTripAdmin && (
             <button 
               onClick={() => setShowUpdateModal(true)}
@@ -307,16 +292,6 @@ export const TopNav = () => {
                 <span>Библиотека</span>
               </button>
             )}
-            <button 
-              className="flex items-center gap-3 w-full text-left px-4 py-3 bg-transparent border-none cursor-pointer text-[var(--text-color)] hover:bg-[var(--highlight-bg)] text-[15px]"
-              onClick={() => {
-                setShowMobileMenu(false);
-                handleDownloadGuide();
-              }}
-            >
-              <Download className="w-[18px] h-[18px] text-[var(--text-muted)]" />
-              <span>Скачать гайд (.md)</span>
-            </button>
             {isTripAdmin && (
               <button 
                 className="flex items-center gap-3 w-full text-left px-4 py-3 bg-transparent border-none cursor-pointer text-[var(--text-color)] hover:bg-[var(--highlight-bg)] text-[15px]"

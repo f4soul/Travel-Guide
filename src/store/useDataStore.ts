@@ -255,14 +255,37 @@ export const useDataStore = create<DataState>((set, get) => {
     deleteNote: async (noteId: string) => {
       const state = useAppStore.getState();
       const note = get().notes.find((item) => item.id === noteId);
-      if (!state.tripCode || !state.userUid || !isItemOwner(note, state.userUid, state.userName)) return;
+      if (!note || !state.tripCode || !state.userUid || !isItemOwner(note, state.userUid, state.userName)) return;
+
+      const previousNotes = get().notes;
+      set({ notes: previousNotes.filter((item) => item.id !== noteId) });
 
       const noteRef = doc(db, 'trips', state.tripCode, 'notes', noteId);
       try {
-        const { deleteDoc } = await import('firebase/firestore');
+        const { deleteDoc, getDoc } = await import('firebase/firestore');
+        // Clean up attached files and their chunks if present
+        if (note.attachments && note.attachments.length > 0) {
+          for (const att of note.attachments) {
+            try {
+              const fileRef = doc(db, 'trips', state.tripCode, 'files', att.fileId);
+              const fileSnap = await getDoc(fileRef);
+              if (fileSnap.exists()) {
+                const numChunks = fileSnap.data().numChunks || 0;
+                for (let c = 0; c < numChunks; c++) {
+                  await deleteDoc(doc(db, 'trips', state.tripCode, 'files', att.fileId, 'chunks', c.toString())).catch(() => {});
+                }
+                await deleteDoc(fileRef).catch(() => {});
+              }
+            } catch (err) {
+              console.warn("Failed to clean up attachment", att.fileId, err);
+            }
+          }
+        }
         await deleteDoc(noteRef);
       } catch (e) {
         console.warn("Error deleting note:", e);
+        set({ notes: previousNotes });
+        throw e;
       }
     },
 
@@ -273,7 +296,7 @@ export const useDataStore = create<DataState>((set, get) => {
       const fileId = Date.now() + '_' + Math.random().toString(36).substring(2, 7);
       const base64 = await getBase64(file);
       const thumbnail = await getThumbnailBase64(file);
-      const chunkSize = 800000;
+      const chunkSize = 600000; // Safe margin below 1MB limit for Firestore documents
       const numChunks = Math.ceil(base64.length / chunkSize);
       
       const { setDoc } = await import('firebase/firestore');

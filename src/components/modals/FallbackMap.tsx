@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Plus, Minus } from 'lucide-react';
+import { Plus, Minus, ChevronRight } from 'lucide-react';
 import { OSMSearchBox } from './OSMSearchBox';
 import { MapContainer, TileLayer, Marker, Popup, useMap, useMapEvents } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
-import { GeolocationResult } from '../../hooks/useGeolocation';
 import { Note } from '../../store/useDataStore';
+import { useUiStore } from '../../store/useUiStore';
+import { scrollToAndHighlight } from '../../lib/scroll';
 
 // Fix Leaflet default icon issues in React
 import iconUrl from 'leaflet/dist/images/marker-icon.png';
@@ -136,11 +137,11 @@ function MapReadyHandler() {
 
 interface FallbackMapProps {
   position: { lat: number; lng: number };
-  userLocation: GeolocationResult | null;
+  userLocation: { lat: number; lng: number } | null;
   notesWithLocation: Note[];
   isSelectingLocation: boolean;
-  draftLocation: GeolocationResult | null;
-  setDraftLocation: (loc: GeolocationResult) => void;
+  draftLocation: { lat: number; lng: number; name?: string; source?: string } | null;
+  setDraftLocation: (loc: { lat: number; lng: number; name?: string; source?: string }) => void;
   setPosition: (loc: { lat: number; lng: number }) => void;
 }
 
@@ -151,21 +152,10 @@ export function FallbackMap({
   isSelectingLocation, 
   draftLocation, 
   setDraftLocation,
-    setPosition
+  setPosition
 }: FallbackMapProps) {
+  const closePanel = useUiStore((s) => s.closePanel);
   const mapTilerKey = import.meta.env.VITE_MAPTILER_API_KEY || (window as any).process?.env?.MAPTILER_API_KEY;
-
-  if (!mapTilerKey) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full w-full bg-[var(--surface-color)] p-6 text-center z-[1000]">
-        <div className="bg-[var(--highlight-bg)] p-6 rounded-2xl max-w-sm border border-[var(--border-color)]">
-          <h3 className="text-xl font-bold text-[var(--text-color)] mb-2">Карта недоступна</h3>
-          <p className="text-[var(--text-muted)] text-sm mb-4">Для работы резервной карты требуется API ключ MapTiler.</p>
-          <code className="text-xs bg-black/5 dark:bg-white/10 px-2 py-1 rounded text-red-500 font-mono">VITE_MAPTILER_API_KEY</code>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="relative h-full w-full">
@@ -178,7 +168,7 @@ export function FallbackMap({
         attributionControl={false}
       >
         <TileLayer
-          url={`https://api.maptiler.com/maps/streets-v2/256/{z}/{x}/{y}.png?key=${mapTilerKey}`}
+          url={mapTilerKey ? `https://api.maptiler.com/maps/streets-v2/256/{z}/{x}/{y}.png?key=${mapTilerKey}` : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"}
           detectRetina={false}
           maxZoom={18}
           maxNativeZoom={18}
@@ -224,14 +214,33 @@ export function FallbackMap({
             icon={redIcon}
           >
             <Popup>
-              <div className="font-medium text-sm">{note.location?.name || 'Локация заметки'}</div>
-              {note.text && <div className="text-xs text-[var(--text-muted)] mt-1 line-clamp-2">{note.text}</div>}
+              <div className="font-medium text-sm text-gray-900">{note.location?.name || 'Локация заметки'}</div>
+              {note.text && <div className="text-xs text-gray-700 mt-1 line-clamp-2">{note.text}</div>}
+              {note.sectionId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    closePanel();
+                    setTimeout(() => {
+                      const el = document.getElementById(note.sectionId!) || document.querySelector(`[data-legacy-id="${note.sectionId}"]`);
+                      if (el) {
+                        scrollToAndHighlight(el as HTMLElement, 100);
+                      }
+                    }, 150);
+                  }}
+                  className="mt-2 text-left text-xs text-[var(--accent-color)] hover:underline flex items-center justify-between w-full font-medium cursor-pointer bg-transparent border-0 p-0"
+                >
+                  <span>Открыть секцию гида</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              )}
             </Popup>
           </Marker>
         ))}
       </MapContainer>
-      <div className="absolute bottom-1 left-2 z-[400] text-[8px] text-[var(--text-muted)] opacity-50 pointer-events-none select-none mix-blend-difference">
-        © MapTiler © OSM
+      <div className="absolute bottom-2 left-2 z-[400] text-[10px] text-[var(--text-color)] bg-white/70 dark:bg-black/50 px-1.5 py-0.5 rounded pointer-events-auto">
+        <a href="https://www.maptiler.com/copyright/" target="_blank" rel="noopener noreferrer" className="hover:underline">© MapTiler</a> 
+        {" "} <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="hover:underline">© OpenStreetMap contributors</a>
       </div>
     </div>
   );

@@ -3,22 +3,25 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useAppStore } from '../../store/useAppStore';
 import { useUiStore } from '../../store/useUiStore';
-import { Plus, Compass, Trash2, FileEdit, MoreVertical, Download } from 'lucide-react';
+import { Plus, Compass, Trash2, FileEdit, MoreVertical, Download, ArrowLeft } from 'lucide-react';
 import { UpdateGuideModal } from '../modals/UpdateGuideModal';
 
 import { AddTripModal } from './AddTripModal';
 import { LibraryTrip } from '../../store/useLibraryStore';
 import { downloadMarkdownGuide } from '../../lib/downloadGuide';
-import { showToast } from '../../lib/toast';
+import { showToast, copyToClipboard } from '../../lib/toast';
+import { useScrollLock } from '../../hooks/useScrollLock';
 
 export const LibraryScreen = () => {
   const { libraryCode, setTripCode, tripCode } = useAppStore();
-  const { libraryTrips, subscribeToLibrary, removeTripFromLibrary, fetchGuideContent } = useLibraryStore();
+  const { libraryTrips, isLibraryLoading, subscribeToLibrary, removeTripFromLibrary, fetchGuideContent } = useLibraryStore();
   const { setShowLibrary, showLibrary } = useUiStore();
   const [isAdding, setIsAdding] = useState(false);
   const [tripToDelete, setTripToDelete] = useState<LibraryTrip | null>(null);
   const [tripToUpdate, setTripToUpdate] = useState<string | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+
+  useScrollLock(!!tripToDelete || (showLibrary && !!tripCode));
 
   useEffect(() => {
     const handleClickOutside = () => setOpenMenuId(null);
@@ -44,7 +47,10 @@ export const LibraryScreen = () => {
   }, [libraryTrips, showLibrary, tripCode, isAdding]);
 
   const handleTripClick = (code: string) => {
-    setTripCode(code);
+    if (code !== tripCode) {
+      setTripCode(code);
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
     setShowLibrary(false);
   };
 
@@ -80,22 +86,45 @@ export const LibraryScreen = () => {
   return (
     <div className="min-h-screen bg-[var(--bg-color)] p-6 pt-[calc(1.5rem+env(safe-area-inset-top,0px))] md:p-12 md:pt-[calc(3rem+env(safe-area-inset-top,0px))] pb-24 font-sans max-w-5xl mx-auto">
       <div className="flex items-center justify-between mb-8 md:mb-12">
-        <div>
-          <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-[var(--text-color)] mb-2">Библиотека</h1>
-          <p className="text-[var(--text-muted)] text-sm md:text-base">Ваши совместные поездки</p>
+        <div className="flex items-center gap-3 md:gap-4">
+          {tripCode && (
+            <button 
+              type="button"
+              onClick={() => setShowLibrary(false)}
+              className="w-10 h-10 md:w-11 md:h-11 rounded-full border border-[var(--border-color)] bg-[var(--surface-color)] hover:bg-[var(--highlight-bg)] text-[var(--text-color)] flex items-center justify-center transition-colors cursor-pointer shrink-0 shadow-sm"
+              title="Назад к путеводителю"
+              aria-label="Назад к путеводителю"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+          )}
+          <div>
+            <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-[var(--text-color)] mb-1">Библиотека</h1>
+            <p className="text-[var(--text-muted)] text-sm md:text-base">Ваши совместные поездки</p>
+          </div>
         </div>
 
-        
         <button 
+          type="button"
           onClick={() => setIsAdding(true)}
-          className="bg-[var(--accent-color)] text-white w-12 h-12 rounded-full flex items-center justify-center shadow-md hover:scale-105 active:scale-95 transition-transform cursor-pointer"
+          className="bg-[var(--accent-color)] text-white w-12 h-12 rounded-full flex items-center justify-center shadow-md hover:scale-105 active:scale-95 transition-transform cursor-pointer shrink-0"
           title="Добавить поездку"
+          aria-label="Добавить поездку"
         >
           <Plus className="w-6 h-6" />
         </button>
       </div>
 
-      {libraryTrips.length === 0 ? (
+      {isLibraryLoading && libraryTrips.length === 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6 relative">
+          {[1, 2, 3].map((idx) => (
+            <div 
+              key={idx} 
+              className="h-44 rounded-2xl bg-[var(--surface-color)] border border-[var(--border-color)] animate-pulse" 
+            />
+          ))}
+        </div>
+      ) : libraryTrips.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 text-center">
           <div className="w-16 h-16 bg-[var(--highlight-bg)] rounded-2xl flex items-center justify-center text-[var(--text-muted)] mb-4">
             <Compass className="w-8 h-8 opacity-50" />
@@ -104,8 +133,7 @@ export const LibraryScreen = () => {
           <p className="text-[var(--text-muted)] max-w-xs">Создайте первую поездку, загрузив путеводитель в формате Markdown.</p>
         </div>
       ) : (
-        <motion.div 
-          layout
+        <div 
           className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6 relative"
         >
           {openMenuId && (
@@ -121,14 +149,13 @@ export const LibraryScreen = () => {
             {sortedTrips.map(trip => (
               <motion.div 
                 key={trip.tripCode}
-                layout
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ duration: 0.25, ease: [0.32, 0.72, 0, 1] }}
-                exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.2, ease: [0.32, 0.72, 0, 1] } }}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.15 } }}
+                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
                 onClick={() => handleTripClick(trip.tripCode)}
                 className={`group relative bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl p-6 cursor-pointer hover:shadow-lg transition-shadow ${
-                  openMenuId === trip.tripCode ? 'z-30' : 'z-1 hover:z-10'
+                  openMenuId === trip.tripCode ? 'z-[50]' : 'z-0 hover:z-10'
                 }`}
               >
                 <div 
@@ -206,14 +233,22 @@ export const LibraryScreen = () => {
                 <div className="text-xs text-[var(--text-muted)] font-medium">
                   {new Date(trip.addedAt).toLocaleDateString('ru-RU')}
                 </div>
-                <div className="text-xs font-mono bg-[var(--highlight-bg)] px-2 py-1 rounded text-[var(--text-muted)]">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    copyToClipboard(trip.tripCode, `Код поездки скопирован: ${trip.tripCode}`);
+                  }}
+                  className="text-xs font-mono bg-[var(--highlight-bg)] hover:bg-[var(--border-color)] px-2.5 py-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-color)] transition-colors cursor-pointer border-none flex items-center gap-1 active:scale-95"
+                  title="Скопировать код поездки"
+                >
                   {trip.tripCode}
-                </div>
+                </button>
               </div>
             </motion.div>
           ))}
           </AnimatePresence>
-        </motion.div>
+        </div>
       )}
 
       {tripToDelete && (
