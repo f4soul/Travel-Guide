@@ -119,7 +119,7 @@ export const TripHero = React.memo(({ tripInfo, estimatedTime, firstH1Title }: T
 
         {/* 3b: Строка городов маршрута (если есть) */}
         {tripInfo.route && tripInfo.route.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 mb-3.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 mb-2 text-[10px] sm:text-sm">
             {tripInfo.route.map((city, idx) => (
               <React.Fragment key={idx}>
                 <span className="inline-flex items-center px-2.5 py-1 rounded-md font-medium bg-[var(--highlight-bg)] text-[var(--text-muted)]">
