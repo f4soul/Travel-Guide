@@ -10,7 +10,7 @@ import {
   updateDoc,
   getDoc
 } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { auth, db } from '../lib/firebase';
 import { useAppStore } from './useAppStore';
 
 export interface Attachment {
@@ -190,18 +190,19 @@ export const useDataStore = create<DataState>((set, get) => {
 
     toggleBookmark: async (sectionId: string, title: string) => {
       const state = useAppStore.getState();
-      if (!state.tripCode || !state.userUid) {
-        console.warn("Missing tripCode or userUid", state.tripCode, state.userUid);
+      const currentUid = auth.currentUser?.uid || state.userUid;
+      if (!state.tripCode || !currentUid) {
+        console.warn("Missing tripCode or userUid", state.tripCode, currentUid);
         import('../lib/toast').then(({ showToast }) => showToast('Ошибка: не удалось авторизоваться'));
         return;
       }
 
       const currentBookmarks = get().bookmarks;
-      const newId = `${sectionId}_${state.userUid}`;
+      const newId = `${sectionId}_${currentUid}`;
       
       // Allow checking for legacy bookmarks that might have just used sectionId
       const existingBookmark = currentBookmarks.find(b => 
-        isItemOwner(b, state.userUid, state.userName) && (
+        isItemOwner(b, currentUid, state.userName) && (
           b.id === newId || 
           b.id === sectionId || 
           b.sectionId === sectionId
@@ -216,7 +217,7 @@ export const useDataStore = create<DataState>((set, get) => {
           await setDoc(doc(db, 'trips', state.tripCode, 'bookmarks', newId), {
             sectionId,
             title,
-            authorId: state.userUid,
+            authorId: currentUid,
             authorName: state.userName || 'Аноним',
             authorKey: (state.userName || 'Аноним').trim().toLowerCase(),
             authorColor: state.userColor || '#f87171',
@@ -230,7 +231,8 @@ export const useDataStore = create<DataState>((set, get) => {
 
     addNote: async (sectionId: string, title: string, text: string, attachments: Attachment[] = [], location: { lat: number, lng: number, name?: string } | null = null) => {
       const state = useAppStore.getState();
-      if (!state.tripCode || !state.userUid) return;
+      const currentUid = auth.currentUser?.uid || state.userUid;
+      if (!state.tripCode || !currentUid) return;
 
       const noteDocRef = doc(collection(db, 'trips', state.tripCode, 'notes'));
       const noteId = noteDocRef.id;
@@ -241,7 +243,7 @@ export const useDataStore = create<DataState>((set, get) => {
         sectionId,
         title,
         text,
-        authorId: state.userUid,
+        authorId: currentUid,
         authorName: state.userName || 'Аноним',
         authorKey: (state.userName || 'Аноним').trim().toLowerCase(),
         authorColor: state.userColor || '#f87171',
@@ -261,7 +263,7 @@ export const useDataStore = create<DataState>((set, get) => {
           sectionId,
           title,
           text,
-          authorId: state.userUid,
+          authorId: currentUid,
           authorName: state.userName || 'Аноним',
           authorKey: (state.userName || 'Аноним').trim().toLowerCase(),
           authorColor: state.userColor || '#f87171',
@@ -282,8 +284,9 @@ export const useDataStore = create<DataState>((set, get) => {
 
     updateNote: async (noteId: string, text: string, attachments: Attachment[] = []) => {
       const state = useAppStore.getState();
+      const currentUid = auth.currentUser?.uid || state.userUid;
       const note = get().notes.find((item) => item.id === noteId);
-      if (!state.tripCode || !state.userUid || !isItemOwner(note, state.userUid, state.userName)) return;
+      if (!state.tripCode || !currentUid || !isItemOwner(note, currentUid, state.userName)) return;
 
       const previousNotes = get().notes;
       const now = Date.now();
@@ -312,8 +315,9 @@ export const useDataStore = create<DataState>((set, get) => {
 
     deleteNote: async (noteId: string) => {
       const state = useAppStore.getState();
+      const currentUid = auth.currentUser?.uid || state.userUid;
       const note = get().notes.find((item) => item.id === noteId);
-      if (!note || !state.tripCode || !state.userUid || !isItemOwner(note, state.userUid, state.userName)) return;
+      if (!note || !state.tripCode || !currentUid || !isItemOwner(note, currentUid, state.userName)) return;
 
       // 1. Optimistic local removal
       const previousNotes = get().notes;
@@ -358,7 +362,8 @@ export const useDataStore = create<DataState>((set, get) => {
 
     uploadFileChunked: async (file: File): Promise<Attachment> => {
       const state = useAppStore.getState();
-      if (!state.tripCode || !state.userUid) throw new Error("No trip code or user UID");
+      const currentUid = auth.currentUser?.uid || state.userUid;
+      if (!state.tripCode || !currentUid) throw new Error("No trip code or user UID");
 
       const fileId = Date.now() + '_' + Math.random().toString(36).substring(2, 7);
       const base64 = await getBase64(file);
@@ -374,7 +379,7 @@ export const useDataStore = create<DataState>((set, get) => {
         chunkUploads.push(
           setDoc(chunkRef, { 
             data: base64.substring(c * chunkSize, (c + 1) * chunkSize), 
-            authorId: state.userUid,
+            authorId: currentUid,
             authorName: state.userName || 'Аноним',
             authorKey: (state.userName || 'Аноним').trim().toLowerCase()
           })
@@ -386,7 +391,7 @@ export const useDataStore = create<DataState>((set, get) => {
         name: file.name,
         type: file.type,
         numChunks: numChunks,
-        authorId: state.userUid,
+        authorId: currentUid,
         authorName: state.userName || 'Аноним',
         authorKey: (state.userName || 'Аноним').trim().toLowerCase(),
         createdAt: Date.now()

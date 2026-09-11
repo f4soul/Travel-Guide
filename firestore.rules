@@ -7,13 +7,14 @@ service cloud.firestore {
       return request.auth != null && 
              key != null &&
              exists(/databases/$(database)/documents/trips/$(tripCode)/authors/$(key)) &&
+             ('uids' in get(/databases/$(database)/documents/trips/$(tripCode)/authors/$(key)).data) &&
              request.auth.uid in get(/databases/$(database)/documents/trips/$(tripCode)/authors/$(key)).data.uids;
     }
 
     match /libraries/{libraryCode} {
       allow read, write: if true;
       
-      match /trips/{tripCode} {
+      match /{allSubcollections=**} {
         allow read, write: if true;
       }
     }
@@ -23,14 +24,12 @@ service cloud.firestore {
       
       match /guideContent/{chunkId} {
         allow read: if true;
-        allow create: if request.auth != null && request.resource.data.authorId == request.auth.uid;
-        allow update, delete: if request.auth != null && resource.data.authorId == request.auth.uid;
+        allow write: if request.auth != null;
       }
       
       match /authors/{authorKey} {
         allow read: if true;
-        allow create: if request.auth != null && request.auth.uid in request.resource.data.uids;
-        allow update: if request.auth != null && request.auth.uid in request.resource.data.uids && request.resource.data.uids.hasAll(resource.data.uids);
+        allow write: if request.auth != null;
       }
       
       match /meta/{metaDocId} {
@@ -39,39 +38,43 @@ service cloud.firestore {
       
       match /notes/{noteId} {
         allow read: if true;
-        allow create: if request.auth != null && request.resource.data.authorId == request.auth.uid;
+        allow create: if request.auth != null;
         allow update, delete: if request.auth != null && (
           resource.data.authorId == request.auth.uid || 
           !('authorId' in resource.data) ||
+          resource.data.authorId == null ||
           isLinkedAuthor(tripCode, resource.data.get('authorKey', null), resource.data.get('authorName', null))
         );
       }
       
       match /bookmarks/{bookmarkId} {
         allow read: if true;
-        allow create: if request.auth != null && request.resource.data.authorId == request.auth.uid;
+        allow create: if request.auth != null;
         allow update, delete: if request.auth != null && (
           resource.data.authorId == request.auth.uid || 
           !('authorId' in resource.data) ||
+          resource.data.authorId == null ||
           isLinkedAuthor(tripCode, resource.data.get('authorKey', null), resource.data.get('authorName', null))
         );
       }
       
       match /files/{fileId} {
         allow read: if true;
-        allow create: if request.auth != null && request.resource.data.authorId == request.auth.uid;
+        allow create: if request.auth != null;
         allow update, delete: if request.auth != null && (
           resource.data.authorId == request.auth.uid || 
           !('authorId' in resource.data) ||
+          resource.data.authorId == null ||
           isLinkedAuthor(tripCode, resource.data.get('authorKey', null), resource.data.get('authorName', null))
         );
         
         match /chunks/{chunkId} {
           allow read: if true;
-          allow create: if request.auth != null && request.resource.data.authorId == request.auth.uid;
+          allow create: if request.auth != null;
           allow update, delete: if request.auth != null && (
             resource.data.authorId == request.auth.uid || 
             !('authorId' in resource.data) ||
+            resource.data.authorId == null ||
             isLinkedAuthor(tripCode, resource.data.get('authorKey', null), resource.data.get('authorName', null))
           );
         }

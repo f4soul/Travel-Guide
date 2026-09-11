@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { db } from '../lib/firebase';
+import { auth, db } from '../lib/firebase';
 import { doc, setDoc, getDoc, deleteDoc, collection, onSnapshot, query } from 'firebase/firestore';
 import { useAppStore } from './useAppStore';
 
@@ -43,7 +43,8 @@ export const useLibraryStore = create<LibraryState>()(
 
     updateGuideContent: async (tripCode: string, markdownText: string) => {
       const state = useAppStore.getState();
-      if (!state.userUid) throw new Error("No user UID");
+      const currentUid = auth.currentUser?.uid || state.userUid;
+      if (!currentUid) throw new Error("No user UID");
 
       const infoRef = doc(db, 'trips', tripCode, 'meta', 'info');
       const infoDoc = await getDoc(infoRef);
@@ -59,7 +60,7 @@ export const useLibraryStore = create<LibraryState>()(
         const chunkRef = doc(db, 'trips', tripCode, 'guideContent', c.toString());
         await setDoc(chunkRef, { 
           data: markdownText.substring(c * chunkSize, (c + 1) * chunkSize),
-          authorId: state.userUid,
+          authorId: currentUid,
           updatedAt: Date.now()
         });
       }
@@ -77,7 +78,8 @@ export const useLibraryStore = create<LibraryState>()(
 
     uploadGuideContent: async (tripCode: string, markdownText: string) => {
       const state = useAppStore.getState();
-      if (!state.userUid) throw new Error("No user UID");
+      const currentUid = auth.currentUser?.uid || state.userUid;
+      if (!currentUid) throw new Error("No user UID");
 
       // Limit chunk size to 350,000 characters to stay safely below Firestore 1MB byte limit for UTF-8 Cyrillic
       const chunkSize = 350000;
@@ -87,7 +89,7 @@ export const useLibraryStore = create<LibraryState>()(
         const chunkRef = doc(db, 'trips', tripCode, 'guideContent', c.toString());
         await setDoc(chunkRef, { 
           data: markdownText.substring(c * chunkSize, (c + 1) * chunkSize),
-          authorId: state.userUid,
+          authorId: currentUid,
           updatedAt: Date.now()
         });
       }

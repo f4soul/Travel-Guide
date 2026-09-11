@@ -385,6 +385,7 @@ function App() {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (user) {
         setUserUid(user.uid);
+        setAuthReady(true);
       } else {
         setUserUid(null);
         signInAnonymously(auth).catch((error) => {
@@ -394,9 +395,9 @@ function App() {
               showToast('Ошибка: включите Anonymous Auth в Firebase Console');
             });
           }
+          setAuthReady(true);
         });
       }
-      setAuthReady(true);
     });
     return unsubscribe;
   }, [setAuthReady, setUserUid]);
