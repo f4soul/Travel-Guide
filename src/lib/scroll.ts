@@ -4,7 +4,7 @@ export const scrollToAndHighlight = (target: string | HTMLElement, offset = 120)
     let el: HTMLElement | null = null;
     
     if (typeof target === 'string') {
-      el = document.getElementById(target);
+      el = document.getElementById(target) || (document.querySelector(`[data-legacy-id="${target}"]`) as HTMLElement | null);
     } else {
       el = target;
       // Stale reference check

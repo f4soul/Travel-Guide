@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useDataStore, Note, Attachment } from '../../store/useDataStore';
@@ -7,8 +7,9 @@ import { useGeolocation } from '../../hooks/useGeolocation';
 import { useAppStore } from '../../store/useAppStore';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import { vibrate } from '../../lib/haptics';
-import { Trash2, Pencil, ChevronRight, MessageSquare, Paperclip, Loader2, X, MapPin, Map } from 'lucide-react';
+import { Trash2, Pencil, ChevronRight, MessageSquare, Paperclip, Loader2, X, MapPin, Map as MapIcon, BookOpen, Clock } from 'lucide-react';
 import { showToast } from '../../lib/toast';
+import { scrollToAndHighlight } from '../../lib/scroll';
 
 const ruPluralRules = new Intl.PluralRules('ru-RU');
 
@@ -38,7 +39,15 @@ const formatNoteTime = (timestamp: number) => {
 
 export const NotesPanel = () => {
   const { notes, addNote, updateNote, deleteNote, uploadFileChunked, getFileData } = useDataStore();
-  const { activeNoteSection, openNoteThread, pendingNoteLocation, setPendingNoteLocation, setIsSelectingLocation, setActivePanel } = useUiStore();
+  const { 
+    activeNoteSection, 
+    openNoteThread, 
+    pendingNoteLocation, 
+    setPendingNoteLocation, 
+    setIsSelectingLocation, 
+    setActivePanel,
+    headers 
+  } = useUiStore();
   const { userUid, userName, userColor } = useAppStore();
 
   const prevActiveSectionRef = useRef(activeNoteSection);
@@ -104,8 +113,6 @@ export const NotesPanel = () => {
   }, [pendingNoteLocation, setPendingNoteLocation]);
   const { locate: fetchLocation, isLocating: isFetchingLocation } = useGeolocation();
   const [showLocationMenu, setShowLocationMenu] = useState(false);
-
-  const isPushed = !!activeNoteSection;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -251,90 +258,316 @@ export const NotesPanel = () => {
     }
   };
 
-  // Grouped Notes for List Screen
-  const groupedNotes = notes.reduce((acc, note) => {
-    if (!acc[note.sectionId]) {
-      acc[note.sectionId] = { title: note.title, count: 0, latestTime: 0, lastNoteText: '', attachmentsCount: 0 };
-    }
-    acc[note.sectionId].count++;
-    if (note.createdAt > acc[note.sectionId].latestTime) {
-      acc[note.sectionId].latestTime = note.createdAt;
-      acc[note.sectionId].lastNoteText = note.text;
-      acc[note.sectionId].attachmentsCount = note.attachments?.length || 0;
-    }
-    return acc;
-  }, {} as Record<string, { title: string, count: number, latestTime: number, lastNoteText: string, attachmentsCount: number }>);
+  const handleNavigateToSection = (sectionId: string) => {
+    setActivePanel(null);
+    scrollToAndHighlight(sectionId, 100);
+  };
 
-  const sections = Object.entries(groupedNotes)
-    .sort((a, b) => b[1].latestTime - a[1].latestTime);
+  const [sortOrder, setSortOrder] = useState<'guide' | 'recent'>('guide');
+
+  // Hierarchy map (Breadcrumbs and Order Index) based on guide headers
+  interface SectionHierarchyInfo {
+    index: number;
+    breadcrumb: string;
+    level: number;
+  }
+
+  const hierarchyMap = useMemo(() => {
+    const map = new Map<string, SectionHierarchyInfo>();
+
+    headers.forEach((h, idx) => {
+      const ancestors: string[] = [];
+      let currentLevel = h.level;
+      for (let j = idx - 1; j >= 0; j--) {
+        if (headers[j].level < currentLevel) {
+          ancestors.unshift(headers[j].title);
+          currentLevel = headers[j].level;
+          if (currentLevel === 1) break;
+        }
+      }
+
+      const info: SectionHierarchyInfo = {
+        index: idx,
+        breadcrumb: ancestors.join(' › '),
+        level: h.level
+      };
+
+      map.set(h.id, info);
+      map.set(`section-${idx}`, info);
+      map.set(`title:${h.title.trim().toLowerCase()}`, info);
+    });
+
+    return map;
+  }, [headers]);
+
+  // Persistent synchronous cache for section snippets to prevent re-renders & layout shifts
+  const snippetCacheRef = useRef<Map<string, string>>(new Map());
+
+  // Clear cache if guide headers change
+  useEffect(() => {
+    snippetCacheRef.current.clear();
+  }, [headers]);
+
+  // Extract guide text snippet for a given section synchronously
+  const getSectionSnippet = useCallback((sectionId: string): string => {
+    if (snippetCacheRef.current.has(sectionId)) {
+      return snippetCacheRef.current.get(sectionId)!;
+    }
+    if (typeof document === 'undefined') return '';
+    const el = document.getElementById(sectionId) || document.querySelector(`[data-legacy-id="${sectionId}"]`);
+    if (!el) return '';
+
+    let curr = el.nextElementSibling;
+    while (curr) {
+      if (['H1', 'H2', 'H3', 'H4'].includes(curr.tagName)) {
+        break;
+      }
+      const clone = curr.cloneNode(true) as HTMLElement;
+      clone.querySelector('.header-actions')?.remove();
+      const text = clone.textContent?.trim();
+      if (text && text.length > 5) {
+        const clean = text.replace(/\s+/g, ' ');
+        const snippet = clean.length > 130 ? clean.slice(0, 127) + '…' : clean;
+        snippetCacheRef.current.set(sectionId, snippet);
+        return snippet;
+      }
+      curr = curr.nextElementSibling;
+    }
+    snippetCacheRef.current.set(sectionId, '');
+    return '';
+  }, []);
+
+  // Grouped Notes for List Screen
+  const groupedNotes = useMemo(() => {
+    return notes.reduce((acc, note) => {
+      if (!acc[note.sectionId]) {
+        acc[note.sectionId] = { title: note.title, count: 0, latestTime: 0, lastNoteText: '', attachmentsCount: 0 };
+      }
+      acc[note.sectionId].count++;
+      if (note.createdAt > acc[note.sectionId].latestTime) {
+        acc[note.sectionId].latestTime = note.createdAt;
+        acc[note.sectionId].lastNoteText = note.text;
+        acc[note.sectionId].attachmentsCount = note.attachments?.length || 0;
+      }
+      return acc;
+    }, {} as Record<string, { title: string, count: number, latestTime: number, lastNoteText: string, attachmentsCount: number }>);
+  }, [notes]);
+
+  const sections = useMemo(() => {
+    return Object.entries(groupedNotes).sort((a, b) => {
+      if (sortOrder === 'guide') {
+        const infoA = hierarchyMap.get(a[0]) || hierarchyMap.get(`title:${a[1].title.trim().toLowerCase()}`);
+        const infoB = hierarchyMap.get(b[0]) || hierarchyMap.get(`title:${b[1].title.trim().toLowerCase()}`);
+        const idxA = infoA !== undefined ? infoA.index : 999999;
+        const idxB = infoB !== undefined ? infoB.index : 999999;
+        if (idxA !== idxB) return idxA - idxB;
+        return b[1].latestTime - a[1].latestTime;
+      }
+      return b[1].latestTime - a[1].latestTime;
+    });
+  }, [groupedNotes, hierarchyMap, sortOrder]);
 
   const sectionNotes = displaySection
     ? notes.filter(n => n.sectionId === displaySection.id || (displaySection.legacyId && n.sectionId === displaySection.legacyId)).sort((a, b) => a.createdAt - b.createdAt)
     : [];
 
+  const threadHierarchy = displaySection 
+    ? (hierarchyMap.get(displaySection.id) || 
+       (displaySection.legacyId ? hierarchyMap.get(displaySection.legacyId) : undefined) || 
+       hierarchyMap.get(`title:${displaySection.title.trim().toLowerCase()}`))
+    : undefined;
+  const threadBreadcrumb = threadHierarchy?.breadcrumb;
+  const threadSnippet = displaySection 
+    ? (getSectionSnippet(displaySection.id) || (displaySection.legacyId ? getSectionSnippet(displaySection.legacyId) : ''))
+    : '';
+
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (activeNoteSection && messagesContainerRef.current) {
+      messagesContainerRef.current.scrollTop = 0;
+    }
+  }, [activeNoteSection?.id]);
+
   return (
-    <div className={`notes-panel-stack ${isPushed ? 'pushed' : ''}`}>
-      {/* SCREEN 1: Notes List */}
-      <div className="notes-screen-list">
-        {sections.length === 0 ? (
+    <div className="relative w-full h-full overflow-hidden bg-[var(--bg-color)]">
+      <AnimatePresence mode="popLayout" initial={false}>
+        {!activeNoteSection ? (
+          <motion.div
+            key="notes-screen-list"
+            initial={{ opacity: 0, x: -16 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -16 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            className="w-full h-full flex flex-col overflow-hidden bg-[var(--bg-color)]"
+          >
+            {sections.length === 0 ? (
           <div className="text-center py-12 px-4 text-[var(--text-muted)] flex flex-col items-center justify-center h-full">
             <MessageSquare className="w-12 h-12 mb-3 opacity-20" />
             <p className="text-sm font-medium">У вас пока нет заметок</p>
             <p className="text-xs opacity-75 mt-1 max-w-[240px]">Чтобы добавить заметку, нажмите на иконку карандаша около заголовка в тексте.</p>
           </div>
         ) : (
-          <ul className="list-none p-4 m-0 pb-[calc(80px+env(safe-area-inset-bottom,0px))] h-full overflow-y-auto panel-content-scroll flex flex-col gap-3">
-            {sections.map(([sectionId, data]) => {
-              let preview = data.lastNoteText;
-              if (!preview && data.attachmentsCount > 0) {
-                preview = `📎 ${data.attachmentsCount} файл(ов)`;
-              }
-
-              return (
-                <li 
-                  key={sectionId} 
-                  className="bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl overflow-hidden transition-all duration-200 hover:border-[var(--text-muted)] cursor-pointer flex flex-col"
-                  onClick={() => openNoteThread({ id: sectionId, title: data.title })}
+          <>
+            {/* Segmented Control Header */}
+            <div className="px-4 pt-3 pb-2 flex items-center justify-between gap-2 shrink-0 border-b border-[var(--border-color)]/40 bg-[var(--bg-color)]">
+              <div className="inline-flex p-1 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl gap-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setSortOrder('guide')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all cursor-pointer border-none ${
+                    sortOrder === 'guide'
+                      ? 'bg-[var(--bg-color)] text-[var(--accent-color)] font-semibold shadow-xs'
+                      : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-color)] font-medium'
+                  }`}
                 >
-                  <div className="flex flex-col p-4 cursor-pointer gap-2">
-                    <div className="flex justify-between items-start gap-2">
-                      <h4 className="font-bold text-[15px] leading-tight m-0 text-[var(--text-color)] flex-1 min-w-0 truncate">
-                        {data.title}
-                      </h4>
-                      <ChevronRight className="w-4 h-4 text-[var(--text-muted)] shrink-0 mt-0.5" />
-                    </div>
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span>По гиду</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSortOrder('recent')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all cursor-pointer border-none ${
+                    sortOrder === 'recent'
+                      ? 'bg-[var(--bg-color)] text-[var(--accent-color)] font-semibold shadow-xs'
+                      : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-color)] font-medium'
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Недавние</span>
+                </button>
+              </div>
 
-                    {preview && (
-                      <p className="text-xs text-[var(--text-muted)] m-0 truncate leading-normal">
-                        {preview}
-                      </p>
-                    )}
+              <span className="text-[11px] text-[var(--text-muted)] font-medium whitespace-nowrap">
+                {pluralizeRu(sections.length, 'раздел', 'раздела', 'разделов')}
+              </span>
+            </div>
 
-                    <div className="flex justify-between items-center text-[11px] text-[var(--text-muted)] pt-1 border-t border-[var(--border-color)]/50 mt-1">
-                      <span className="font-medium bg-[var(--bg-color)] px-2 py-0.5 rounded-md border border-[var(--border-color)]">
-                        {data.count} {data.count === 1 ? 'заметка' : data.count > 1 && data.count < 5 ? 'заметки' : 'заметок'}
-                      </span>
-                      <span>
-                        {formatNoteTime(data.latestTime)}
-                      </span>
+            {/* Scrollable List of Sections */}
+            <ul className="list-none p-4 m-0 pb-[calc(80px+env(safe-area-inset-bottom,0px))] flex-1 overflow-y-auto panel-content-scroll flex flex-col gap-3">
+              {sections.map(([sectionId, data]) => {
+                let preview = data.lastNoteText;
+                if (!preview && data.attachmentsCount > 0) {
+                  preview = `📎 ${data.attachmentsCount} файл(ов)`;
+                }
+
+                const hierarchyInfo = hierarchyMap.get(sectionId) || hierarchyMap.get(`title:${data.title.trim().toLowerCase()}`);
+                const breadcrumb = hierarchyInfo?.breadcrumb;
+                const snippet = getSectionSnippet(sectionId);
+
+                return (
+                  <li 
+                    key={sectionId} 
+                    className="shrink-0 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl transition-all duration-200 hover:border-[var(--text-muted)] cursor-pointer flex flex-col group"
+                    onClick={() => openNoteThread({ id: sectionId, title: data.title })}
+                  >
+                    <div className="flex flex-col p-4 gap-2.5">
+                      {/* Breadcrumbs hierarchy path */}
+                      {breadcrumb && (
+                        <div className="text-[11px] font-medium text-[var(--text-muted)] flex items-center gap-1 leading-none tracking-wide min-w-0">
+                          <span className="truncate flex-1 min-w-0">{breadcrumb}</span>
+                        </div>
+                      )}
+
+                      {/* Section Title */}
+                      <div className="flex justify-between items-start gap-2 min-w-0">
+                        <h4 className="font-bold text-[15px] leading-snug m-0 text-[var(--text-color)] group-hover:text-[var(--accent-color)] transition-colors flex-1 min-w-0 break-words">
+                          {data.title}
+                        </h4>
+                        <ChevronRight className="w-4 h-4 text-[var(--text-muted)] shrink-0 mt-0.5 group-hover:translate-x-0.5 transition-transform" />
+                      </div>
+
+                      {/* Guide Text Snippet Quote */}
+                      {snippet && (
+                        <div className="text-[12px] text-[var(--text-muted)] italic leading-relaxed pl-2.5 border-l-2 border-[var(--accent-color)]/60 bg-[var(--bg-color)]/50 py-1.5 pr-2 rounded-r-md break-words line-clamp-3">
+                          «{snippet}»
+                        </div>
+                      )}
+
+                      {/* Last Note Preview */}
+                      {preview && (
+                        <div className="flex items-start gap-2 text-xs text-[var(--text-color)] mt-0.5 min-w-0">
+                          <MessageSquare className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0 mt-0.5" />
+                          <p className="m-0 line-clamp-2 leading-relaxed text-[13px] text-[var(--text-color)]/90 break-words min-w-0 flex-1">
+                            {preview}
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Footer Row */}
+                      <div className="flex justify-between items-center text-[11px] text-[var(--text-muted)] pt-2 border-t border-[var(--border-color)]/50 mt-0.5">
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium bg-[var(--bg-color)] px-2 py-0.5 rounded-md border border-[var(--border-color)] whitespace-nowrap">
+                            {pluralizeRu(data.count, 'заметка', 'заметки', 'заметок')}
+                          </span>
+                          <span className="whitespace-nowrap">
+                            {formatNoteTime(data.latestTime)}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleNavigateToSection(sectionId);
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-[var(--accent-color)] hover:bg-[var(--highlight-bg)] transition-colors border-none bg-transparent cursor-pointer whitespace-nowrap"
+                          title="Перейти к этому месту в путеводителе"
+                        >
+                          <MapPin className="w-3 h-3" />
+                          <span>В путеводитель</span>
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
         )}
-      </div>
+          </motion.div>
+        ) : (
+          <motion.div
+            key={`notes-screen-thread-${displaySection?.id}`}
+            initial={{ opacity: 0, x: 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 20 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            className="w-full h-full flex flex-col overflow-hidden bg-[var(--bg-color)]"
+          >
+            {/* Guide Context Banner in Thread */}
+            {displaySection && (
+            <div className="mx-4 mt-3 mb-1 p-3 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl flex flex-col gap-1.5 shrink-0 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-muted)] min-w-0">
+                  <BookOpen className="w-3.5 h-3.5 text-[var(--accent-color)] shrink-0" />
+                  <span className="truncate">
+                    {threadBreadcrumb ? `${threadBreadcrumb} › ${displaySection.title}` : displaySection.title}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleNavigateToSection(displaySection.id)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium text-[var(--accent-color)] hover:bg-[var(--highlight-bg)] transition-colors border-none bg-transparent cursor-pointer shrink-0"
+                  title="Перейти к этому месту в путеводителе"
+                >
+                  <MapPin className="w-3 h-3" />
+                  <span>В путеводитель</span>
+                </button>
+              </div>
+              {threadSnippet && (
+                <div className="text-[12px] text-[var(--text-muted)] italic leading-relaxed pl-2.5 border-l-2 border-[var(--accent-color)]/60 bg-[var(--bg-color)]/50 py-1 pr-2 rounded-r-md">
+                  «{threadSnippet}»
+                </div>
+              )}
+            </div>
+          )}
 
-      {/* SCREEN 2: Thread View */}
-      <div className="notes-screen-thread">
-        <div className="flex flex-col h-full min-h-0 bg-[var(--bg-color)]">
           {/* Messages Feed */}
-          <div className="flex-1 overflow-y-auto panel-content-scroll overscroll-contain flex flex-col gap-4 p-4 pb-4">
+          <div ref={messagesContainerRef} className="flex-1 overflow-y-auto panel-content-scroll overscroll-contain flex flex-col gap-4 p-4 pb-4">
             {sectionNotes.length === 0 ? (
               <motion.div 
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
                 className="text-center py-10 text-[var(--text-muted)] flex flex-col items-center my-auto"
               >
                 <MessageSquare className="w-12 h-12 mb-3 opacity-20" />
@@ -351,9 +584,10 @@ export const NotesPanel = () => {
                   return (
                     <motion.div 
                       key={note.id} 
-                      initial={{ opacity: 0, y: 10, scale: 0.98 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.2 } }}
+                      layout="position"
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.15 } }}
                       className="flex gap-3 items-start w-full"
                     >
                       {/* Avatar Circle */}
@@ -381,16 +615,17 @@ export const NotesPanel = () => {
                         </div>
                       )}
 
-                      {/* Location Chip */}
+                      {/* Location Chip — Compact single-line row */}
                       {note.location && (
                         <a 
                           href={`https://www.google.com/maps/search/?api=1&query=${note.location.lat},${note.location.lng}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-2 bg-[var(--bg-color)] border border-[var(--border-color)] rounded-lg text-[13px] font-medium text-[var(--text-color)] hover:border-[var(--accent-color)] hover:text-[var(--accent-color)] transition-colors mb-2 w-fit no-underline"
+                          className="inline-flex flex-row items-center gap-1.5 px-2.5 py-1 bg-[var(--bg-color)] hover:bg-[var(--surface-color)] border border-[var(--border-color)] rounded-lg text-xs font-medium text-[var(--text-color)] hover:border-[var(--accent-color)] hover:text-[var(--accent-color)] transition-colors mb-2 max-w-full no-underline group shadow-2xs"
+                          title={note.location.name || "Локация"}
                         >
-                          <MapPin className="w-3.5 h-3.5 text-[var(--accent-color)]" />
-                          <span>{note.location.name || "Локация"}</span>
+                          <MapPin className="w-3.5 h-3.5 text-[var(--accent-color)] shrink-0" />
+                          <span className="truncate">{note.location.name || "Локация"}</span>
                         </a>
                       )}
 
@@ -604,7 +839,7 @@ export const NotesPanel = () => {
                           }}
                           className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors text-left"
                         >
-                          <Map className="w-4 h-4 text-[var(--text-muted)]" />
+                          <MapIcon className="w-4 h-4 text-[var(--text-muted)]" />
                           <span>Выбрать на карте</span>
                         </button>
                       </div>
@@ -622,8 +857,9 @@ export const NotesPanel = () => {
               </button>
             </div>
           </form>
-        </div>
-      </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Lightbox for images */}
       {lightboxImage && createPortal(

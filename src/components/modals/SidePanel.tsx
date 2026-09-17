@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { X, ChevronLeft } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { useUiStore } from '../../store/useUiStore';
 import { useIsDesktop } from '../../hooks/useIsDesktop';
 
@@ -88,17 +89,35 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
       <div ref={panelRef} className={`side-panel ${isOpen ? 'is-open' : ''}`}>
         
         <div className="flex items-center justify-between px-6 h-[var(--header-height)] border-b border-[var(--border-color)] bg-[var(--bg-color)] rounded-t-[20px] md:rounded-none shrink-0">
-          {activePanel === 'notes' && activeNoteSection ? (
-            <button 
-              onClick={() => openNotesList()}
-              className="flex items-center gap-1.5 bg-transparent border-none text-[var(--text-color)] p-0 cursor-pointer hover:opacity-80 transition-opacity font-semibold text-[18px] leading-none"
-            >
-              <ChevronLeft className="w-6 h-6 -ml-2 shrink-0" />
-              <span className="truncate max-w-[200px] md:max-w-[280px]">{activeNoteSection.title}</span>
-            </button>
-          ) : (
-            <h2 className="text-[18px] font-bold m-0 text-[var(--text-color)] leading-none">{title}</h2>
-          )}
+          <div className="flex items-center min-w-0 flex-1 mr-2 overflow-hidden">
+            <AnimatePresence mode="wait" initial={false}>
+              {activePanel === 'notes' && activeNoteSection ? (
+                <motion.button 
+                  key="thread-title"
+                  initial={{ opacity: 0, x: 8 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: 8 }}
+                  transition={{ duration: 0.15, ease: 'easeOut' }}
+                  onClick={() => openNotesList()}
+                  className="flex items-center gap-1.5 bg-transparent border-none text-[var(--text-color)] p-0 cursor-pointer hover:opacity-80 transition-opacity font-semibold text-[18px] leading-none min-w-0 max-w-full text-left"
+                >
+                  <ChevronLeft className="w-6 h-6 -ml-2 shrink-0 text-[var(--accent-color)]" />
+                  <span className="truncate">{activeNoteSection.title}</span>
+                </motion.button>
+              ) : (
+                <motion.h2 
+                  key="panel-title"
+                  initial={{ opacity: 0, x: -8 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -8 }}
+                  transition={{ duration: 0.15, ease: 'easeOut' }}
+                  className="text-[18px] font-bold m-0 text-[var(--text-color)] leading-none truncate"
+                >
+                  {title}
+                </motion.h2>
+              )}
+            </AnimatePresence>
+          </div>
           <button 
             onClick={() => closePanel()}
             aria-label="Закрыть панель"

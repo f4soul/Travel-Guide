@@ -172,21 +172,29 @@
     text-underline-offset: 4px;
   }
   .markdown-body blockquote {
-    margin: 1.5em 0;
-    padding: 0 0 0 1.25em;
-    border-left: 4px solid var(--border-color);
-    background: transparent;
-    color: var(--text-muted);
-    font-style: italic;
-    font-size: 1.25em;
+    margin-top: 1.25em;
+    margin-bottom: 1.5em;
+    padding: 12px 18px;
+    border-left: 4px solid var(--accent-color);
+    background: var(--surface-color);
+    border-radius: 0 10px 10px 0;
+    color: var(--text-color);
+    font-size: 0.95em;
+    line-height: 1.65;
+  }
+  .markdown-body blockquote > p:last-child {
+    margin-bottom: 0;
   }
   .markdown-body table {
     font-variant-numeric: tabular-nums;
     width: 100%;
-    table-layout: fixed;
+    table-layout: auto;
     border-collapse: collapse;
-    margin: 0;
+    margin-top: 1.25em;
+    margin-bottom: 1.5em;
     font-size: 0.9em;
+    display: block;
+    overflow-x: auto;
   }
   .markdown-body th, .markdown-body td {
     padding: 12px;
@@ -213,16 +221,40 @@
   .markdown-body pre {
     overflow-x: auto;
     background: var(--surface-color);
-    padding: 16px;
-    border-radius: 8px;
+    padding: 14px 18px;
+    border-radius: 10px;
     border: 1px solid var(--border-color);
+    margin-top: 1.25em;
+    margin-bottom: 1.5em;
+    line-height: 1.6;
+  }
+  .markdown-body pre code {
+    background: transparent;
+    padding: 0;
+    border-radius: 0;
+    border: none;
+    font-size: 0.9em;
+    color: inherit;
+    white-space: pre-wrap;
+    word-break: break-word;
   }
   .markdown-body img {
     max-width: 100%;
     height: auto;
-    border-radius: 8px;
+    border-radius: 10px;
     display: block;
-    margin: 1.25em auto;
+    margin: 1.5em auto;
+  }
+  .markdown-body li > p {
+    margin-bottom: 0.5em;
+  }
+  .markdown-body li > p:last-child {
+    margin-bottom: 0;
+  }
+  .markdown-body figure,
+  .markdown-body details {
+    margin-top: 1.25em;
+    margin-bottom: 1.5em;
   }
 
   /* Header Actions (Bookmark/Note buttons inside content) */
@@ -283,46 +315,6 @@
       box-shadow: 0 1px 3px rgba(0,0,0,0.1);
   }
   .action-btn svg { width: 18px; height: 18px; }
-
-  /* Notes Panel Stack Transitions (Matching Legacy) */
-  .notes-panel-stack {
-      position: relative;
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-  }
-
-  .notes-screen-list,
-  .notes-screen-thread {
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      display: flex;
-      flex-direction: column;
-      width: 100%;
-      height: 100%;
-      transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
-      background-color: var(--bg-color);
-  }
-
-  .notes-screen-list {
-      transform: translateX(0);
-  }
-
-  .notes-screen-thread {
-      transform: translateX(100%);
-      z-index: 1;
-  }
-
-  .notes-panel-stack.pushed .notes-screen-list {
-      transform: translateX(-30%);
-  }
-
-  .notes-panel-stack.pushed .notes-screen-thread {
-      transform: translateX(0);
-  }
 
   /* Search Highlight Flash Animation */
   @keyframes searchFlash {
@@ -703,8 +695,8 @@ body.mobile-modal-open {
 .gm-style-cc {
   margin-bottom: 0 !important;
 }
-a[href^="https://maps.google.com/maps"],
-a[href^="https://www.google.com/maps"],
+.gm-style a[href^="https://maps.google.com/maps"],
+.gm-style a[href^="https://www.google.com/maps"],
 .gm-style > div:nth-child(2) > a {
   display: block !important;
   transform: none !important;

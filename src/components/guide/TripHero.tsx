@@ -78,7 +78,7 @@ export const TripHero = React.memo(({ tripInfo, estimatedTime, firstH1Title }: T
   const showCountdown = countdown.state !== 'unknown' && countdown.label.length > 0;
 
   return (
-    <div className="w-full max-w-[600px] mx-auto px-4 sm:px-5 pt-3 pb-1">
+    <div className="w-full max-w-[600px] md:max-w-[800px] mx-auto px-4 sm:px-5 md:px-[60px] pt-3 pb-1">
       <motion.section
         aria-label="Карточка поездки"
         initial={shouldReduceMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 8 }}
