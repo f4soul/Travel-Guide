@@ -53,16 +53,13 @@ export const useUiStore = create<UiState>((set) => ({
   openNoteThread: (section) => set({ activePanel: 'notes', activeNoteSection: section }),
   openNotesList: () => {
     if (typeof window !== 'undefined' && window.history.state?.panel === 'note-thread') {
-      (window as any).__PROGRAMMATIC_BACK__ = true;
-      window.history.back();
-    } else {
-      set({ activePanel: 'notes', activeNoteSection: null });
+      window.history.replaceState(null, '');
     }
+    set({ activePanel: 'notes', activeNoteSection: null });
   },
   closePanel: () => {
     if (typeof window !== 'undefined' && window.history.state?.panel === 'note-thread') {
-      (window as any).__PROGRAMMATIC_BACK__ = true;
-      window.history.back();
+      window.history.replaceState(null, '');
     }
     set({ activePanel: null });
     // Clean up activeNoteSection after panel slide-down animation (300ms) completes to prevent flashing notes list

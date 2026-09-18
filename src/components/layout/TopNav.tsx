@@ -124,7 +124,7 @@ export const TopNav = () => {
 
   return (
     <>
-      <header className="fixed top-0 left-0 right-0 h-[var(--header-height)] pt-[env(safe-area-inset-top,0px)] transform-gpu bg-[var(--bg-color)] border-b border-[var(--border-color)] flex items-center justify-between px-4 md:px-6 z-[201] md:left-[100px]">
+      <header className="fixed top-0 left-0 right-0 h-[var(--header-height)] pt-[env(safe-area-inset-top,0px)] transform-gpu bg-[var(--bg-color)] border-b border-[var(--border-color)] flex items-center justify-between px-4 md:px-6 z-[100] md:z-[99] md:left-[100px]">
         {/* Left Side: Title and Desktop Badges */}
         <div className="flex items-center gap-2 min-w-0 flex-1 md:flex-initial">
           <h1 className="text-[19px] md:text-[20px] font-bold tracking-[-0.025em] m-0 text-[var(--text-color)] truncate">

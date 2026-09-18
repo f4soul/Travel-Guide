@@ -40,6 +40,11 @@ window.addEventListener('error', (e) => {
   }
 });
 
+// Set history scrollRestoration to manual to prevent browsers from hijacking scroll position during navigation/popstate
+if (typeof window !== 'undefined' && 'scrollRestoration' in window.history) {
+  window.history.scrollRestoration = 'manual';
+}
+
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
   <React.StrictMode>
     <App />

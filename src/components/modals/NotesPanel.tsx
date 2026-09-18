@@ -786,11 +786,13 @@ export const NotesPanel = () => {
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               onFocus={() => {
-                // Fix for iOS Safari PWA scroll jumping
-                setTimeout(() => {
-                  window.scrollTo(0, 0);
-                  document.body.scrollTop = 0;
-                }, 50);
+                // Fix for iOS Safari PWA scroll jumping (mobile only)
+                if (!isDesktop && typeof window !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent)) {
+                  setTimeout(() => {
+                    window.scrollTo(0, 0);
+                    document.body.scrollTop = 0;
+                  }, 50);
+                }
               }}
               placeholder="Новая заметка..."
               autoCapitalize="sentences"

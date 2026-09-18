@@ -145,6 +145,11 @@ export const MiniMap = () => {
   // Handle mobile scroll visibility (auto-hide after 1500ms of inactivity)
   useEffect(() => {
     const handleScroll = () => {
+      // Do not update or flash minimap when mobile modal is locking body scroll
+      if (typeof document !== 'undefined' && document.body.classList.contains('mobile-modal-open')) {
+        return;
+      }
+
       setGeometry((prev) => ({ ...prev, scrollTop: window.scrollY }));
       setIsScrolledVisible(true);
 

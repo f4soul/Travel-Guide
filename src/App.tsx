@@ -33,6 +33,7 @@ import { UserNamePromptModal } from './components/modals/UserNamePromptModal';
 import { GeolocationPermissionPrompt } from './components/modals/GeolocationPermissionPrompt';
 import { useMobileGestures } from './hooks/useMobileGestures';
 import { useIsDesktop } from './hooks/useIsDesktop';
+import { useLayoutScrollAnchor } from './hooks/useLayoutScrollAnchor';
 
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -53,9 +54,14 @@ const generateTripCode = () => {
 function App() {
   useMobileGestures();
   const isDesktop = useIsDesktop();
+  useLayoutScrollAnchor();
   
   // Sync visual viewport height to a CSS variable to fix iOS Safari dvh bugs with keyboard
   useEffect(() => {
+    if ('scrollRestoration' in window.history) {
+      window.history.scrollRestoration = 'manual';
+    }
+
     const updateVvHeight = () => {
       const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
       document.documentElement.style.setProperty('--vv-height', `${vh}px`);
@@ -222,21 +228,17 @@ function App() {
   }, [isAuthReady, libraryCode]);
 
   useEffect(() => {
-    if (activeNoteSection) {
+    // Only manage browser history on mobile touch devices (for Android hardware back button / iOS edge gestures)
+    // On desktop, the side panel is a docked workspace tool that should NEVER touch browser history or trigger scroll jumps
+    if (!isDesktop && activeNoteSection) {
       window.history.pushState({ panel: 'note-thread' }, '');
     }
 
     const handlePopState = (e: PopStateEvent) => {
-      if (!e.state || e.state.panel !== 'note-thread') {
-        const currentNoteSection = useUiStore.getState().activeNoteSection;
-        if (currentNoteSection) {
-          if ((window as any).__PROGRAMMATIC_BACK__) {
-            (window as any).__PROGRAMMATIC_BACK__ = false;
-            // Only clear activeNoteSection immediately if panel remains open; otherwise closePanel handles it after transition
-            if (useUiStore.getState().activePanel === 'notes') {
-              useUiStore.getState().setActiveNoteSection(null);
-            }
-          } else {
+      if (!isDesktop) {
+        if (!e.state || e.state.panel !== 'note-thread') {
+          const currentNoteSection = useUiStore.getState().activeNoteSection;
+          if (currentNoteSection) {
             document.body.classList.add('disable-transitions');
             useUiStore.getState().setActiveNoteSection(null);
             setTimeout(() => {
@@ -251,7 +253,7 @@ function App() {
     return () => {
       window.removeEventListener('popstate', handlePopState);
     };
-  }, [activeNoteSection]);
+  }, [activeNoteSection, isDesktop]);
 
 
 
@@ -566,7 +568,7 @@ function App() {
             )}
             <main 
               style={{ paddingTop: tripCode ? 'var(--header-height)' : 0 }} 
-              className={tripCode ? `w-full max-w-full relative transition-[padding-left,padding-right] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] md:pl-[100px] md:pr-[64px] ${activePanel !== null ? 'lg:pl-[460px] lg:pr-[64px]' : 'lg:pl-[100px] lg:pr-0'}` : 'w-full max-w-full relative'}
+              className={tripCode ? `w-full max-w-full relative md:pl-[100px] md:pr-[64px] ${activePanel !== null ? 'lg:pl-[460px]' : 'lg:pl-[100px]'}` : 'w-full max-w-full relative'}
             >
               {updateAvailable && (
                 <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[200] bg-[var(--surface-color)] border border-[var(--accent-color)] text-[var(--text-color)] px-4 py-3 rounded-xl shadow-lg flex items-center gap-4">

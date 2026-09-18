@@ -19,6 +19,12 @@ export const useScrollProgress = (): ScrollProgressData => {
     let rafId: number | null = null;
 
     const updateScrollProgress = () => {
+      // Avoid resetting progress during mobile body lock when scrollY temporarily becomes 0
+      if (typeof document !== 'undefined' && document.body.classList.contains('mobile-modal-open')) {
+        rafId = null;
+        return;
+      }
+
       const scrollTop = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
       const scrollHeight = document.documentElement.scrollHeight || document.body.scrollHeight || 0;
       const clientHeight = window.innerHeight || document.documentElement.clientHeight || 0;

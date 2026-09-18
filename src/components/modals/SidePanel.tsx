@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react';
 import { X, ChevronLeft, BookOpen, Clock } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
 import { useUiStore } from '../../store/useUiStore';
 import { useDataStore } from '../../store/useDataStore';
 import { useIsDesktop } from '../../hooks/useIsDesktop';
@@ -124,77 +123,73 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
           }}
         >
           <div className="flex items-center min-w-0 flex-1 mr-2 overflow-hidden">
-            <AnimatePresence mode="wait" initial={false}>
-              {activeNoteSection ? (
-                <motion.button 
-                  key="thread-back-button"
-                  initial={{ opacity: 0, x: 8 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: 8 }}
-                  transition={{ duration: 0.15, ease: 'easeOut' }}
-                  onClick={() => openNotesList()}
-                  className="flex items-center gap-1 bg-transparent border-none text-[var(--accent-color)] p-0 cursor-pointer hover:opacity-80 transition-opacity font-semibold text-[15px] leading-none min-w-0 text-left"
-                  title="Вернуться к списку заметок"
-                >
-                  <ChevronLeft className="w-5 h-5 -ml-1 shrink-0 text-[var(--accent-color)]" />
-                  <span>Заметки</span>
-                </motion.button>
-              ) : isDesktop && activePanel === 'notes' ? (
-                <motion.div
-                  key="desktop-notes-header"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.15 }}
-                  className="flex items-center justify-between w-full min-w-0"
-                >
-                  <div className="inline-flex p-0.5 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-lg gap-0.5 text-xs shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setNotesSortOrder('guide')}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs transition-all cursor-pointer border-none ${
-                        notesSortOrder === 'guide'
-                          ? 'bg-[var(--bg-color)] text-[var(--accent-color)] font-semibold shadow-xs'
-                          : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-color)] font-medium'
-                      }`}
-                    >
-                      <BookOpen className="w-3.5 h-3.5" />
-                      <span>По гиду</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setNotesSortOrder('recent')}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs transition-all cursor-pointer border-none ${
-                        notesSortOrder === 'recent'
-                          ? 'bg-[var(--bg-color)] text-[var(--accent-color)] font-semibold shadow-xs'
-                          : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-color)] font-medium'
-                      }`}
-                    >
-                      <Clock className="w-3.5 h-3.5" />
-                      <span>Недавние</span>
-                    </button>
-                  </div>
+            {isDesktop && activePanel === 'notes' && !activeNoteSection ? (
+              <div className="flex items-center justify-between w-full min-w-0">
+                <div className="inline-flex p-0.5 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-lg gap-0.5 text-xs shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setNotesSortOrder('guide')}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs transition-all cursor-pointer border-none ${
+                      notesSortOrder === 'guide'
+                        ? 'bg-[var(--bg-color)] text-[var(--accent-color)] font-semibold shadow-xs'
+                        : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-color)] font-medium'
+                    }`}
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                    <span>По гиду</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNotesSortOrder('recent')}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs transition-all cursor-pointer border-none ${
+                      notesSortOrder === 'recent'
+                        ? 'bg-[var(--bg-color)] text-[var(--accent-color)] font-semibold shadow-xs'
+                        : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-color)] font-medium'
+                    }`}
+                  >
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>Недавние</span>
+                  </button>
+                </div>
 
-                  <span className="text-[11px] text-[var(--text-muted)] font-medium whitespace-nowrap ml-2">
-                    {pluralizeRu(notesSectionsCount, 'раздел', 'раздела', 'разделов')}
-                  </span>
-                </motion.div>
-              ) : (
-                <motion.h2 
-                  key="panel-title"
-                  initial={{ opacity: 0, x: -8 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: -8 }}
-                  transition={{ duration: 0.15, ease: 'easeOut' }}
-                  className="text-[17px] md:text-[15px] font-bold m-0 text-[var(--text-color)] leading-none truncate flex items-center gap-2"
+                <span className="text-[11px] text-[var(--text-muted)] font-medium whitespace-nowrap ml-2">
+                  {pluralizeRu(notesSectionsCount, 'раздел', 'раздела', 'разделов')}
+                </span>
+              </div>
+            ) : activePanel === 'notes' ? (
+              /* Notes Header (Mobile and Desktop Thread): Stable persistent label with smooth chevron reveal, zero unmount flicker */
+              <button
+                type="button"
+                onClick={activeNoteSection ? () => openNotesList() : undefined}
+                disabled={!activeNoteSection}
+                className={`flex items-center gap-1 bg-transparent border-none p-0 text-left transition-colors duration-200 min-w-0 ${
+                  activeNoteSection 
+                    ? 'cursor-pointer text-[var(--accent-color)] hover:opacity-80 active:opacity-70' 
+                    : 'cursor-default text-[var(--text-color)] pointer-events-none'
+                }`}
+                title={activeNoteSection ? 'Вернуться к списку заметок' : undefined}
+              >
+                <div 
+                  className={`transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] overflow-hidden flex items-center shrink-0 ${
+                    activeNoteSection ? 'w-5 opacity-100 -ml-1 mr-0.5' : 'w-0 opacity-0 ml-0 mr-0'
+                  }`}
+                  aria-hidden={!activeNoteSection}
                 >
-                  <span>{displayTitle}</span>
-                  {isDesktop && activePanel === 'bookmarks' && bookmarksCount > 0 && (
-                    <span className="text-[12px] font-normal text-[var(--text-muted)]">· {bookmarksCount}</span>
-                  )}
-                </motion.h2>
-              )}
-            </AnimatePresence>
+                  <ChevronLeft className="w-5 h-5 shrink-0 text-[var(--accent-color)]" />
+                </div>
+                <h2 className="text-[17px] md:text-[15px] font-bold m-0 leading-none truncate flex items-center gap-2">
+                  <span>Заметки</span>
+                </h2>
+              </button>
+            ) : (
+              /* Other Panels: Toc, Bookmarks, Search, Map, Weather */
+              <h2 className="text-[17px] md:text-[15px] font-bold m-0 text-[var(--text-color)] leading-none truncate flex items-center gap-2">
+                <span>{displayTitle}</span>
+                {isDesktop && activePanel === 'bookmarks' && bookmarksCount > 0 && (
+                  <span className="text-[12px] font-normal text-[var(--text-muted)]">· {bookmarksCount}</span>
+                )}
+              </h2>
+            )}
           </div>
           <button 
             onClick={() => closePanel()}
