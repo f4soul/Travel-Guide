@@ -1,38 +1,54 @@
 import { useEffect, useRef } from 'react';
-import { X, ChevronLeft } from 'lucide-react';
+import { X, ChevronLeft, BookOpen, Clock } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useUiStore } from '../../store/useUiStore';
+import { useDataStore } from '../../store/useDataStore';
 import { useIsDesktop } from '../../hooks/useIsDesktop';
+import { useScrollLock } from '../../hooks/useScrollLock';
 
 interface SidePanelProps {
   title: string;
   children: React.ReactNode;
 }
 
+const pluralizeRu = (n: number, one: string, few: string, many: string) => {
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 19) return `${n} ${many}`;
+  if (mod10 === 1) return `${n} ${one}`;
+  if (mod10 >= 2 && mod10 <= 4) return `${n} ${few}`;
+  return `${n} ${many}`;
+};
+
 export const SidePanel = ({ title, children }: SidePanelProps) => {
-  const { activePanel, closePanel, openNotesList, activeNoteSection } = useUiStore();
+  const { 
+    activePanel, 
+    closePanel, 
+    openNotesList, 
+    activeNoteSection, 
+    notesSortOrder, 
+    setNotesSortOrder, 
+    notesSectionsCount 
+  } = useUiStore();
+  const bookmarksCount = useDataStore((s) => s.bookmarks.length);
   const isOpen = activePanel !== null;
   const isDesktop = useIsDesktop();
   const panelRef = useRef<HTMLDivElement>(null);
   const justOpenedRef = useRef<boolean>(false);
 
-  // Prevent background scrolling only for the mobile bottom sheet.
-  useEffect(() => {
-    if (isOpen && !isDesktop) {
-      document.body.style.overflow = 'hidden';
-      document.documentElement.style.overflow = 'hidden';
-      document.body.classList.add('mobile-modal-open');
-    } else {
-      document.body.style.overflow = '';
-      document.documentElement.style.overflow = '';
-      document.body.classList.remove('mobile-modal-open');
-    }
-    return () => {
-      document.body.style.overflow = '';
-      document.documentElement.style.overflow = '';
-      document.body.classList.remove('mobile-modal-open');
-    };
-  }, [isOpen, isDesktop]);
+  // Keep last active content & title during closing animation to prevent blank screen or title jump
+  const lastChildrenRef = useRef<React.ReactNode>(children);
+  if (children) {
+    lastChildrenRef.current = children;
+  }
+  const lastTitleRef = useRef<string>(title);
+  if (title) {
+    lastTitleRef.current = title;
+  }
+  const displayTitle = title || lastTitleRef.current;
+
+  // Prevent background scrolling for the mobile bottom sheet
+  useScrollLock(isOpen && !isDesktop);
 
   // Desktop panels retain the legacy behavior: clicking outside closes the panel.
   useEffect(() => {
@@ -47,6 +63,9 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
         justOpenedRef.current = false;
         return;
       }
+      // On desktop pushed layout (>= 1024px), the panel is docked side-by-side with reading content.
+      // Do not auto-close on text clicks so user can freely read and consult notes concurrently.
+      if (typeof window !== 'undefined' && window.innerWidth >= 1024) return;
       if (!isDesktop) return;
       const target = event.target as Node;
       const element = event.target as Element;
@@ -75,35 +94,91 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
 
   return (
     <>
-      {/* Overlay */}
+      {/* Overlay: only on mobile (<768px) and portrait tablets (<1024px). On lg: (>=1024px) content is pushed smoothly without overlay */}
       <div 
         className={`
           fixed inset-0 bg-black/50 backdrop-blur-[2px] z-[200] transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]
-          ${isOpen ? 'opacity-100 visible' : 'opacity-0 invisible'}
-          md:bg-transparent md:backdrop-blur-none md:pointer-events-none md:z-[99]
+          ${isOpen ? 'opacity-100 visible' : 'opacity-0 invisible pointer-events-none'}
+          md:z-[98] md:bg-black/20 md:backdrop-blur-none
+          lg:hidden
         `}
+        style={{ touchAction: 'none' }}
+        onTouchMove={(e) => {
+          if (isOpen) {
+            e.preventDefault();
+          }
+        }}
         onClick={() => closePanel()}
       />
 
       {/* Panel Container */}
       <div ref={panelRef} className={`side-panel ${isOpen ? 'is-open' : ''}`}>
         
-        <div className="flex items-center justify-between px-6 h-[var(--header-height)] border-b border-[var(--border-color)] bg-[var(--bg-color)] rounded-t-[20px] md:rounded-none shrink-0">
+        <div 
+          className="flex items-center justify-between px-4 md:px-5 h-[var(--header-height)] md:h-[56px] border-b border-[var(--border-color)] bg-[var(--bg-color)] rounded-t-[20px] md:rounded-none shrink-0"
+          style={{ touchAction: 'none' }}
+          onTouchMove={(e) => {
+            if (!isDesktop) {
+              e.preventDefault();
+            }
+          }}
+        >
           <div className="flex items-center min-w-0 flex-1 mr-2 overflow-hidden">
             <AnimatePresence mode="wait" initial={false}>
-              {activePanel === 'notes' && activeNoteSection ? (
+              {activeNoteSection ? (
                 <motion.button 
-                  key="thread-title"
+                  key="thread-back-button"
                   initial={{ opacity: 0, x: 8 }}
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: 8 }}
                   transition={{ duration: 0.15, ease: 'easeOut' }}
                   onClick={() => openNotesList()}
-                  className="flex items-center gap-1.5 bg-transparent border-none text-[var(--text-color)] p-0 cursor-pointer hover:opacity-80 transition-opacity font-semibold text-[18px] leading-none min-w-0 max-w-full text-left"
+                  className="flex items-center gap-1 bg-transparent border-none text-[var(--accent-color)] p-0 cursor-pointer hover:opacity-80 transition-opacity font-semibold text-[15px] leading-none min-w-0 text-left"
+                  title="Вернуться к списку заметок"
                 >
-                  <ChevronLeft className="w-6 h-6 -ml-2 shrink-0 text-[var(--accent-color)]" />
-                  <span className="truncate">{activeNoteSection.title}</span>
+                  <ChevronLeft className="w-5 h-5 -ml-1 shrink-0 text-[var(--accent-color)]" />
+                  <span>Заметки</span>
                 </motion.button>
+              ) : isDesktop && activePanel === 'notes' ? (
+                <motion.div
+                  key="desktop-notes-header"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.15 }}
+                  className="flex items-center justify-between w-full min-w-0"
+                >
+                  <div className="inline-flex p-0.5 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-lg gap-0.5 text-xs shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setNotesSortOrder('guide')}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs transition-all cursor-pointer border-none ${
+                        notesSortOrder === 'guide'
+                          ? 'bg-[var(--bg-color)] text-[var(--accent-color)] font-semibold shadow-xs'
+                          : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-color)] font-medium'
+                      }`}
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                      <span>По гиду</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNotesSortOrder('recent')}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs transition-all cursor-pointer border-none ${
+                        notesSortOrder === 'recent'
+                          ? 'bg-[var(--bg-color)] text-[var(--accent-color)] font-semibold shadow-xs'
+                          : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-color)] font-medium'
+                      }`}
+                    >
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>Недавние</span>
+                    </button>
+                  </div>
+
+                  <span className="text-[11px] text-[var(--text-muted)] font-medium whitespace-nowrap ml-2">
+                    {pluralizeRu(notesSectionsCount, 'раздел', 'раздела', 'разделов')}
+                  </span>
+                </motion.div>
               ) : (
                 <motion.h2 
                   key="panel-title"
@@ -111,9 +186,12 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: -8 }}
                   transition={{ duration: 0.15, ease: 'easeOut' }}
-                  className="text-[18px] font-bold m-0 text-[var(--text-color)] leading-none truncate"
+                  className="text-[17px] md:text-[15px] font-bold m-0 text-[var(--text-color)] leading-none truncate flex items-center gap-2"
                 >
-                  {title}
+                  <span>{displayTitle}</span>
+                  {isDesktop && activePanel === 'bookmarks' && bookmarksCount > 0 && (
+                    <span className="text-[12px] font-normal text-[var(--text-muted)]">· {bookmarksCount}</span>
+                  )}
                 </motion.h2>
               )}
             </AnimatePresence>
@@ -121,14 +199,14 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
           <button 
             onClick={() => closePanel()}
             aria-label="Закрыть панель"
-            className="w-8 h-8 p-0 flex items-center justify-center rounded-full hover:bg-[var(--surface-color)] text-[var(--text-muted)] transition-colors border-none bg-transparent cursor-pointer shrink-0"
+            className="w-8 h-8 p-0 flex items-center justify-center rounded-full hover:bg-[var(--surface-color)] text-[var(--text-muted)] hover:text-[var(--text-color)] transition-colors border-none bg-transparent cursor-pointer shrink-0"
           >
-            <X className="w-6 h-6" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
         <div className="flex-1 flex flex-col overflow-hidden relative">
-          {children}
+          {children || lastChildrenRef.current}
         </div>
       </div>
     </>

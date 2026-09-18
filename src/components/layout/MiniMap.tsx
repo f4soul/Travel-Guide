@@ -15,7 +15,7 @@ export interface MinimapGeometry {
 }
 
 export const MiniMap = () => {
-  const { headers, setMinimapRightOffset } = useUiStore();
+  const { headers, setMinimapRightOffset, activePanel } = useUiStore();
   const { bookmarks } = useDataStore();
   const isDesktop = useIsDesktop();
 
@@ -72,11 +72,15 @@ export const MiniMap = () => {
       markerPositions: newPositions,
     });
 
-    // Compute desktop positioning relative to .markdown-body right boundary
+    // Option A: Companion rail adjacent to content on wide screens
     const markdownBody = document.querySelector('.markdown-body');
     if (markdownBody && isDesktop) {
       const readerRect = markdownBody.getBoundingClientRect();
-      const computedRight = Math.max(4, window.innerWidth - readerRect.right - 24);
+      const spaceToRight = window.innerWidth - readerRect.right;
+      // Position minimap track 28px to the right of content
+      const targetOffset = spaceToRight - 28 - 12;
+      // Dock at min 24px from window right edge if space is constrained
+      const computedRight = Math.max(24, Math.round(targetOffset));
       setRightOffset(computedRight);
       setMinimapRightOffset(computedRight);
     } else {
@@ -84,6 +88,24 @@ export const MiniMap = () => {
       setMinimapRightOffset(24);
     }
   }, [headers, setMinimapRightOffset, isDesktop]);
+
+  // Track geometry continuously while desktop sidebar expands/collapses (300ms CSS transition)
+  useEffect(() => {
+    if (!isDesktop) return;
+
+    let start = performance.now();
+    let animId: number;
+
+    const tick = (now: number) => {
+      recalculateGeometry();
+      if (now - start < 350) {
+        animId = requestAnimationFrame(tick);
+      }
+    };
+
+    animId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(animId);
+  }, [activePanel, isDesktop, recalculateGeometry]);
 
   // Multi-trigger geometry observation (Headers, RAF, ResizeObserver, Fonts, Orientation)
   useLayoutEffect(() => {
@@ -277,20 +299,31 @@ export const MiniMap = () => {
 
       {/* Tooltip */}
       {hoveredHeader && (isHovered || isDragging) && (() => {
-        const tooltipRight = isDesktop ? rightOffset + 20 : 26;
-        const maxTooltipWidth = typeof window !== 'undefined' ? window.innerWidth - tooltipRight - 16 : 250;
         const boundedTop = typeof window !== 'undefined' 
           ? Math.max(30, Math.min(window.innerHeight - 30, hoveredHeader.top)) 
           : hoveredHeader.top;
+
+        // If on desktop and there is generous space to the right (> 180px),
+        // render tooltip to the right of the minimap track into the margin.
+        const renderToRight = isDesktop && rightOffset > 180;
+        
+        const tooltipPositionStyle = renderToRight 
+          ? {
+              top: `${boundedTop}px`,
+              left: `${typeof window !== 'undefined' ? window.innerWidth - rightOffset + 16 : 0}px`,
+              right: 'auto',
+              maxWidth: '260px'
+            }
+          : {
+              top: `${boundedTop}px`,
+              right: `${isDesktop ? rightOffset + 20 : 26}px`,
+              maxWidth: `${typeof window !== 'undefined' ? Math.max(120, Math.min(250, window.innerWidth - (isDesktop ? rightOffset + 20 : 26) - 16)) : 250}px`
+            };
         
         return (
           <div
             className="minimap-tooltip show"
-            style={{
-              top: `${boundedTop}px`,
-              right: `${tooltipRight}px`,
-              maxWidth: `${Math.max(120, Math.min(250, maxTooltipWidth))}px`
-            }}
+            style={tooltipPositionStyle}
           >
             {hoveredHeader.title}
           </div>

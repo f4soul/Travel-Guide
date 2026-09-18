@@ -1,10 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { useUiStore } from '../../store/useUiStore';
+import { useIsDesktop } from '../../hooks/useIsDesktop';
 import { List } from 'lucide-react';
 import { scrollToAndHighlight } from '../../lib/scroll';
 
 export const TocPanel = () => {
   const { headers, activeSectionId, setActivePanel } = useUiStore();
+  const isDesktop = useIsDesktop();
   const listRef = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
@@ -17,15 +19,21 @@ export const TocPanel = () => {
   }, []);
 
   const handleScrollTo = (id: string) => {
-    setActivePanel(null);
-    scrollToAndHighlight(id, 100);
+    if (!isDesktop) {
+      setActivePanel(null);
+      setTimeout(() => {
+        scrollToAndHighlight(id, 100);
+      }, 250);
+    } else {
+      scrollToAndHighlight(id, 100);
+    }
   };
 
   if (headers.length === 0) {
     return (
-      <div className="text-center py-10 text-[var(--text-muted)] flex flex-col items-center">
-        <List className="w-12 h-12 mb-4 opacity-20" />
-        <p className="text-sm font-medium">Заголовки не найдены</p>
+      <div className="text-center py-12 px-6 text-[var(--text-muted)] flex flex-col items-center justify-center my-auto">
+        <List className="w-12 h-12 mb-3.5 opacity-20" />
+        <p className="text-sm font-semibold text-[var(--text-color)]">Заголовки не найдены</p>
       </div>
     );
   }

@@ -2,6 +2,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useDataStore, isItemOwner } from '../../store/useDataStore';
 import { useUiStore } from '../../store/useUiStore';
 import { useAppStore } from '../../store/useAppStore';
+import { useIsDesktop } from '../../hooks/useIsDesktop';
 import { Trash2, Bookmark } from 'lucide-react';
 import { showToast } from '../../lib/toast';
 import { scrollToAndHighlight } from '../../lib/scroll';
@@ -10,18 +11,27 @@ export const BookmarksPanel = () => {
   const { bookmarks, toggleBookmark } = useDataStore();
   const { setActivePanel } = useUiStore();
   const { userUid, userName, userColor } = useAppStore();
+  const isDesktop = useIsDesktop();
 
   const handleScrollTo = (sectionId: string) => {
-    setActivePanel(null);
-    scrollToAndHighlight(sectionId, 100);
+    if (!isDesktop) {
+      setActivePanel(null);
+      setTimeout(() => {
+        scrollToAndHighlight(sectionId, 100);
+      }, 250);
+    } else {
+      scrollToAndHighlight(sectionId, 100);
+    }
   };
 
   if (bookmarks.length === 0) {
     return (
-      <div className="text-center py-10 text-[var(--text-muted)] flex flex-col items-center">
-        <Bookmark className="w-12 h-12 mb-4 opacity-20" />
-        <p className="text-sm font-medium">У вас пока нет закладок</p>
-        <p className="text-sm opacity-75 mt-1">Нажмите на иконку закладки рядом с заголовком в тексте.</p>
+      <div className="text-center py-12 px-6 text-[var(--text-muted)] flex flex-col items-center justify-center my-auto">
+        <Bookmark className="w-12 h-12 mb-3.5 opacity-20" />
+        <p className="text-sm font-semibold text-[var(--text-color)]">У вас пока нет закладок</p>
+        <p className="text-xs opacity-75 mt-1.5 max-w-[240px] leading-relaxed">
+          Нажмите на иконку закладки рядом с заголовком в тексте.
+        </p>
       </div>
     );
   }

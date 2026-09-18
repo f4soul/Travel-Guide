@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { useUiStore } from '../../store/useUiStore';
 import { useAppStore } from '../../store/useAppStore';
+import { useIsDesktop } from '../../hooks/useIsDesktop';
 import { Search, X } from 'lucide-react';
 import DOMPurify from 'dompurify';
 import { scrollToAndHighlight } from '../../lib/scroll';
@@ -16,6 +17,7 @@ interface IndexedBlock {
 export const SearchPanel = () => {
   const setActivePanel = useUiStore((s) => s.setActivePanel);
   const guideRefreshTrigger = useAppStore((s) => s.guideRefreshTrigger);
+  const isDesktop = useIsDesktop();
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -143,9 +145,7 @@ export const SearchPanel = () => {
   }, [debouncedQuery, indexedBlocks]);
 
   const handleScrollToResult = (targetEl: HTMLElement, snippetHtml: string) => {
-    setActivePanel(null);
-
-    setTimeout(() => {
+    const triggerScroll = () => {
       let elToScroll: HTMLElement | null = targetEl;
 
       if (!document.body.contains(elToScroll)) {
@@ -161,7 +161,14 @@ export const SearchPanel = () => {
       if (elToScroll) {
         scrollToAndHighlight(elToScroll, 100);
       }
-    }, 120);
+    };
+
+    if (!isDesktop) {
+      setActivePanel(null);
+      setTimeout(triggerScroll, 250);
+    } else {
+      triggerScroll();
+    }
   };
 
   return (

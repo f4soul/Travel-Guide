@@ -6,6 +6,7 @@ import { useUiStore } from '../../store/useUiStore';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useAppStore } from '../../store/useAppStore';
 import { useScrollLock } from '../../hooks/useScrollLock';
+import { useIsDesktop } from '../../hooks/useIsDesktop';
 import { vibrate } from '../../lib/haptics';
 import { Trash2, Pencil, ChevronRight, MessageSquare, Paperclip, Loader2, X, MapPin, Map as MapIcon, BookOpen, Clock } from 'lucide-react';
 import { showToast } from '../../lib/toast';
@@ -42,13 +43,18 @@ export const NotesPanel = () => {
   const { 
     activeNoteSection, 
     openNoteThread, 
+    closePanel,
     pendingNoteLocation, 
     setPendingNoteLocation, 
     setIsSelectingLocation, 
     setActivePanel,
-    headers 
+    headers,
+    notesSortOrder: sortOrder,
+    setNotesSortOrder: setSortOrder,
+    setNotesSectionsCount
   } = useUiStore();
   const { userUid, userName, userColor } = useAppStore();
+  const isDesktop = useIsDesktop();
 
   const prevActiveSectionRef = useRef(activeNoteSection);
   useEffect(() => {
@@ -259,11 +265,15 @@ export const NotesPanel = () => {
   };
 
   const handleNavigateToSection = (sectionId: string) => {
-    setActivePanel(null);
-    scrollToAndHighlight(sectionId, 100);
+    if (!isDesktop) {
+      closePanel();
+      setTimeout(() => {
+        scrollToAndHighlight(sectionId, 100);
+      }, 250);
+    } else {
+      scrollToAndHighlight(sectionId, 100);
+    }
   };
-
-  const [sortOrder, setSortOrder] = useState<'guide' | 'recent'>('guide');
 
   // Hierarchy map (Breadcrumbs and Order Index) based on guide headers
   interface SectionHierarchyInfo {
@@ -367,6 +377,10 @@ export const NotesPanel = () => {
     });
   }, [groupedNotes, hierarchyMap, sortOrder]);
 
+  useEffect(() => {
+    setNotesSectionsCount(sections.length);
+  }, [sections.length, setNotesSectionsCount]);
+
   const sectionNotes = displaySection
     ? notes.filter(n => n.sectionId === displaySection.id || (displaySection.legacyId && n.sectionId === displaySection.legacyId)).sort((a, b) => a.createdAt - b.createdAt)
     : [];
@@ -390,16 +404,18 @@ export const NotesPanel = () => {
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-[var(--bg-color)]">
-      <AnimatePresence mode="popLayout" initial={false}>
-        {!activeNoteSection ? (
-          <motion.div
-            key="notes-screen-list"
-            initial={{ opacity: 0, x: -16 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -16 }}
-            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="w-full h-full flex flex-col overflow-hidden bg-[var(--bg-color)]"
-          >
+      {/* SCREEN 1: Notes List (Persistently mounted to preserve scroll position) */}
+      <motion.div
+        animate={{
+          x: activeNoteSection ? '-25%' : '0%',
+          opacity: activeNoteSection ? 0.3 : 1,
+        }}
+        transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+        className={`absolute inset-0 w-full h-full flex flex-col overflow-hidden bg-[var(--bg-color)] ${
+          activeNoteSection ? 'pointer-events-none' : ''
+        }`}
+        aria-hidden={!!activeNoteSection}
+      >
             {sections.length === 0 ? (
           <div className="text-center py-12 px-4 text-[var(--text-muted)] flex flex-col items-center justify-center h-full">
             <MessageSquare className="w-12 h-12 mb-3 opacity-20" />
@@ -408,8 +424,8 @@ export const NotesPanel = () => {
           </div>
         ) : (
           <>
-            {/* Segmented Control Header */}
-            <div className="px-4 pt-3 pb-2 flex items-center justify-between gap-2 shrink-0 border-b border-[var(--border-color)]/40 bg-[var(--bg-color)]">
+            {/* Segmented Control Header (Mobile only; on desktop integrated into SidePanel header) */}
+            <div className="px-4 pt-3 pb-2 flex md:hidden items-center justify-between gap-2 shrink-0 border-b border-[var(--border-color)]/40 bg-[var(--bg-color)]">
               <div className="inline-flex p-1 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl gap-1 text-xs">
                 <button
                   type="button"
@@ -524,43 +540,51 @@ export const NotesPanel = () => {
             </ul>
           </>
         )}
-          </motion.div>
-        ) : (
+      </motion.div>
+
+      {/* SCREEN 2: Thread View (Slides in over the list from right) */}
+      <AnimatePresence>
+        {activeNoteSection && (
           <motion.div
             key={`notes-screen-thread-${displaySection?.id}`}
-            initial={{ opacity: 0, x: 20 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: 20 }}
-            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="w-full h-full flex flex-col overflow-hidden bg-[var(--bg-color)]"
+            initial={{ x: '100%' }}
+            animate={{ x: 0 }}
+            exit={{ x: '100%' }}
+            transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+            className="absolute inset-0 w-full h-full flex flex-col overflow-hidden bg-[var(--bg-color)] z-10 shadow-2xl"
           >
             {/* Guide Context Banner in Thread */}
             {displaySection && (
-            <div className="mx-4 mt-3 mb-1 p-3 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl flex flex-col gap-1.5 shrink-0 shadow-xs">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-muted)] min-w-0">
-                  <BookOpen className="w-3.5 h-3.5 text-[var(--accent-color)] shrink-0" />
-                  <span className="truncate">
-                    {threadBreadcrumb ? `${threadBreadcrumb} › ${displaySection.title}` : displaySection.title}
-                  </span>
+              <div className="mx-4 mt-3 mb-1 p-3.5 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl flex flex-col gap-2 shrink-0 shadow-xs">
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  {threadBreadcrumb ? (
+                    <div className="text-[11px] font-medium text-[var(--text-muted)] flex items-center gap-1.5 leading-none tracking-wide min-w-0 flex-1">
+                      <BookOpen className="w-3.5 h-3.5 text-[var(--accent-color)] shrink-0" />
+                      <span className="truncate">{threadBreadcrumb}</span>
+                    </div>
+                  ) : (
+                    <div className="flex-1" />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleNavigateToSection(displaySection.id)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium text-[var(--accent-color)] bg-[var(--bg-color)] hover:bg-[var(--highlight-bg)] border border-[var(--border-color)] transition-colors cursor-pointer shrink-0 shadow-2xs"
+                    title="Перейти к этому месту в путеводителе"
+                  >
+                    <MapPin className="w-3 h-3 shrink-0" />
+                    <span className="whitespace-nowrap">В путеводитель</span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleNavigateToSection(displaySection.id)}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium text-[var(--accent-color)] hover:bg-[var(--highlight-bg)] transition-colors border-none bg-transparent cursor-pointer shrink-0"
-                  title="Перейти к этому месту в путеводителе"
-                >
-                  <MapPin className="w-3 h-3" />
-                  <span>В путеводитель</span>
-                </button>
+                <h3 className="text-[15px] font-bold text-[var(--text-color)] m-0 leading-snug break-words">
+                  {displaySection.title}
+                </h3>
+                {threadSnippet && (
+                  <div className="text-[12px] text-[var(--text-muted)] italic leading-relaxed pl-2.5 border-l-2 border-[var(--accent-color)]/60 bg-[var(--bg-color)]/50 py-1.5 pr-2 rounded-r-md break-words">
+                    «{threadSnippet}»
+                  </div>
+                )}
               </div>
-              {threadSnippet && (
-                <div className="text-[12px] text-[var(--text-muted)] italic leading-relaxed pl-2.5 border-l-2 border-[var(--accent-color)]/60 bg-[var(--bg-color)]/50 py-1 pr-2 rounded-r-md">
-                  «{threadSnippet}»
-                </div>
-              )}
-            </div>
-          )}
+            )}
 
           {/* Messages Feed */}
           <div ref={messagesContainerRef} className="flex-1 overflow-y-auto panel-content-scroll overscroll-contain flex flex-col gap-4 p-4 pb-4">

@@ -108,6 +108,10 @@
     position: relative;
     padding-right: 84px; /* Space for actions, mobile default */
     color: var(--text-color);
+    hyphens: none;
+    -webkit-hyphens: none;
+    word-break: normal;
+    overflow-wrap: break-word;
   }
   .markdown-body h1 { 
     font-size: clamp(1.4em, 4vw + 0.5em, 2.2em); 
@@ -195,15 +199,22 @@
     font-size: 0.9em;
     display: block;
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
   }
   .markdown-body th, .markdown-body td {
-    padding: 12px;
+    padding: 12px 14px;
     border: 1px solid var(--border-color);
     text-align: left;
-    word-break: break-word;
-    hyphens: auto;
+    word-break: normal;
+    hyphens: none;
   }
-  .markdown-body th { background: var(--surface-color); font-weight: 600; }
+  .markdown-body th { 
+    background: var(--surface-color); 
+    font-weight: 600; 
+    white-space: nowrap;
+    word-break: normal;
+    hyphens: none;
+  }
   .markdown-body hr {
     border: none;
     height: 1px;
@@ -513,11 +524,22 @@
   /* --- Consolidated Desktop Overrides (>= 768px) --- */
   @media (min-width: 768px) {
     .markdown-body {
-      max-width: 800px;
-      padding-left: 60px;
-      padding-right: 60px;
+      max-width: 580px;
+      padding-left: 20px;
+      padding-right: 20px;
       padding-bottom: 60px;
     }
+  }
+
+  @media (min-width: 1024px) {
+    .markdown-body {
+      max-width: 720px;
+      padding-left: 28px;
+      padding-right: 28px;
+    }
+  }
+
+  @media (min-width: 768px) {
 
     .side-panel {
       z-index: 99;
@@ -525,14 +547,20 @@
       bottom: 0;
       left: 100px;
       right: auto;
-      width: 380px;
+      width: 360px;
       max-width: calc(100vw - 100px);
       height: calc(var(--vv-height, 100vh) - var(--header-height));
       margin: 0;
       border-radius: 0;
       border-right: 1px solid var(--border-color);
-      box-shadow: var(--panel-shadow);
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
       transform: translate3d(-100%, 0, 0);
+      transition: transform 300ms cubic-bezier(0.32, 0.72, 0, 1);
+    }
+    @media (min-width: 1024px) {
+      .side-panel {
+        box-shadow: none;
+      }
     }
     .side-panel.is-open {
       transform: translate3d(0, 0, 0);
@@ -540,7 +568,7 @@
 
     .minimap {
       width: 12px;
-      bottom: 16px;
+      bottom: 76px;
       opacity: 0.6;
       background: transparent;
       border: none;
@@ -679,12 +707,17 @@
 /* Mobile Modal Scroll Lock */
 body.mobile-modal-open {
   overscroll-behavior: none;
+  touch-action: none;
+  -webkit-overflow-scrolling: auto;
 }
 .side-panel {
   overscroll-behavior: none;
+  touch-action: pan-y;
 }
 .panel-content-scroll {
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
 }
 
 /* Google Maps & Leaflet: Keep attributions and logos flush at the bottom edge of the map container */

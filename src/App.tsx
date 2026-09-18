@@ -232,7 +232,10 @@ function App() {
         if (currentNoteSection) {
           if ((window as any).__PROGRAMMATIC_BACK__) {
             (window as any).__PROGRAMMATIC_BACK__ = false;
-            useUiStore.getState().setActiveNoteSection(null);
+            // Only clear activeNoteSection immediately if panel remains open; otherwise closePanel handles it after transition
+            if (useUiStore.getState().activePanel === 'notes') {
+              useUiStore.getState().setActiveNoteSection(null);
+            }
           } else {
             document.body.classList.add('disable-transitions');
             useUiStore.getState().setActiveNoteSection(null);
@@ -561,7 +564,10 @@ function App() {
                 </SidePanel>
               </>
             )}
-            <main style={{ paddingTop: tripCode ? 'var(--header-height)' : 0 }} className={tripCode ? 'md:pl-[100px] w-full max-w-full relative' : 'w-full max-w-full relative'}>
+            <main 
+              style={{ paddingTop: tripCode ? 'var(--header-height)' : 0 }} 
+              className={tripCode ? `w-full max-w-full relative transition-[padding-left,padding-right] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] md:pl-[100px] md:pr-[64px] ${activePanel !== null ? 'lg:pl-[460px] lg:pr-[64px]' : 'lg:pl-[100px] lg:pr-0'}` : 'w-full max-w-full relative'}
+            >
               {updateAvailable && (
                 <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[200] bg-[var(--surface-color)] border border-[var(--accent-color)] text-[var(--text-color)] px-4 py-3 rounded-xl shadow-lg flex items-center gap-4">
                   <span className="text-sm font-medium">Доступна новая версия</span>
