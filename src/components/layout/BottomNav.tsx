@@ -32,7 +32,10 @@ const NavItem = ({ icon, label, onClick, isActive, hint }: NavItemProps) => (
 );
 
 export const BottomNav = () => {
-  const { activePanel, setActivePanel, openNotesList, closePanel } = useUiStore();
+  const activePanel = useUiStore((s) => s.activePanel);
+  const setActivePanel = useUiStore((s) => s.setActivePanel);
+  const openNotesList = useUiStore((s) => s.openNotesList);
+  const closePanel = useUiStore((s) => s.closePanel);
   const isDesktop = useIsDesktop();
   const isMac = typeof navigator !== 'undefined' ? /Mac|iPod|iPhone|iPad/.test(navigator.platform) || /Mac/.test(navigator.userAgent) : false;
 

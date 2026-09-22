@@ -20,7 +20,8 @@ const FONT_SIZE_OPTIONS = [
 
 export const TopNav = () => {
   const { tripCode, libraryCode, theme, setTheme, logout, userUid } = useAppStore();
-  const { setShowLibrary, setActivePanel } = useUiStore();
+  const setShowLibrary = useUiStore((s) => s.setShowLibrary);
+  const setActivePanel = useUiStore((s) => s.setActivePanel);
   const { libraryTrips } = useLibraryStore();
   
   const activeTrip = libraryTrips.find(t => t.tripCode === tripCode);

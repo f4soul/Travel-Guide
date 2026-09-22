@@ -20,15 +20,13 @@ const pluralizeRu = (n: number, one: string, few: string, many: string) => {
 };
 
 export const SidePanel = ({ title, children }: SidePanelProps) => {
-  const { 
-    activePanel, 
-    closePanel, 
-    openNotesList, 
-    activeNoteSection, 
-    notesSortOrder, 
-    setNotesSortOrder, 
-    notesSectionsCount 
-  } = useUiStore();
+  const activePanel = useUiStore((s) => s.activePanel);
+  const closePanel = useUiStore((s) => s.closePanel);
+  const openNotesList = useUiStore((s) => s.openNotesList);
+  const activeNoteSection = useUiStore((s) => s.activeNoteSection);
+  const notesSortOrder = useUiStore((s) => s.notesSortOrder);
+  const setNotesSortOrder = useUiStore((s) => s.setNotesSortOrder);
+  const notesSectionsCount = useUiStore((s) => s.notesSectionsCount);
   const bookmarksCount = useDataStore((s) => s.bookmarks.length);
   const isOpen = activePanel !== null;
   const isDesktop = useIsDesktop();
@@ -45,6 +43,7 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
     lastTitleRef.current = title;
   }
   const displayTitle = title || lastTitleRef.current;
+  const isMap = activePanel === 'map' || (!activePanel && lastTitleRef.current === 'Карта');
 
   // Prevent background scrolling for the mobile bottom sheet
   useScrollLock(isOpen && !isDesktop);
@@ -85,7 +84,11 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
   useEffect(() => {
     if (!isOpen) return;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closePanel();
+      if (event.key === 'Escape') {
+        if (event.defaultPrevented) return;
+        if (document.querySelector('[data-modal-layer]')) return;
+        closePanel();
+      }
     };
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
@@ -96,7 +99,7 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
       {/* Overlay: only on mobile (<768px) and portrait tablets (<1024px). On lg: (>=1024px) content is pushed smoothly without overlay */}
       <div 
         className={`
-          fixed inset-0 bg-black/50 backdrop-blur-[2px] z-[200] transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]
+          fixed inset-0 bg-black/50 backdrop-blur-[2px] z-[210] transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]
           ${isOpen ? 'opacity-100 visible' : 'opacity-0 invisible pointer-events-none'}
           md:z-[98] md:bg-black/20 md:backdrop-blur-none
           lg:hidden
@@ -111,10 +114,14 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
       />
 
       {/* Panel Container */}
-      <div ref={panelRef} className={`side-panel ${isOpen ? 'is-open' : ''}`}>
+      <div ref={panelRef} className={`side-panel ${isOpen ? 'is-open' : ''} ${isMap ? 'is-map' : ''}`}>
         
         <div 
-          className="flex items-center justify-between px-4 md:px-5 h-[var(--header-height)] md:h-[56px] border-b border-[var(--border-color)] bg-[var(--bg-color)] rounded-t-[20px] md:rounded-none shrink-0"
+          className={`flex items-center justify-between px-4 md:px-5 border-b border-[var(--border-color)] bg-[var(--bg-color)] shrink-0 ${
+            isMap 
+              ? 'pt-[env(safe-area-inset-top,0px)] h-[calc(var(--header-height)+env(safe-area-inset-top,0px))] md:pt-0 md:h-[56px] rounded-none' 
+              : 'h-[var(--header-height)] md:h-[56px] rounded-t-[20px] md:rounded-none'
+          }`}
           style={{ touchAction: 'none' }}
           onTouchMove={(e) => {
             if (!isDesktop) {
@@ -194,7 +201,7 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
           <button 
             onClick={() => closePanel()}
             aria-label="Закрыть панель"
-            className="w-8 h-8 p-0 flex items-center justify-center rounded-full hover:bg-[var(--surface-color)] text-[var(--text-muted)] hover:text-[var(--text-color)] transition-colors border-none bg-transparent cursor-pointer shrink-0"
+            className="w-9 h-9 p-0 flex items-center justify-center rounded-full hover:bg-[var(--surface-color)] active:scale-95 text-[var(--text-muted)] hover:text-[var(--text-color)] transition-all border-none bg-transparent cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>

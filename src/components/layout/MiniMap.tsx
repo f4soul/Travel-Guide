@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, useRef, useCallback } from 'react';
+import { useEffect, useLayoutEffect, useState, useRef, useCallback, memo, useMemo } from 'react';
 import { useUiStore, HeaderItem } from '../../store/useUiStore';
 import { useDataStore } from '../../store/useDataStore';
 import { useIsDesktop } from '../../hooks/useIsDesktop';
@@ -14,9 +14,54 @@ export interface MinimapGeometry {
   markerPositions: MarkerPosition[];
 }
 
+interface MarkersLayerProps {
+  positions: MarkerPosition[];
+  bookmarks: any[];
+}
+
+const MarkersLayer = memo(function MarkersLayer({ positions, bookmarks }: MarkersLayerProps) {
+  // Рельса: только H1–H2 (каркас) + все закладнутые секции любого уровня.
+  // Полный набор маркеров (включая H4) делает рельсу нечитаемой сплошной полосой.
+  const bookmarkedIds = useMemo(() => {
+    const s = new Set<string>();
+    bookmarks.forEach((b) => {
+      if (b?.sectionId) s.add(String(b.sectionId));
+      if (b?.id) s.add(String(b.id).split('_')[0]);
+    });
+    return s;
+  }, [bookmarks]);
+
+  const visibleMarkers = positions.filter(
+    (m) => m.level <= 2 || bookmarkedIds.has(m.id)
+  );
+
+  return (
+    <div className="minimap-markers">
+      {visibleMarkers.map((marker) => {
+        const levelClass = marker.level === 1 ? 'h1' : `h${marker.level}`;
+        const isBookmarked = bookmarkedIds.has(marker.id) || bookmarks.some(
+          (b) =>
+            b.sectionId === marker.id ||
+            b.id === marker.id ||
+            (b.id && b.id.startsWith(marker.id + '_'))
+        );
+        const bookmarkedClass = isBookmarked ? 'bookmarked' : '';
+        return (
+          <div
+            key={marker.id}
+            className={`minimap-marker ${levelClass} ${bookmarkedClass}`}
+            style={{ top: `${marker.percentage}%` }}
+          />
+        );
+      })}
+    </div>
+  );
+});
+
 export const MiniMap = () => {
-  const { headers, setMinimapRightOffset, activePanel } = useUiStore();
-  const { bookmarks } = useDataStore();
+  const headers = useUiStore((s) => s.headers);
+  const setMinimapRightOffset = useUiStore((s) => s.setMinimapRightOffset);
+  const bookmarks = useDataStore((s) => s.bookmarks);
   const isDesktop = useIsDesktop();
 
   const [geometry, setGeometry] = useState<MinimapGeometry>({
@@ -82,30 +127,18 @@ export const MiniMap = () => {
       // Dock at min 24px from window right edge if space is constrained
       const computedRight = Math.max(24, Math.round(targetOffset));
       setRightOffset(computedRight);
-      setMinimapRightOffset(computedRight);
+      const prevOffset = useUiStore.getState().minimapRightOffset;
+      if (prevOffset !== computedRight) {
+        setMinimapRightOffset(computedRight);
+      }
     } else {
       setRightOffset(24);
-      setMinimapRightOffset(24);
+      const prevDefault = useUiStore.getState().minimapRightOffset;
+      if (prevDefault !== 24) {
+        setMinimapRightOffset(24);
+      }
     }
   }, [headers, setMinimapRightOffset, isDesktop]);
-
-  // Track geometry continuously while desktop sidebar expands/collapses (300ms CSS transition)
-  useEffect(() => {
-    if (!isDesktop) return;
-
-    let start = performance.now();
-    let animId: number;
-
-    const tick = (now: number) => {
-      recalculateGeometry();
-      if (now - start < 350) {
-        animId = requestAnimationFrame(tick);
-      }
-    };
-
-    animId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(animId);
-  }, [activePanel, isDesktop, recalculateGeometry]);
 
   // Multi-trigger geometry observation (Headers, RAF, ResizeObserver, Fonts, Orientation)
   useLayoutEffect(() => {
@@ -285,20 +318,7 @@ export const MiniMap = () => {
         <div className="minimap-track">
           <div className="minimap-viewport" style={{ height: '100%', transformOrigin: 'top', transform: `translateY(${topPercent}%) scaleY(${heightPercent / 100})` }} />
 
-          <div className="minimap-markers">
-            {markerPositions.map((marker) => {
-              const levelClass = marker.level === 1 ? 'h1' : `h${marker.level}`;
-              const isBookmarked = bookmarks.some(b => b.sectionId === marker.id || b.id === marker.id || (b.id && b.id.startsWith(marker.id + '_')));
-              const bookmarkedClass = isBookmarked ? 'bookmarked' : '';
-              return (
-                <div
-                  key={marker.id}
-                  className={`minimap-marker ${levelClass} ${bookmarkedClass}`}
-                  style={{ top: `${marker.percentage}%` }}
-                />
-              );
-            })}
-          </div>
+          <MarkersLayer positions={markerPositions} bookmarks={bookmarks} />
         </div>
       </div>
 

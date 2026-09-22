@@ -71,7 +71,7 @@ function MapEvents({
   return null;
 }
 
-const FallbackZoomControl = ({ isSelectingLocation }: { isSelectingLocation: boolean }) => {
+const FallbackZoomControl = () => {
   const map = useMap();
   const [zoom, setZoom] = useState(map.getZoom());
   const maxZoom = map.getMaxZoom() || 18;
@@ -85,28 +85,26 @@ const FallbackZoomControl = ({ isSelectingLocation }: { isSelectingLocation: boo
 
   return (
     <div 
-      className="absolute right-3 w-11 z-[400] flex flex-col transition-transform duration-300 ease-in-out bg-[var(--surface-color)] rounded-xl shadow-md border border-[var(--border-color)] overflow-hidden"
-      style={{ 
-        bottom: '84px', 
-        transform: isSelectingLocation ? 'translateY(-136px)' : 'translateY(0)' 
-      }}
+      className="absolute right-3.5 w-12 z-[400] flex flex-col bg-[var(--surface-color)] rounded-[16px] shadow-lg border border-[var(--border-color)] overflow-hidden top-1/2 -translate-y-1/2 transition-transform duration-200"
     >
       <button 
         type="button"
         onClick={() => map.setZoom(map.getZoom() + 1)}
         disabled={zoom >= maxZoom}
-        className="w-full aspect-square flex items-center justify-center text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors active:scale-95 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+        aria-label="Приблизить карту"
+        className="w-12 h-12 flex items-center justify-center text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors active:scale-95 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
       >
-        <Plus className="w-4 h-4" />
+        <Plus className="w-5 h-5" />
       </button>
       <div className="h-[1px] w-full bg-[var(--border-color)]" />
       <button 
         type="button"
         onClick={() => map.setZoom(map.getZoom() - 1)}
         disabled={zoom <= minZoom}
-        className="w-full aspect-square flex items-center justify-center text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors active:scale-95 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+        aria-label="Отдалить карту"
+        className="w-12 h-12 flex items-center justify-center text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors active:scale-95 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
       >
-        <Minus className="w-4 h-4" />
+        <Minus className="w-5 h-5" />
       </button>
     </div>
   );
@@ -176,7 +174,7 @@ export function FallbackMap({
         
         <ChangeView center={position} />
         <MapReadyHandler />
-        <FallbackZoomControl isSelectingLocation={isSelectingLocation} />
+        <FallbackZoomControl />
         
         <div className="leaflet-top leaflet-left" style={{ width: '100%' }}>
           <div className="leaflet-control" style={{ width: '100%', margin: 0, padding: 0 }}>

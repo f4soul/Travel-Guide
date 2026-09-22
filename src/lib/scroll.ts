@@ -41,6 +41,13 @@ export const triggerHighlight = (el: HTMLElement | null) => {
   }, 3200);
 };
 
+export const escapeAttrValue = (val: string): string => {
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+    return CSS.escape(val);
+  }
+  return val.replace(/["\\]/g, '\\$&');
+};
+
 export const scrollToAndHighlight = (target: string | HTMLElement, offset = 120) => {
   // Cancel any pending scroll arrival listeners from previous navigations
   if (cancelPendingArrival) {
@@ -53,7 +60,15 @@ export const scrollToAndHighlight = (target: string | HTMLElement, offset = 120)
     let el: HTMLElement | null = null;
     
     if (typeof target === 'string') {
-      el = document.getElementById(target) || (document.querySelector(`[data-legacy-id="${target}"]`) as HTMLElement | null);
+      const escaped = escapeAttrValue(target);
+      try {
+        el = document.getElementById(target) 
+          || (document.querySelector(`[data-flat-id="${escaped}"]`) as HTMLElement | null)
+          || (document.querySelector(`[data-legacy-id="${escaped}"]`) as HTMLElement | null)
+          || (document.querySelector(`[data-title="${escaped}"]`) as HTMLElement | null);
+      } catch {
+        el = document.getElementById(target);
+      }
     } else {
       el = target;
       // Stale reference check

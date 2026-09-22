@@ -84,8 +84,24 @@ function App() {
   }, []);
 
   const { isAuthReady, setAuthReady, setUserUid, libraryCode, setLibraryCode, tripCode, userName, userUid, guideRefreshTrigger } = useAppStore();
-  const { activePanel, activeNoteSection, showLibrary, setShowLibrary } = useUiStore();
+  const activePanel = useUiStore((s) => s.activePanel);
+  const activeNoteSection = useUiStore((s) => s.activeNoteSection);
+  const showLibrary = useUiStore((s) => s.showLibrary);
+  const setShowLibrary = useUiStore((s) => s.setShowLibrary);
   const [hasMapBeenOpened, setHasMapBeenOpened] = useState(false);
+
+  // Контент панели живёт на 380мс дольше, чем activePanel, —
+  // чтобы тело панели не пустело во время анимации закрытия.
+  const [displayPanel, setDisplayPanel] = useState<PanelType | null>(null);
+
+  useEffect(() => {
+    if (activePanel !== null) {
+      setDisplayPanel(activePanel);
+      return;
+    }
+    const timer = setTimeout(() => setDisplayPanel(null), 380);
+    return () => clearTimeout(timer);
+  }, [activePanel]);
 
   useEffect(() => {
     if (activePanel === 'map') {
@@ -114,6 +130,8 @@ function App() {
 
       // 2. Escape -> Close Panels
       if (e.key === 'Escape') {
+        // Модалка-слой перехватывает Escape сама — не закрываем за ней тред/панель
+        if (document.querySelector('[data-modal-layer]')) return;
         const uiStore = useUiStore.getState();
         if (uiStore.showLibrary) {
           uiStore.setShowLibrary(false);
@@ -551,16 +569,16 @@ function App() {
                 <SidePanel title={activePanel ? PANEL_TITLES[activePanel] : ''}>
                   <ErrorBoundary>
                     <Suspense fallback={<div className="flex-1 flex items-center justify-center bg-[var(--bg-color)] h-full"><Loader2 className="w-8 h-8 animate-spin text-[var(--accent-color)]" /></div>}>
-                      {activePanel === 'toc' && <TocPanel />}
-                      {activePanel === 'search' && <SearchPanel />}
-                      {activePanel === 'bookmarks' && <BookmarksPanel />}
-                      {activePanel === "notes" && <NotesPanel />}
+                      {displayPanel === 'toc' && <TocPanel />}
+                      {displayPanel === 'search' && <SearchPanel />}
+                      {displayPanel === 'bookmarks' && <BookmarksPanel />}
+                      {displayPanel === "notes" && <NotesPanel />}
                       {hasMapBeenOpened && (
-                        <div style={{ display: activePanel === "map" ? 'flex' : 'none', flex: 1, minHeight: 0 }}>
+                        <div style={{ display: displayPanel === "map" ? 'flex' : 'none', flex: 1, minHeight: 0 }}>
                           <MapPanel />
                         </div>
                       )}
-                      {activePanel === "weather" && <WeatherPanel />}
+                      {displayPanel === "weather" && <WeatherPanel />}
                     </Suspense>
                   </ErrorBoundary>
                 </SidePanel>

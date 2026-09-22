@@ -182,7 +182,7 @@ function NoteMarker({ note }: { note: any }) {
   );
 }
 
-const GoogleMapZoomControl = ({ isSelectingLocation }: { isSelectingLocation: boolean }) => {
+const GoogleMapZoomControl = () => {
   const map = useMap();
   const [zoom, setZoom] = useState(map?.getZoom() || 13);
   
@@ -205,28 +205,26 @@ const GoogleMapZoomControl = ({ isSelectingLocation }: { isSelectingLocation: bo
 
   return (
     <div 
-      className="absolute right-3 w-11 z-[400] flex flex-col transition-transform duration-300 ease-in-out bg-[var(--surface-color)] rounded-xl shadow-md border border-[var(--border-color)] overflow-hidden"
-      style={{ 
-        bottom: '220px', 
-        transform: isSelectingLocation ? 'translateY(-136px)' : 'translateY(0)' 
-      }}
+      className="absolute right-3.5 w-12 z-[400] flex flex-col bg-[var(--surface-color)] rounded-[16px] shadow-lg border border-[var(--border-color)] overflow-hidden top-1/2 -translate-y-1/2 transition-transform duration-200"
     >
       <button 
         type="button"
         onClick={() => map?.setZoom((map.getZoom() || 13) + 1)}
         disabled={zoom >= maxZoom}
-        className="w-full aspect-square flex items-center justify-center text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors active:scale-95 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+        aria-label="Приблизить карту"
+        className="w-12 h-12 flex items-center justify-center text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors active:scale-95 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
       >
-        <Plus className="w-4 h-4" />
+        <Plus className="w-5 h-5" />
       </button>
       <div className="h-[1px] w-full bg-[var(--border-color)]" />
       <button 
         type="button"
         onClick={() => map?.setZoom((map.getZoom() || 13) - 1)}
         disabled={zoom <= minZoom}
-        className="w-full aspect-square flex items-center justify-center text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors active:scale-95 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+        aria-label="Отдалить карту"
+        className="w-12 h-12 flex items-center justify-center text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors active:scale-95 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
       >
-        <Minus className="w-4 h-4" />
+        <Minus className="w-5 h-5" />
       </button>
     </div>
   );
@@ -234,7 +232,10 @@ const GoogleMapZoomControl = ({ isSelectingLocation }: { isSelectingLocation: bo
 
 export const MapPanel = () => {
   const { notes } = useDataStore();
-  const { isSelectingLocation, setIsSelectingLocation, setPendingNoteLocation, setActivePanel } = useUiStore();
+  const isSelectingLocation = useUiStore((s) => s.isSelectingLocation);
+  const setIsSelectingLocation = useUiStore((s) => s.setIsSelectingLocation);
+  const setPendingNoteLocation = useUiStore((s) => s.setPendingNoteLocation);
+  const setActivePanel = useUiStore((s) => s.setActivePanel);
   const [draftLocation, setDraftLocation] = useState<{ lat: number; lng: number; name?: string } | null>(null);
   const theme = useAppStore((state) => state.theme);
   const setGlobalLocation = useAppStore((state) => state.setGlobalLocation);
@@ -370,7 +371,7 @@ export const MapPanel = () => {
             >
               <MapSearchBox onPlaceSelect={(loc) => { if (isSelectingLocation) { setDraftLocation(loc); } else { setPosition(loc); } }} />
               <ChangeView center={position} />
-              <GoogleMapZoomControl isSelectingLocation={isSelectingLocation} />
+              <GoogleMapZoomControl />
 
               {/* User Location Marker */}
               {userLocation && (
@@ -397,7 +398,10 @@ export const MapPanel = () => {
 
         {/* Floating Controls Bar */}
         {isSelectingLocation && (
-          <div className="absolute bottom-6 left-1/2 -translate-x-1/2 w-[calc(100%-32px)] max-w-sm z-[400]">
+          <div 
+            className="absolute left-1/2 -translate-x-1/2 w-[calc(100%-28px)] max-w-sm z-[400]"
+            style={{ bottom: 'calc(20px + env(safe-area-inset-bottom, 0px))' }}
+          >
             <div className="bg-[var(--surface-color)]/95 backdrop-blur-sm border border-[var(--border-color)] rounded-xl p-3 shadow-lg">
               <p className="text-sm font-semibold text-[var(--text-color)] mb-1 text-center">Выбор геопозиции</p>
               <p className="text-xs text-[var(--text-muted)] mb-3 text-center">Нажмите на карту или найдите место.</p>
@@ -432,10 +436,10 @@ export const MapPanel = () => {
         )}
 
         <div 
-          className="absolute right-3 z-[400] flex flex-col gap-2 transition-transform duration-300 ease-in-out items-end"
+          className="absolute right-3.5 z-[400] flex flex-col gap-2 transition-transform duration-300 ease-in-out items-end"
           style={{ 
-            bottom: '28px',
-            transform: isSelectingLocation ? 'translateY(-136px)' : 'translateY(0)' 
+            bottom: 'calc(20px + env(safe-area-inset-bottom, 0px))',
+            transform: isSelectingLocation ? 'translateY(-140px)' : 'translateY(0)' 
           }}
         >
           {/* IP Warning */}
@@ -461,9 +465,10 @@ export const MapPanel = () => {
             onClick={handleLocateUser}
             disabled={isLocating}
             title="Моё местоположение"
-            className="w-11 h-11 rounded-xl bg-[var(--surface-color)] text-[var(--text-color)] shadow-md border border-[var(--border-color)] flex items-center justify-center hover:bg-[var(--highlight-bg)] transition-colors active:scale-95 cursor-pointer disabled:opacity-50"
+            aria-label="Определить моё местоположение"
+            className="w-12 h-12 rounded-[16px] bg-[var(--surface-color)] text-[var(--text-color)] shadow-lg border border-[var(--border-color)] flex items-center justify-center hover:bg-[var(--highlight-bg)] transition-colors active:scale-95 cursor-pointer disabled:opacity-50"
           >
-            <Navigation className={`w-4 h-4 text-[var(--accent-color)] ${isLocating ? 'animate-spin' : ''}`} />
+            <Navigation className={`w-5 h-5 text-[var(--accent-color)] ${isLocating ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>

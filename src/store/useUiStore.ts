@@ -6,12 +6,28 @@ export interface HeaderItem {
   id: string;
   title: string;
   level: number;
+  flatId?: string;
+  legacyId?: string;
+  parentTitle?: string;
+  parentId?: string;
+  breadcrumb?: string;
+  isExplicitId?: boolean;
+}
+
+export interface ActiveNoteSection {
+  id: string;
+  title: string;
+  legacyId?: string;
+  flatId?: string;
+  parentTitle?: string;
+  breadcrumb?: string;
+  isOrphan?: boolean;
 }
 
 interface UiState {
   showLibrary: boolean;
   activePanel: PanelType;
-  activeNoteSection: { id: string, title: string, legacyId?: string } | null;
+  activeNoteSection: ActiveNoteSection | null;
   headers: HeaderItem[];
   activeSectionId: string | null;
   minimapRightOffset: number;
@@ -21,10 +37,10 @@ interface UiState {
   notesSectionsCount: number;
   setShowLibrary: (show: boolean) => void;
   setActivePanel: (panel: PanelType) => void;
-  setActiveNoteSection: (section: { id: string, title: string, legacyId?: string } | null) => void;
+  setActiveNoteSection: (section: ActiveNoteSection | null) => void;
   setNotesSortOrder: (order: 'guide' | 'recent') => void;
   setNotesSectionsCount: (count: number) => void;
-  openNoteThread: (section: { id: string, title: string, legacyId?: string }) => void;
+  openNoteThread: (section: ActiveNoteSection) => void;
   openNotesList: () => void;
   closePanel: () => void;
   setHeaders: (headers: HeaderItem[]) => void;

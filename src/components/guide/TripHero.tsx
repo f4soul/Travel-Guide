@@ -165,7 +165,7 @@ export const TripHero = React.memo(({ tripInfo, estimatedTime, firstH1Title }: T
               <button
                 type="button"
                 onClick={resume}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[var(--highlight-bg)] text-[var(--accent-color)] hover:bg-[var(--accent-color)] hover:text-white border border-[var(--border-color)] active:scale-95 transition-all cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[var(--highlight-bg)] text-[var(--accent-color)] hover:bg-[var(--accent-color)] hover:text-white border border-[var(--border-color)] active:scale-95 transition-all cursor-pointer whitespace-nowrap"
                 aria-label={`Продолжить чтение с ${savedPercent}%`}
               >
                 <Bookmark className="w-3 h-3 shrink-0" aria-hidden="true" />

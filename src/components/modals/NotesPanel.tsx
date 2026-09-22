@@ -8,9 +8,11 @@ import { useAppStore } from '../../store/useAppStore';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import { useIsDesktop } from '../../hooks/useIsDesktop';
 import { vibrate } from '../../lib/haptics';
-import { Trash2, Pencil, ChevronRight, MessageSquare, Paperclip, Loader2, X, MapPin, Map as MapIcon, BookOpen, Clock } from 'lucide-react';
+import { Trash2, Pencil, ChevronRight, MessageSquare, Paperclip, Loader2, X, MapPin, Map as MapIcon, BookOpen, Clock, AlertTriangle, Link2 } from 'lucide-react';
 import { showToast } from '../../lib/toast';
-import { scrollToAndHighlight } from '../../lib/scroll';
+import { scrollToAndHighlight, escapeAttrValue } from '../../lib/scroll';
+import { groupNotesByResolvedSection, resolveNoteSection, normalizeTitle } from '../../lib/sectionMatcher';
+import { ReassignSectionModal } from './ReassignSectionModal';
 
 const ruPluralRules = new Intl.PluralRules('ru-RU');
 
@@ -40,19 +42,17 @@ const formatNoteTime = (timestamp: number) => {
 
 export const NotesPanel = () => {
   const { notes, addNote, updateNote, deleteNote, uploadFileChunked, getFileData } = useDataStore();
-  const { 
-    activeNoteSection, 
-    openNoteThread, 
-    closePanel,
-    pendingNoteLocation, 
-    setPendingNoteLocation, 
-    setIsSelectingLocation, 
-    setActivePanel,
-    headers,
-    notesSortOrder: sortOrder,
-    setNotesSortOrder: setSortOrder,
-    setNotesSectionsCount
-  } = useUiStore();
+  const activeNoteSection = useUiStore((s) => s.activeNoteSection);
+  const openNoteThread = useUiStore((s) => s.openNoteThread);
+  const closePanel = useUiStore((s) => s.closePanel);
+  const pendingNoteLocation = useUiStore((s) => s.pendingNoteLocation);
+  const setPendingNoteLocation = useUiStore((s) => s.setPendingNoteLocation);
+  const setIsSelectingLocation = useUiStore((s) => s.setIsSelectingLocation);
+  const setActivePanel = useUiStore((s) => s.setActivePanel);
+  const headers = useUiStore((s) => s.headers);
+  const sortOrder = useUiStore((s) => s.notesSortOrder);
+  const setSortOrder = useUiStore((s) => s.setNotesSortOrder);
+  const setNotesSectionsCount = useUiStore((s) => s.setNotesSectionsCount);
   const { userUid, userName, userColor } = useAppStore();
   const isDesktop = useIsDesktop();
 
@@ -85,31 +85,47 @@ export const NotesPanel = () => {
   }, [activeNoteSection]);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const [noteToDelete, setNoteToDelete] = useState<Note | null>(null);
-  useScrollLock(!!lightboxImage || !!noteToDelete);
+  const [reassignTarget, setReassignTarget] = useState<{ notes: Note[]; title: string } | null>(null);
+  useScrollLock(!!lightboxImage || !!noteToDelete || !!reassignTarget);
 
   useEffect(() => {
     if (!lightboxImage) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         e.stopPropagation();
         setLightboxImage(null);
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [lightboxImage]);
 
   useEffect(() => {
     if (!noteToDelete) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         e.stopPropagation();
         setNoteToDelete(null);
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [noteToDelete]);
+
+  useEffect(() => {
+    if (!reassignTarget) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setReassignTarget(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [reassignTarget]);
   const [currentLocation, setCurrentLocation] = useState<{lat: number, lng: number, name?: string} | null>(null);
   useEffect(() => {
     if (pendingNoteLocation) {
@@ -145,7 +161,14 @@ export const NotesPanel = () => {
         await updateNote(currentEditId, textToSubmit, attachmentsToSubmit);
         vibrate(10);
       } else {
-        await addNote(activeNoteSection.id, activeNoteSection.title, textToSubmit, attachmentsToSubmit, locationToSubmit);
+        await addNote(
+          activeNoteSection.id, 
+          activeNoteSection.title, 
+          textToSubmit, 
+          attachmentsToSubmit, 
+          locationToSubmit,
+          activeNoteSection.parentTitle
+        );
         vibrate(10);
       }
     } catch (err) {
@@ -275,41 +298,6 @@ export const NotesPanel = () => {
     }
   };
 
-  // Hierarchy map (Breadcrumbs and Order Index) based on guide headers
-  interface SectionHierarchyInfo {
-    index: number;
-    breadcrumb: string;
-    level: number;
-  }
-
-  const hierarchyMap = useMemo(() => {
-    const map = new Map<string, SectionHierarchyInfo>();
-
-    headers.forEach((h, idx) => {
-      const ancestors: string[] = [];
-      let currentLevel = h.level;
-      for (let j = idx - 1; j >= 0; j--) {
-        if (headers[j].level < currentLevel) {
-          ancestors.unshift(headers[j].title);
-          currentLevel = headers[j].level;
-          if (currentLevel === 1) break;
-        }
-      }
-
-      const info: SectionHierarchyInfo = {
-        index: idx,
-        breadcrumb: ancestors.join(' › '),
-        level: h.level
-      };
-
-      map.set(h.id, info);
-      map.set(`section-${idx}`, info);
-      map.set(`title:${h.title.trim().toLowerCase()}`, info);
-    });
-
-    return map;
-  }, [headers]);
-
   // Persistent synchronous cache for section snippets to prevent re-renders & layout shifts
   const snippetCacheRef = useRef<Map<string, string>>(new Map());
 
@@ -319,12 +307,22 @@ export const NotesPanel = () => {
   }, [headers]);
 
   // Extract guide text snippet for a given section synchronously
-  const getSectionSnippet = useCallback((sectionId: string): string => {
-    if (snippetCacheRef.current.has(sectionId)) {
-      return snippetCacheRef.current.get(sectionId)!;
+  const getSectionSnippet = useCallback((sectionId: string, title?: string): string => {
+    const cacheKey = `${sectionId}::${title || ''}`;
+    if (snippetCacheRef.current.has(cacheKey)) {
+      return snippetCacheRef.current.get(cacheKey)!;
     }
     if (typeof document === 'undefined') return '';
-    const el = document.getElementById(sectionId) || document.querySelector(`[data-legacy-id="${sectionId}"]`);
+    let el: HTMLElement | null = null;
+    const escapedId = escapeAttrValue(sectionId);
+    try {
+      el = document.getElementById(sectionId) 
+        || (document.querySelector(`[data-flat-id="${escapedId}"]`) as HTMLElement | null)
+        || (document.querySelector(`[data-legacy-id="${escapedId}"]`) as HTMLElement | null)
+        || (title ? (document.querySelector(`[data-title="${escapeAttrValue(title)}"]`) as HTMLElement | null) : null);
+    } catch {
+      el = document.getElementById(sectionId);
+    }
     if (!el) return '';
 
     let curr = el.nextElementSibling;
@@ -338,61 +336,70 @@ export const NotesPanel = () => {
       if (text && text.length > 5) {
         const clean = text.replace(/\s+/g, ' ');
         const snippet = clean.length > 130 ? clean.slice(0, 127) + '…' : clean;
-        snippetCacheRef.current.set(sectionId, snippet);
+        snippetCacheRef.current.set(cacheKey, snippet);
         return snippet;
       }
       curr = curr.nextElementSibling;
     }
-    snippetCacheRef.current.set(sectionId, '');
+    snippetCacheRef.current.set(cacheKey, '');
     return '';
   }, []);
 
-  // Grouped Notes for List Screen
-  const groupedNotes = useMemo(() => {
-    return notes.reduce((acc, note) => {
-      if (!acc[note.sectionId]) {
-        acc[note.sectionId] = { title: note.title, count: 0, latestTime: 0, lastNoteText: '', attachmentsCount: 0 };
-      }
-      acc[note.sectionId].count++;
-      if (note.createdAt > acc[note.sectionId].latestTime) {
-        acc[note.sectionId].latestTime = note.createdAt;
-        acc[note.sectionId].lastNoteText = note.text;
-        acc[note.sectionId].attachmentsCount = note.attachments?.length || 0;
-      }
-      return acc;
-    }, {} as Record<string, { title: string, count: number, latestTime: number, lastNoteText: string, attachmentsCount: number }>);
-  }, [notes]);
+  // Resiliently grouped notes using sectionMatcher
+  const resolvedSections = useMemo(() => {
+    return groupNotesByResolvedSection(notes, headers);
+  }, [notes, headers]);
 
   const sections = useMemo(() => {
-    return Object.entries(groupedNotes).sort((a, b) => {
+    return [...resolvedSections].sort((a, b) => {
       if (sortOrder === 'guide') {
-        const infoA = hierarchyMap.get(a[0]) || hierarchyMap.get(`title:${a[1].title.trim().toLowerCase()}`);
-        const infoB = hierarchyMap.get(b[0]) || hierarchyMap.get(`title:${b[1].title.trim().toLowerCase()}`);
-        const idxA = infoA !== undefined ? infoA.index : 999999;
-        const idxB = infoB !== undefined ? infoB.index : 999999;
-        if (idxA !== idxB) return idxA - idxB;
-        return b[1].latestTime - a[1].latestTime;
+        if (a.isOrphan !== b.isOrphan) {
+          return a.isOrphan ? 1 : -1;
+        }
+        if (a.headerIndex !== b.headerIndex) return a.headerIndex - b.headerIndex;
+        return b.latestTime - a.latestTime;
       }
-      return b[1].latestTime - a[1].latestTime;
+      return b.latestTime - a.latestTime;
     });
-  }, [groupedNotes, hierarchyMap, sortOrder]);
+  }, [resolvedSections, sortOrder]);
 
   useEffect(() => {
     setNotesSectionsCount(sections.length);
   }, [sections.length, setNotesSectionsCount]);
 
-  const sectionNotes = displaySection
-    ? notes.filter(n => n.sectionId === displaySection.id || (displaySection.legacyId && n.sectionId === displaySection.legacyId)).sort((a, b) => a.createdAt - b.createdAt)
-    : [];
+  const threadResolution = useMemo(() => {
+    if (!displaySection) return null;
+    return resolveNoteSection({ 
+      sectionId: displaySection.id, 
+      title: displaySection.title, 
+      parentTitle: displaySection.parentTitle 
+    }, headers);
+  }, [displaySection, headers]);
 
-  const threadHierarchy = displaySection 
-    ? (hierarchyMap.get(displaySection.id) || 
-       (displaySection.legacyId ? hierarchyMap.get(displaySection.legacyId) : undefined) || 
-       hierarchyMap.get(`title:${displaySection.title.trim().toLowerCase()}`))
-    : undefined;
-  const threadBreadcrumb = threadHierarchy?.breadcrumb;
+  const sectionNotes = useMemo(() => {
+    if (!displaySection) return [];
+    return notes
+      .filter((n) => {
+        const res = resolveNoteSection(n, headers);
+        if (res.resolvedId === displaySection.id) return true;
+        if (displaySection.flatId && res.resolvedId === displaySection.flatId) return true;
+        if (n.sectionId === displaySection.id) return true;
+        if (
+          displaySection.legacyId &&
+          n.sectionId === displaySection.legacyId &&
+          normalizeTitle(n.title) === normalizeTitle(displaySection.title)
+        ) {
+          return true;
+        }
+        return false;
+      })
+      .sort((a, b) => a.createdAt - b.createdAt);
+  }, [displaySection, notes, headers]);
+
+  const threadBreadcrumb = displaySection?.breadcrumb || threadResolution?.breadcrumb;
+  const isThreadOrphan = threadResolution?.isOrphan || false;
   const threadSnippet = displaySection 
-    ? (getSectionSnippet(displaySection.id) || (displaySection.legacyId ? getSectionSnippet(displaySection.legacyId) : ''))
+    ? getSectionSnippet(threadResolution?.resolvedId || displaySection.id, displaySection.title)
     : '';
 
   const messagesContainerRef = useRef<HTMLDivElement>(null);
@@ -460,23 +467,54 @@ export const NotesPanel = () => {
 
             {/* Scrollable List of Sections */}
             <ul className="list-none p-4 m-0 pb-[calc(80px+env(safe-area-inset-bottom,0px))] flex-1 overflow-y-auto panel-content-scroll flex flex-col gap-3">
-              {sections.map(([sectionId, data]) => {
+              {sections.map((data) => {
                 let preview = data.lastNoteText;
                 if (!preview && data.attachmentsCount > 0) {
                   preview = `📎 ${data.attachmentsCount} файл(ов)`;
                 }
 
-                const hierarchyInfo = hierarchyMap.get(sectionId) || hierarchyMap.get(`title:${data.title.trim().toLowerCase()}`);
-                const breadcrumb = hierarchyInfo?.breadcrumb;
-                const snippet = getSectionSnippet(sectionId);
+                const breadcrumb = data.breadcrumb;
+                const snippet = getSectionSnippet(data.sectionId, data.displayTitle);
 
                 return (
                   <li 
-                    key={sectionId} 
-                    className="shrink-0 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl transition-all duration-200 hover:border-[var(--text-muted)] cursor-pointer flex flex-col group"
-                    onClick={() => openNoteThread({ id: sectionId, title: data.title })}
+                    key={data.sectionId} 
+                    className={`shrink-0 bg-[var(--surface-color)] border rounded-xl transition-all duration-200 cursor-pointer flex flex-col group ${
+                      data.isOrphan 
+                        ? 'border-amber-500/40 hover:border-amber-500/70 bg-amber-500/[0.02]' 
+                        : 'border-[var(--border-color)] hover:border-[var(--text-muted)]'
+                    }`}
+                    onClick={() => openNoteThread({ 
+                      id: data.sectionId, 
+                      title: data.displayTitle,
+                      flatId: data.sectionId,
+                      legacyId: data.originalSectionId,
+                      parentTitle: data.parentTitle,
+                      breadcrumb: data.breadcrumb
+                    })}
                   >
                     <div className="flex flex-col p-4 gap-2.5">
+                      {/* Orphan notice bar */}
+                      {data.isOrphan && (
+                        <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300">
+                          <div className="flex items-center gap-1.5 text-[11px] font-semibold">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-500" />
+                            <span>Раздел изменен или удален</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setReassignTarget({ notes: data.notes, title: data.displayTitle });
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-500 text-white hover:bg-amber-600 transition-colors border-none cursor-pointer shadow-2xs"
+                          >
+                            <Link2 className="w-3 h-3" />
+                            <span>Привязать</span>
+                          </button>
+                        </div>
+                      )}
+
                       {/* Breadcrumbs hierarchy path */}
                       {breadcrumb && (
                         <div className="text-[11px] font-medium text-[var(--text-muted)] flex items-center gap-1 leading-none tracking-wide min-w-0">
@@ -487,7 +525,7 @@ export const NotesPanel = () => {
                       {/* Section Title */}
                       <div className="flex justify-between items-start gap-2 min-w-0">
                         <h4 className="font-bold text-[15px] leading-snug m-0 text-[var(--text-color)] group-hover:text-[var(--accent-color)] transition-colors flex-1 min-w-0 break-words">
-                          {data.title}
+                          {data.displayTitle}
                         </h4>
                         <ChevronRight className="w-4 h-4 text-[var(--text-muted)] shrink-0 mt-0.5 group-hover:translate-x-0.5 transition-transform" />
                       </div>
@@ -520,18 +558,32 @@ export const NotesPanel = () => {
                           </span>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleNavigateToSection(sectionId);
-                          }}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-[var(--accent-color)] hover:bg-[var(--highlight-bg)] transition-colors border-none bg-transparent cursor-pointer whitespace-nowrap"
-                          title="Перейти к этому месту в путеводителе"
-                        >
-                          <MapPin className="w-3 h-3" />
-                          <span>В путеводитель</span>
-                        </button>
+                        {!data.isOrphan ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleNavigateToSection(data.sectionId);
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-[var(--accent-color)] hover:bg-[var(--highlight-bg)] transition-colors border-none bg-transparent cursor-pointer whitespace-nowrap"
+                            title="Перейти к этому месту в путеводителе"
+                          >
+                            <MapPin className="w-3 h-3" />
+                            <span>В путеводитель</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setReassignTarget({ notes: data.notes, title: data.displayTitle });
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 transition-colors border-none bg-transparent cursor-pointer whitespace-nowrap"
+                          >
+                            <Link2 className="w-3 h-3" />
+                            <span>Привязать к разделу</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   </li>
@@ -556,6 +608,22 @@ export const NotesPanel = () => {
             {/* Guide Context Banner in Thread */}
             {displaySection && (
               <div className="mx-4 mt-3 mb-1 p-3.5 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl flex flex-col gap-2 shrink-0 shadow-xs">
+                {isThreadOrphan && (
+                  <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300 mb-1">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold">
+                      <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
+                      <span>Раздел изменен или перемещен</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setReassignTarget({ notes: sectionNotes, title: displaySection.title })}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 transition-colors border-none cursor-pointer shadow-2xs"
+                    >
+                      <Link2 className="w-3.5 h-3.5" />
+                      <span>Привязать</span>
+                    </button>
+                  </div>
+                )}
                 <div className="flex items-center justify-between gap-2 min-w-0">
                   {threadBreadcrumb ? (
                     <div className="text-[11px] font-medium text-[var(--text-muted)] flex items-center gap-1.5 leading-none tracking-wide min-w-0 flex-1">
@@ -565,15 +633,17 @@ export const NotesPanel = () => {
                   ) : (
                     <div className="flex-1" />
                   )}
-                  <button
-                    type="button"
-                    onClick={() => handleNavigateToSection(displaySection.id)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium text-[var(--accent-color)] bg-[var(--bg-color)] hover:bg-[var(--highlight-bg)] border border-[var(--border-color)] transition-colors cursor-pointer shrink-0 shadow-2xs"
-                    title="Перейти к этому месту в путеводителе"
-                  >
-                    <MapPin className="w-3 h-3 shrink-0" />
-                    <span className="whitespace-nowrap">В путеводитель</span>
-                  </button>
+                  {!isThreadOrphan && (
+                    <button
+                      type="button"
+                      onClick={() => handleNavigateToSection(displaySection.id)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium text-[var(--accent-color)] bg-[var(--bg-color)] hover:bg-[var(--highlight-bg)] border border-[var(--border-color)] transition-colors cursor-pointer shrink-0 shadow-2xs"
+                      title="Перейти к этому месту в путеводителе"
+                    >
+                      <MapPin className="w-3 h-3 shrink-0" />
+                      <span className="whitespace-nowrap">В путеводитель</span>
+                    </button>
+                  )}
                 </div>
                 <h3 className="text-[15px] font-bold text-[var(--text-color)] m-0 leading-snug break-words">
                   {displaySection.title}
@@ -803,13 +873,14 @@ export const NotesPanel = () => {
               }}
             />
 
-            {/* Bottom Form Actions Row — Uniform height (h-9) for File & Send buttons */}
-            <div className="flex items-center justify-between pt-0.5">
-              <div className="flex items-center gap-2">
+            {/* Bottom Form Actions Row — Uniform height (h-9) with guaranteed gap and balanced paddings */}
+            <div className="flex items-center justify-between gap-3 pt-0.5">
+              <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="h-9 px-4 bg-transparent border border-dashed border-[var(--border-color)] rounded-lg text-[13px] font-medium text-[var(--text-color)] hover:border-[var(--accent-color)] hover:text-[var(--accent-color)] transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
+                  title="Прикрепить файл"
+                  className="h-9 px-3 bg-transparent border border-dashed border-[var(--border-color)] rounded-lg text-[13px] font-medium text-[var(--text-color)] hover:border-[var(--accent-color)] hover:text-[var(--accent-color)] transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 shrink-0"
                 >
                   <Paperclip className="w-4 h-4 text-[var(--text-muted)]" />
                   <span className="hidden sm:inline">Файл</span>
@@ -827,7 +898,8 @@ export const NotesPanel = () => {
                     type="button"
                     onClick={() => setShowLocationMenu(!showLocationMenu)}
                     disabled={isFetchingLocation || currentLocation !== null}
-                    className={`h-9 px-3 bg-transparent border border-dashed border-[var(--border-color)] rounded-lg text-[13px] font-medium transition-colors inline-flex items-center justify-center gap-1.5 ${
+                    title="Прикрепить локацию"
+                    className={`h-9 px-3 bg-transparent border border-dashed border-[var(--border-color)] rounded-lg text-[13px] font-medium transition-colors inline-flex items-center justify-center gap-1.5 shrink-0 ${
                       isFetchingLocation || currentLocation !== null
                         ? 'text-[var(--text-muted)] opacity-50 cursor-not-allowed'
                         : 'text-[var(--text-color)] hover:border-[var(--accent-color)] hover:text-[var(--accent-color)] cursor-pointer'
@@ -838,7 +910,7 @@ export const NotesPanel = () => {
                     ) : (
                       <MapPin className="w-4 h-4 text-[var(--text-muted)]" />
                     )}
-                    <span className="hidden sm:inline">Геолокация</span>
+                    <span className="hidden sm:inline">Локация</span>
                   </button>
                   
                   {showLocationMenu && (
@@ -877,7 +949,7 @@ export const NotesPanel = () => {
               <button
                 type="submit"
                 disabled={(!inputText.trim() && pendingAttachments.length === 0) || pendingAttachments.some(a => a.uploading)}
-                className="h-9 px-5 bg-[var(--accent-color)] text-white font-medium text-[13px] rounded-lg hover:opacity-90 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer border-none inline-flex items-center justify-center"
+                className="h-9 px-4 bg-[var(--accent-color)] text-white font-medium text-[13px] rounded-lg hover:opacity-90 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer border-none inline-flex items-center justify-center shrink-0"
               >
                 {editingId ? 'Сохранить' : 'Отправить'}
               </button>
@@ -890,6 +962,7 @@ export const NotesPanel = () => {
       {/* Lightbox for images */}
       {lightboxImage && createPortal(
         <div 
+          data-modal-layer="true"
           role="dialog"
           aria-modal="true"
           aria-label="Просмотр фотографии"
@@ -915,6 +988,7 @@ export const NotesPanel = () => {
       {/* Delete Confirmation Modal */}
       {noteToDelete && createPortal(
         <div 
+          data-modal-layer="true"
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-note-title"
@@ -959,6 +1033,23 @@ export const NotesPanel = () => {
         </div>,
         document.body
       )}
+
+      {/* Reassign Section Modal */}
+      <ReassignSectionModal
+        isOpen={!!reassignTarget}
+        onClose={() => setReassignTarget(null)}
+        notesToReassign={reassignTarget?.notes || []}
+        currentTitle={reassignTarget?.title || ''}
+        onSuccess={(newSectionId, newTitle) => {
+          if (activeNoteSection) {
+            openNoteThread({
+              id: newSectionId,
+              title: newTitle,
+              flatId: newSectionId
+            });
+          }
+        }}
+      />
     </div>
   );
 };

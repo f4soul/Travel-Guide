@@ -6,7 +6,7 @@ import { useIsDesktop } from '../../hooks/useIsDesktop';
 export const ScrollToTop = () => {
   const [isVisible, setIsVisible] = useState(false);
   const isDesktop = useIsDesktop();
-  const { minimapRightOffset } = useUiStore();
+  const minimapRightOffset = useUiStore((s) => s.minimapRightOffset);
 
   useEffect(() => {
     const toggleVisibility = () => {

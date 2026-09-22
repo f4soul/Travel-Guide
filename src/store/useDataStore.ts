@@ -8,7 +8,8 @@ import {
   setDoc,
   deleteDoc,
   updateDoc,
-  getDoc
+  getDoc,
+  writeBatch
 } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { useAppStore } from './useAppStore';
@@ -35,6 +36,7 @@ export interface Note {
   id: string;
   sectionId: string;
   title: string;
+  parentTitle?: string | null;
   text: string;
   authorId: string;
   authorName: string;
@@ -55,8 +57,17 @@ interface DataState {
   
   // Actions
   toggleBookmark: (sectionId: string, title: string) => Promise<void>;
-  addNote: (sectionId: string, title: string, text: string, attachments?: Attachment[], location?: { lat: number, lng: number, name?: string } | null) => Promise<void>;
+  addNote: (
+    sectionId: string, 
+    title: string, 
+    text: string, 
+    attachments?: Attachment[], 
+    location?: { lat: number, lng: number, name?: string } | null,
+    parentTitle?: string
+  ) => Promise<void>;
   updateNote: (noteId: string, text: string, attachments?: Attachment[]) => Promise<void>;
+  reassignNoteSection: (noteId: string, newSectionId: string, newTitle: string, newParentTitle?: string) => Promise<void>;
+  reassignSectionNotes: (notesToUpdate: Note[], newSectionId: string, newTitle: string, newParentTitle?: string) => Promise<void>;
   deleteNote: (noteId: string) => Promise<void>;
   uploadFileChunked: (file: File) => Promise<Attachment>;
   getFileData: (fileId: string) => Promise<string | null>;
@@ -229,7 +240,14 @@ export const useDataStore = create<DataState>((set, get) => {
       }
     },
 
-    addNote: async (sectionId: string, title: string, text: string, attachments: Attachment[] = [], location: { lat: number, lng: number, name?: string } | null = null) => {
+    addNote: async (
+      sectionId: string, 
+      title: string, 
+      text: string, 
+      attachments: Attachment[] = [], 
+      location: { lat: number, lng: number, name?: string } | null = null,
+      parentTitle?: string
+    ) => {
       const state = useAppStore.getState();
       const currentUid = auth.currentUser?.uid || state.userUid;
       if (!state.tripCode || !currentUid) return;
@@ -242,6 +260,7 @@ export const useDataStore = create<DataState>((set, get) => {
         id: noteId,
         sectionId,
         title,
+        parentTitle: parentTitle || null,
         text,
         authorId: currentUid,
         authorName: state.userName || 'Аноним',
@@ -262,6 +281,7 @@ export const useDataStore = create<DataState>((set, get) => {
         const noteData: Record<string, any> = {
           sectionId,
           title,
+          parentTitle: parentTitle || null,
           text,
           authorId: currentUid,
           authorName: state.userName || 'Аноним',
@@ -308,6 +328,87 @@ export const useDataStore = create<DataState>((set, get) => {
         });
       } catch (e) {
         console.warn("Error updating note:", e);
+        set({ notes: previousNotes });
+        throw e;
+      }
+    },
+
+    reassignNoteSection: async (
+      noteId: string, 
+      newSectionId: string, 
+      newTitle: string, 
+      newParentTitle?: string
+    ) => {
+      const state = useAppStore.getState();
+      const currentUid = auth.currentUser?.uid || state.userUid;
+      const note = get().notes.find((item) => item.id === noteId);
+      if (!state.tripCode || !currentUid || !isItemOwner(note, currentUid, state.userName)) return;
+
+      const previousNotes = get().notes;
+      const now = Date.now();
+
+      // 1. Optimistic update
+      set({
+        notes: previousNotes.map((item) =>
+          item.id === noteId 
+            ? { ...item, sectionId: newSectionId, title: newTitle, parentTitle: newParentTitle || null, updatedAt: now }
+            : item
+        )
+      });
+
+      // 2. Firestore update
+      const noteRef = doc(db, 'trips', state.tripCode, 'notes', noteId);
+      try {
+        await updateDoc(noteRef, {
+          sectionId: newSectionId,
+          title: newTitle,
+          parentTitle: newParentTitle || null,
+          updatedAt: now
+        });
+      } catch (e) {
+        console.warn("Error reassigning note section:", e);
+        set({ notes: previousNotes });
+        throw e;
+      }
+    },
+
+    reassignSectionNotes: async (
+      notesToUpdate: Note[], 
+      newSectionId: string, 
+      newTitle: string, 
+      newParentTitle?: string
+    ) => {
+      const state = useAppStore.getState();
+      if (!state.tripCode || notesToUpdate.length === 0) return;
+
+      const previousNotes = get().notes;
+      const now = Date.now();
+      const idsToUpdate = new Set(notesToUpdate.map((n) => n.id));
+
+      // 1. Optimistic update
+      set({
+        notes: previousNotes.map((item) =>
+          idsToUpdate.has(item.id)
+            ? { ...item, sectionId: newSectionId, title: newTitle, parentTitle: newParentTitle || null, updatedAt: now }
+            : item
+        )
+      });
+
+      // 2. Batch update in Firestore
+      try {
+        const batch = writeBatch(db);
+        for (const note of notesToUpdate) {
+          const noteRef = doc(db, 'trips', state.tripCode, 'notes', note.id);
+          batch.update(noteRef, {
+            sectionId: newSectionId,
+            title: newTitle,
+            parentTitle: newParentTitle || null,
+            updatedAt: now
+          });
+        }
+        await batch.commit();
+      } catch (e) {
+        console.warn("Error reassigning notes batch:", e);
         set({ notes: previousNotes });
         throw e;
       }

@@ -19,17 +19,46 @@ import { vibrate } from '../../lib/haptics';
 import { TripHero } from './TripHero';
 import { extractTripInfo } from '../../lib/tripInfo';
 
-const HeaderActions = ({ id, legacyId, title }: { id: string, legacyId: string, title: string }) => {
+const HeaderActions = ({ 
+  id, 
+  legacyId, 
+  flatId, 
+  title, 
+  parentTitle 
+}: { 
+  id: string; 
+  legacyId: string; 
+  flatId?: string; 
+  title: string; 
+  parentTitle?: string;
+}) => {
+  const normTitle = title.trim().toLowerCase();
+  const normParent = parentTitle ? parentTitle.trim().toLowerCase() : '';
+
   const isBookmarked = useDataStore((s) => 
-    s.bookmarks.some(b => 
-      b.sectionId === id || b.sectionId === legacyId || b.id === id || b.id === legacyId || (b.id && b.id.startsWith(id + '_'))
-    )
+    s.bookmarks.some((b) => {
+      if (b.sectionId === id || (flatId && b.sectionId === flatId) || b.sectionId === legacyId) return true;
+      if (b.id === id || b.id === legacyId || (b.id && b.id.startsWith(id + '_'))) return true;
+      if (b.title && b.title.trim().toLowerCase() === normTitle) return true;
+      return false;
+    })
   );
 
   const count = useDataStore((s) => 
-    s.notes.filter(n => 
-      n.sectionId === id || (legacyId && n.sectionId === legacyId)
-    ).length
+    s.notes.filter((n) => {
+      // 1. Direct ID match
+      if (n.sectionId === id || (flatId && n.sectionId === flatId)) return true;
+      // 2. Legacy ID match ONLY if title matches
+      if (legacyId && n.sectionId === legacyId && n.title.trim().toLowerCase() === normTitle) return true;
+      // 3. Exact title match (with optional parent title check)
+      if (n.title && n.title.trim().toLowerCase() === normTitle) {
+        if (n.parentTitle && normParent) {
+          return n.parentTitle.trim().toLowerCase() === normParent;
+        }
+        return true;
+      }
+      return false;
+    }).length
   );
 
   const toggleBookmark = useDataStore((s) => s.toggleBookmark);
@@ -58,7 +87,11 @@ const HeaderActions = ({ id, legacyId, title }: { id: string, legacyId: string, 
         className={`action-btn btn-note ${count > 0 ? 'active-note' : ''}`}
         aria-label="Заметка" 
         title="Открыть заметки"
-        onClick={(e) => { e.preventDefault(); e.stopPropagation(); openNoteThread({ id, legacyId, title }); }}
+        onClick={(e) => { 
+          e.preventDefault(); 
+          e.stopPropagation(); 
+          openNoteThread({ id, legacyId, flatId, title, parentTitle }); 
+        }}
       >
         <svg className="w-5 h-5 sm:w-[18px] sm:h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
@@ -70,6 +103,19 @@ const HeaderActions = ({ id, legacyId, title }: { id: string, legacyId: string, 
       </button>
     </div>
   );
+};
+
+const stripAnchorFromChildren = (children: any[]) => {
+  if (!children || !Array.isArray(children)) return children;
+  return children.map((child, index) => {
+    if (index === children.length - 1 && child.type === 'text' && typeof child.data === 'string') {
+      return {
+        ...child,
+        data: child.data.replace(/\{#([a-zA-Z0-9_\-]+)\}\s*$/, '').trimEnd()
+      };
+    }
+    return child;
+  });
 };
 
 const extractTextFromNode = (node: any): string => {
@@ -88,12 +134,13 @@ export const MarkdownReader = React.memo(({ content }: MarkdownReaderProps) => {
     if (!lightboxImage) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         e.stopPropagation();
         setLightboxImage(null);
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [lightboxImage]);
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -117,44 +164,97 @@ export const MarkdownReader = React.memo(({ content }: MarkdownReaderProps) => {
     const tripInfo = extractTripInfo(content);
 
     const safeHtml = DOMPurify.sanitize(rawHtml, {
-      ADD_ATTR: ['target', 'id', 'data-id', 'data-legacy-id', 'data-title']
+      ADD_ATTR: ['target', 'id', 'data-id', 'data-flat-id', 'data-legacy-id', 'data-title', 'data-explicit-id']
     });
 
     let headerIndex = 0;
     const headers: HeaderItem[] = [];
     const slugCounts: Record<string, number> = {};
+    const ancestorStack: Array<{ level: number; title: string; id: string; baseSlug: string }> = [];
 
     const options: any = {
       replace: (domNode: any) => {
         // Intercept Headers
         if (domNode instanceof Element && ['h1', 'h2', 'h3', 'h4'].includes(domNode.name)) {
           const level = parseInt(domNode.name[1], 10);
-          const plainText = extractTextFromNode(domNode);
+          const rawText = extractTextFromNode(domNode);
 
-          let baseSlug = plainText.toLowerCase()
-            .replace(/[^a-z0-9а-яё]/gi, '-')
-            .replace(/-+/g, '-')
-            .replace(/^-|-$/g, '');
-            
+          // 1. Explicit Anchor {#my-id}
+          const explicitMatch = rawText.match(/\{#([a-zA-Z0-9_\-]+)\}\s*$/);
+          const explicitId = explicitMatch ? explicitMatch[1] : null;
+          const cleanTitle = explicitMatch 
+            ? rawText.replace(/\{#([a-zA-Z0-9_\-]+)\}\s*$/, '').trim() 
+            : rawText.trim();
+
+          // 2. Base slug with Unicode alphanumeric characters (supports Russian, English, Chinese, etc.)
+          let baseSlug = cleanTitle.toLowerCase()
+            .replace(/[^\p{L}\p{N}]+/gu, '-')
+            .replace(/^-+|-+$/g, '');
+
           if (!baseSlug) baseSlug = `section-${headerIndex}`;
-          
-          let id = baseSlug;
-          if (slugCounts[baseSlug]) {
-            id = `${baseSlug}-${slugCounts[baseSlug]}`;
-            slugCounts[baseSlug]++;
-          } else {
-            slugCounts[baseSlug] = 1;
+
+          // 3. Maintain ancestor stack for breadcrumbs & hierarchy
+          while (ancestorStack.length > 0 && ancestorStack[ancestorStack.length - 1].level >= level) {
+            ancestorStack.pop();
+          }
+          const parent = ancestorStack.length > 0 ? ancestorStack[ancestorStack.length - 1] : null;
+          const parentTitle = parent ? parent.title : undefined;
+          const parentId = parent ? parent.id : undefined;
+          const breadcrumb = ancestorStack.map(a => a.title).join(' › ');
+
+          // 4. Hierarchical slug
+          let hierarchicalSlug = baseSlug;
+          if (parent && parent.baseSlug) {
+            hierarchicalSlug = `${parent.baseSlug}--${baseSlug}`;
+          }
+
+          let id = explicitId || hierarchicalSlug;
+          if (!explicitId) {
+            if (slugCounts[hierarchicalSlug]) {
+              id = `${hierarchicalSlug}-${slugCounts[hierarchicalSlug]}`;
+              slugCounts[hierarchicalSlug]++;
+            } else {
+              slugCounts[hierarchicalSlug] = 1;
+            }
           }
 
           const legacyId = `section-${headerIndex}`;
-          headers.push({ id, title: plainText, level });
+          headers.push({ 
+            id, 
+            title: cleanTitle, 
+            level,
+            flatId: baseSlug,
+            legacyId,
+            parentTitle,
+            parentId,
+            breadcrumb,
+            isExplicitId: Boolean(explicitId)
+          });
+          ancestorStack.push({ level, title: cleanTitle, id, baseSlug });
           headerIndex++;
 
           const Tag = domNode.name as any;
+          const cleanedChildren = explicitMatch 
+            ? stripAnchorFromChildren(domNode.children as any[])
+            : domNode.children;
+
           return (
-            <Tag id={id} data-legacy-id={legacyId} className="relative group">
-              {domToReact(domNode.children as any, options)}
-              <HeaderActions id={id} legacyId={legacyId} title={plainText} />
+            <Tag 
+              id={id} 
+              data-flat-id={baseSlug}
+              data-legacy-id={legacyId} 
+              data-title={cleanTitle}
+              data-explicit-id={explicitId ? "true" : undefined}
+              className="relative group"
+            >
+              {domToReact(cleanedChildren as any, options)}
+              <HeaderActions 
+                id={id} 
+                legacyId={legacyId} 
+                flatId={baseSlug}
+                title={cleanTitle} 
+                parentTitle={parentTitle} 
+              />
             </Tag>
           );
         }
@@ -242,7 +342,9 @@ export const MarkdownReader = React.memo(({ content }: MarkdownReaderProps) => {
           }
         }
         
-        setActiveSectionId(currentActiveId);
+        if (useUiStore.getState().activeSectionId !== currentActiveId) {
+          setActiveSectionId(currentActiveId);
+        }
       });
     };
 
@@ -269,6 +371,7 @@ export const MarkdownReader = React.memo(({ content }: MarkdownReaderProps) => {
 
       {lightboxImage && (
         <div 
+          data-modal-layer="true"
           role="dialog"
           aria-modal="true"
           aria-label="Просмотр увеличенного изображения"

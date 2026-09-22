@@ -6,10 +6,12 @@ import { useIsDesktop } from '../../hooks/useIsDesktop';
 import { Trash2, Bookmark } from 'lucide-react';
 import { showToast } from '../../lib/toast';
 import { scrollToAndHighlight } from '../../lib/scroll';
+import { resolveBookmarkSection } from '../../lib/sectionMatcher';
 
 export const BookmarksPanel = () => {
   const { bookmarks, toggleBookmark } = useDataStore();
-  const { setActivePanel } = useUiStore();
+  const headers = useUiStore((s) => s.headers);
+  const setActivePanel = useUiStore((s) => s.setActivePanel);
   const { userUid, userName, userColor } = useAppStore();
   const isDesktop = useIsDesktop();
 
@@ -41,7 +43,8 @@ export const BookmarksPanel = () => {
       <AnimatePresence initial={false}>
         {bookmarks.map((bookmark) => {
           const isOwner = isItemOwner(bookmark, userUid, userName);
-          const sectionId = bookmark.sectionId || bookmark.id.split('_')[0];
+          const resolved = resolveBookmarkSection(bookmark, headers);
+          const targetId = resolved.resolvedId;
           const authorLetter = (bookmark.authorName || 'А').charAt(0).toUpperCase();
           const avatarColor = bookmark.authorColor || (isOwner ? userColor || 'var(--accent-gold)' : '#9ca3af');
           
@@ -52,8 +55,8 @@ export const BookmarksPanel = () => {
               initial={{ opacity: 0, y: 10, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.2 } }}
-              onClick={() => handleScrollTo(sectionId)}
-              className="group bg-[var(--bg-color)] border border-[var(--border-color)] rounded-lg p-4 flex flex-col gap-3 cursor-pointer transition-colors duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] hover:border-[var(--accent-color)] hover:shadow-[0_2px_8px_rgba(0,0,0,0.08)] overflow-hidden"
+              onClick={() => handleScrollTo(targetId)}
+              className="group bg-[var(--bg-color)] border border-[var(--border-color)] rounded-lg p-4 flex flex-col gap-2.5 cursor-pointer transition-colors duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] hover:border-[var(--accent-color)] hover:shadow-[0_2px_8px_rgba(0,0,0,0.08)] overflow-hidden"
             >
             <div className="flex justify-between items-start gap-3">
               <div className="text-left font-semibold text-[14px] leading-tight text-[var(--text-color)] group-hover:text-[var(--accent-color)] transition-colors flex-1 flex items-start gap-3 m-0 p-0 bg-transparent border-none">
@@ -64,13 +67,26 @@ export const BookmarksPanel = () => {
                 >
                   {authorLetter}
                 </div>
-                <span className="flex-1 mt-0.5">{bookmark.title}</span>
+                <div className="flex-1 mt-0.5 min-w-0">
+                  <span className="block truncate">{resolved.resolvedTitle || bookmark.title}</span>
+                  {resolved.breadcrumb && (
+                    <span className="block text-[11px] font-normal text-[var(--text-muted)] mt-0.5 truncate">
+                      {resolved.breadcrumb}
+                    </span>
+                  )}
+                  {resolved.isOrphan && (
+                    <span className="inline-flex items-center text-[11px] font-medium text-amber-500/90 mt-1">
+                      Раздел изменен или удален
+                    </span>
+                  )}
+                </div>
               </div>
               
               {isOwner && (
                 <button 
                   onClick={(e) => {
                     e.stopPropagation();
+                    const sectionId = bookmark.sectionId || bookmark.id.split('_')[0];
                     toggleBookmark(sectionId, bookmark.title);
                     showToast('Удалено из закладок');
                   }}
