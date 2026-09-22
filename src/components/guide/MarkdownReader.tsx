@@ -265,8 +265,15 @@ export const MarkdownReader = React.memo(({ content }: MarkdownReaderProps) => {
             <img
               {...domNode.attribs}
               loading="lazy"
+              draggable={false}
               onClick={() => setLightboxImage({ src: domNode.attribs.src || '', alt: domNode.attribs.alt || 'Изображение' })}
-              className={`${domNode.attribs.class || ''} cursor-zoom-in hover:opacity-95 transition-opacity`.trim()}
+              onContextMenu={(e) => e.preventDefault()}
+              style={{
+                WebkitTouchCallout: 'none',
+                userSelect: 'none',
+                touchAction: 'manipulation',
+              } as React.CSSProperties}
+              className={`${domNode.attribs.class || ''} cursor-zoom-in hover:opacity-95 transition-opacity select-none`.trim()}
             />
           );
         }

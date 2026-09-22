@@ -44,6 +44,7 @@ export const NotesPanel = () => {
   const { notes, addNote, updateNote, deleteNote, uploadFileChunked, getFileData } = useDataStore();
   const activeNoteSection = useUiStore((s) => s.activeNoteSection);
   const openNoteThread = useUiStore((s) => s.openNoteThread);
+  const openNotesList = useUiStore((s) => s.openNotesList);
   const closePanel = useUiStore((s) => s.closePanel);
   const pendingNoteLocation = useUiStore((s) => s.pendingNoteLocation);
   const setPendingNoteLocation = useUiStore((s) => s.setPendingNoteLocation);
@@ -414,10 +415,10 @@ export const NotesPanel = () => {
       {/* SCREEN 1: Notes List (Persistently mounted to preserve scroll position) */}
       <motion.div
         animate={{
-          x: activeNoteSection ? '-25%' : '0%',
-          opacity: activeNoteSection ? 0.3 : 1,
+          x: activeNoteSection ? '-20%' : '0%',
+          opacity: activeNoteSection ? 0.35 : 1,
         }}
-        transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
         className={`absolute inset-0 w-full h-full flex flex-col overflow-hidden bg-[var(--bg-color)] ${
           activeNoteSection ? 'pointer-events-none' : ''
         }`}
@@ -594,7 +595,7 @@ export const NotesPanel = () => {
         )}
       </motion.div>
 
-      {/* SCREEN 2: Thread View (Slides in over the list from right) */}
+      {/* SCREEN 2: Thread View (Slides in over the list from right with interactive swipe-back) */}
       <AnimatePresence>
         {activeNoteSection && (
           <motion.div
@@ -602,8 +603,17 @@ export const NotesPanel = () => {
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
-            transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-            className="absolute inset-0 w-full h-full flex flex-col overflow-hidden bg-[var(--bg-color)] z-10 shadow-2xl"
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            drag={!isDesktop ? "x" : false}
+            dragDirectionLock
+            dragConstraints={{ left: 0, right: 0 }}
+            dragElastic={{ left: 0, right: 0.6 }}
+            onDragEnd={(_e, info) => {
+              if (info.offset.x > 70 || info.velocity.x > 300) {
+                openNotesList();
+              }
+            }}
+            className="absolute inset-0 w-full h-full flex flex-col overflow-hidden bg-[var(--bg-color)] z-10 shadow-2xl touch-pan-y"
           >
             {/* Guide Context Banner in Thread */}
             {displaySection && (
@@ -734,13 +744,25 @@ export const NotesPanel = () => {
                                   key={idx}
                                   type="button"
                                   onClick={() => handleViewAttachment(att)}
-                                  className="w-[60px] h-[60px] rounded-lg overflow-hidden border border-[var(--border-color)] p-0 bg-[var(--bg-color)] cursor-pointer hover:opacity-90 transition-opacity shrink-0 relative"
+                                  onContextMenu={(e) => e.preventDefault()}
+                                  className="w-[60px] h-[60px] rounded-lg overflow-hidden border border-[var(--border-color)] p-0 bg-[var(--bg-color)] cursor-pointer hover:opacity-90 active:scale-95 transition-all shrink-0 relative select-none"
+                                  style={{
+                                    WebkitTouchCallout: 'none',
+                                    WebkitUserSelect: 'none',
+                                    userSelect: 'none',
+                                    touchAction: 'manipulation',
+                                  }}
                                   title={att.name}
                                 >
                                   <img
                                     src={att.thumbnail || att.fileId}
                                     alt={att.name}
-                                    className="w-full h-full object-cover"
+                                    draggable={false}
+                                    className="w-full h-full object-cover pointer-events-none select-none"
+                                    style={{
+                                      WebkitTouchCallout: 'none',
+                                      userSelect: 'none',
+                                    } as React.CSSProperties}
                                   />
                                 </button>
                               );
@@ -813,9 +835,15 @@ export const NotesPanel = () => {
                   </div>
                 )}
                 {pendingAttachments.map((att, idx) => (
-                  <div key={idx} className="flex items-center gap-2 p-[6px] bg-[var(--surface-color)] border border-[var(--border-color)] rounded-lg">
+                  <div key={idx} className="flex items-center gap-2 p-[6px] bg-[var(--surface-color)] border border-[var(--border-color)] rounded-lg select-none">
                     {att.previewUrl ? (
-                      <img src={att.previewUrl} alt="preview" className="w-[40px] h-[40px] object-cover rounded-md shrink-0" />
+                      <img 
+                        src={att.previewUrl} 
+                        alt="preview" 
+                        draggable={false}
+                        className="w-[40px] h-[40px] object-cover rounded-md shrink-0 pointer-events-none select-none"
+                        style={{ WebkitTouchCallout: 'none', userSelect: 'none' }}
+                      />
                     ) : (
                       <div className="w-[40px] h-[40px] bg-[var(--bg-color)] rounded-md flex items-center justify-center shrink-0">
                         <Paperclip className="w-5 h-5 text-[var(--text-muted)]" />
@@ -855,18 +883,11 @@ export const NotesPanel = () => {
             <textarea
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
-              onFocus={() => {
-                // Fix for iOS Safari PWA scroll jumping (mobile only)
-                if (!isDesktop && typeof window !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent)) {
-                  setTimeout(() => {
-                    window.scrollTo(0, 0);
-                    document.body.scrollTop = 0;
-                  }, 50);
-                }
-              }}
               placeholder="Новая заметка..."
               autoCapitalize="sentences"
-              className="w-full bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-3 text-sm text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)] resize-none font-inherit leading-relaxed"
+              autoComplete="off"
+              autoCorrect="on"
+              className="w-full bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-3 text-sm text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)] resize-none font-inherit leading-relaxed transition-colors"
               rows={2}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) handleSubmit(e);
@@ -966,20 +987,34 @@ export const NotesPanel = () => {
           role="dialog"
           aria-modal="true"
           aria-label="Просмотр фотографии"
-          className="fixed inset-0 z-[9999] bg-black/90 flex items-center justify-center p-4 cursor-pointer"
+          className="fixed inset-0 z-[9999] bg-black/90 backdrop-blur-xs flex items-center justify-center p-4 cursor-pointer select-none animate-fade-in"
+          style={{
+            WebkitTouchCallout: 'none',
+            WebkitUserSelect: 'none',
+            userSelect: 'none',
+          }}
           onClick={() => setLightboxImage(null)}
+          onContextMenu={(e) => e.preventDefault()}
         >
           <img 
             src={lightboxImage} 
             alt="Увеличенное фото" 
-            className="max-w-full max-h-full object-contain animate-in zoom-in duration-200" 
+            draggable={false}
+            className="max-w-full max-h-full object-contain select-none" 
+            style={{
+              WebkitTouchCallout: 'none',
+              userSelect: 'none',
+            } as React.CSSProperties}
+            onClick={(e) => e.stopPropagation()}
+            onContextMenu={(e) => e.preventDefault()}
           />
           <button 
             type="button"
-            className="absolute top-4 right-4 text-white/50 hover:text-white p-2 border-none bg-transparent cursor-pointer"
+            className="absolute top-4 right-4 text-white/80 hover:text-white p-2 border-none bg-black/50 hover:bg-black/70 rounded-full cursor-pointer z-10 transition-colors"
             onClick={(e) => { e.stopPropagation(); setLightboxImage(null); }}
+            aria-label="Закрыть"
           >
-            <X className="w-8 h-8" />
+            <X className="w-6 h-6" />
           </button>
         </div>,
         document.body
