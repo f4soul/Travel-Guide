@@ -60,6 +60,7 @@ const MarkersLayer = memo(function MarkersLayer({ positions, bookmarks }: Marker
 
 export const MiniMap = () => {
   const headers = useUiStore((s) => s.headers);
+  const activePanel = useUiStore((s) => s.activePanel);
   const setMinimapRightOffset = useUiStore((s) => s.setMinimapRightOffset);
   const bookmarks = useDataStore((s) => s.bookmarks);
   const isDesktop = useIsDesktop();
@@ -140,6 +141,13 @@ export const MiniMap = () => {
     }
   }, [headers, setMinimapRightOffset, isDesktop]);
 
+  // Push-layout (lg:pl-[460px] на <main>) сдвигает статью при открытии/закрытии панели,
+  // но ширина .markdown-body при этом не меняется (max-width: 720) — ResizeObserver
+  // молчит. Пересчитываем оффсет синхронно после коммита DOM, до отрисовки кадра.
+  useLayoutEffect(() => {
+    recalculateGeometry();
+  }, [activePanel, recalculateGeometry]);
+
   // Multi-trigger geometry observation (Headers, RAF, ResizeObserver, Fonts, Orientation)
   useLayoutEffect(() => {
     let rafId: number | null = null;
@@ -156,6 +164,10 @@ export const MiniMap = () => {
 
     const resizeObserver = new ResizeObserver(() => scheduleRecalculate());
     resizeObserver.observe(document.documentElement);
+
+    // Push-сдвиг панели меняет padding-left у <main>, а не размер .markdown-body.
+    const mainEl = document.querySelector('main');
+    if (mainEl) resizeObserver.observe(mainEl);
 
     const markdownBody = document.querySelector('.markdown-body');
     if (markdownBody) resizeObserver.observe(markdownBody);

@@ -20,6 +20,16 @@ import { MarkdownReader } from './components/guide/MarkdownReader';
 import { SidePanel } from './components/modals/SidePanel';
 import { TocPanel } from './components/modals/TocPanel';
 import { BookmarksPanel } from './components/modals/BookmarksPanel';
+
+const PANEL_CHUNK_WARMERS: Record<Exclude<PanelType, null>, Promise<unknown>> = {
+  toc: Promise.resolve(),
+  bookmarks: Promise.resolve(),
+  notes: import('./components/modals/NotesPanel'),
+  search: import('./components/modals/SearchPanel'),
+  map: import('./components/modals/MapPanel'),
+  weather: import('./components/modals/WeatherPanel'),
+};
+
 const MapPanel = lazy(() => import('./components/modals/MapPanel').then(m => ({ default: m.MapPanel })));
 const WeatherPanel = lazy(() => import('./components/modals/WeatherPanel').then(m => ({ default: m.WeatherPanel })));
 const NotesPanel = lazy(() => import('./components/modals/NotesPanel').then(m => ({ default: m.NotesPanel })));
@@ -91,15 +101,52 @@ function App() {
   const [hasMapBeenOpened, setHasMapBeenOpened] = useState(false);
 
   // Контент панели живёт на 380мс дольше, чем activePanel, —
-  // чтобы тело панели не пустело во время анимации закрытия.
+  // чтобы тело панели не пустело во время анимации закрытия,
+  // а при переключении панелей старая панель сохраняется до готовности чанка новой.
   const [displayPanel, setDisplayPanel] = useState<PanelType | null>(null);
 
   useEffect(() => {
-    if (activePanel !== null) {
-      setDisplayPanel(activePanel);
-      return;
+    if (!tripCode) return;
+    const warm = () => {
+      Object.values(PANEL_CHUNK_WARMERS).forEach((p) => {
+        p.catch(() => {});
+      });
+    };
+    let id: number | ReturnType<typeof setTimeout>;
+    if ('requestIdleCallback' in window) {
+      id = (window as any).requestIdleCallback(warm, { timeout: 4000 });
+    } else {
+      id = setTimeout(warm, 1500);
     }
-    const timer = setTimeout(() => setDisplayPanel(null), 380);
+    return () => {
+      if ('cancelIdleCallback' in window && typeof id === 'number') {
+        (window as any).cancelIdleCallback(id);
+      } else {
+        clearTimeout(id);
+      }
+    };
+  }, [tripCode]);
+
+  useEffect(() => {
+    if (activePanel !== null) {
+      if (activePanel === displayPanel) return;
+      let cancelled = false;
+      const flip = () => {
+        if (!cancelled) setDisplayPanel(activePanel);
+      };
+      const chunk = PANEL_CHUNK_WARMERS[activePanel];
+      const safety = setTimeout(flip, 400); // страховка: никогда не ждём дольше 400 мс
+      if (chunk) {
+        chunk.then(flip, flip);
+      } else {
+        flip();
+      }
+      return () => {
+        cancelled = true;
+        clearTimeout(safety);
+      };
+    }
+    const timer = setTimeout(() => setDisplayPanel(null), 380); // закрытие: как было
     return () => clearTimeout(timer);
   }, [activePanel]);
 
@@ -500,30 +547,6 @@ function App() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showLibrary, tripCode, setShowLibrary]);
-
-  useEffect(() => {
-    if (isLoadingGuide) return;
-    
-    let timer: ReturnType<typeof setTimeout>;
-    
-    const prefetchChunks = () => {
-      import('./components/modals/MapPanel');
-      import('./components/modals/WeatherPanel');
-      import('./components/modals/NotesPanel');
-      import('./components/modals/SearchPanel');
-    };
-
-    if ('requestIdleCallback' in window) {
-      timer = setTimeout(() => {
-        (window as any).requestIdleCallback(prefetchChunks);
-      }, 2500);
-    } else {
-      timer = setTimeout(prefetchChunks, 2500);
-    }
-    
-    return () => clearTimeout(timer);
-  }, [isLoadingGuide]);
-
 
   return (
     <div className="min-h-[100dvh] w-full max-w-full relative">

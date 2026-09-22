@@ -179,7 +179,7 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
                 <div 
                   className={`flex items-center justify-end shrink-0 overflow-hidden ${
                     activeNoteSection ? 'w-5 -ml-1 mr-0.5' : 'w-0 ml-0 mr-0'
-                  } transition-[margin] duration-0`}
+                  }`}
                   aria-hidden={!activeNoteSection}
                 >
                   <ChevronLeft 
