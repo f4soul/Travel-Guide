@@ -415,10 +415,11 @@ export const NotesPanel = () => {
       {/* SCREEN 1: Notes List (Persistently mounted to preserve scroll position) */}
       <motion.div
         animate={{
-          x: activeNoteSection ? '-20%' : '0%',
-          opacity: activeNoteSection ? 0.35 : 1,
+          x: activeNoteSection ? '-25%' : '0%',
+          opacity: activeNoteSection ? 0.3 : 1,
         }}
-        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
+        style={{ willChange: 'transform' }}
         className={`absolute inset-0 w-full h-full flex flex-col overflow-hidden bg-[var(--bg-color)] ${
           activeNoteSection ? 'pointer-events-none' : ''
         }`}
@@ -602,8 +603,8 @@ export const NotesPanel = () => {
             key={`notes-screen-thread-${displaySection?.id}`}
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
-            exit={{ x: '100%' }}
-            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            exit={{ x: '102%' }}
+            transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
             drag={!isDesktop ? "x" : false}
             dragDirectionLock
             dragConstraints={{ left: 0, right: 0 }}
@@ -613,6 +614,7 @@ export const NotesPanel = () => {
                 openNotesList();
               }
             }}
+            style={{ willChange: 'transform' }}
             className="absolute inset-0 w-full h-full flex flex-col overflow-hidden bg-[var(--bg-color)] z-10 shadow-2xl touch-pan-y"
           >
             {/* Guide Context Banner in Thread */}

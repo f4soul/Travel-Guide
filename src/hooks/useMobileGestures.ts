@@ -6,6 +6,7 @@ import { useIsDesktop } from './useIsDesktop';
 export const useMobileGestures = () => {
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const isMultiTouchRef = useRef(false);
+  const notesSwipeConsumedRef = useRef(false);
   const isDesktop = useIsDesktop();
 
   useEffect(() => {
@@ -21,9 +22,11 @@ export const useMobileGestures = () => {
       if (e.touches.length > 1) {
         isMultiTouchRef.current = true;
         touchStartRef.current = null;
+        notesSwipeConsumedRef.current = false;
         return;
       }
       isMultiTouchRef.current = false;
+      notesSwipeConsumedRef.current = false;
       touchStartRef.current = {
         x: e.touches[0].clientX,
         y: e.touches[0].clientY,
@@ -34,6 +37,23 @@ export const useMobileGestures = () => {
       if (e.touches.length > 1) {
         isMultiTouchRef.current = true;
         touchStartRef.current = null;
+        notesSwipeConsumedRef.current = false;
+        return;
+      }
+
+      // Early swipe-right trigger inside notes thread without waiting for touchend
+      if (touchStartRef.current && !notesSwipeConsumedRef.current && e.touches.length === 1) {
+        const dx = e.touches[0].clientX - touchStartRef.current.x;
+        const dy = e.touches[0].clientY - touchStartRef.current.y;
+
+        if (dx > 64 && dx > Math.abs(dy) * 1.4) {
+          const uiState = useUiStore.getState();
+          if (uiState.activePanel === 'notes' && uiState.activeNoteSection !== null) {
+            notesSwipeConsumedRef.current = true;
+            vibrate(10);
+            uiState.openNotesList();
+          }
+        }
       }
     };
 

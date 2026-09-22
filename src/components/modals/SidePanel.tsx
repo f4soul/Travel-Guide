@@ -177,12 +177,16 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
                 title={activeNoteSection ? 'Вернуться к списку заметок' : undefined}
               >
                 <div 
-                  className={`transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] overflow-hidden flex items-center shrink-0 ${
-                    activeNoteSection ? 'w-5 opacity-100 -ml-1 mr-0.5' : 'w-0 opacity-0 ml-0 mr-0'
-                  }`}
+                  className={`flex items-center justify-end shrink-0 overflow-hidden ${
+                    activeNoteSection ? 'w-5 -ml-1 mr-0.5' : 'w-0 ml-0 mr-0'
+                  } transition-[margin] duration-0`}
                   aria-hidden={!activeNoteSection}
                 >
-                  <ChevronLeft className="w-5 h-5 shrink-0 text-[var(--accent-color)]" />
+                  <ChevronLeft 
+                    className={`w-5 h-5 shrink-0 text-[var(--accent-color)] transition-opacity duration-150 ${
+                      activeNoteSection ? 'opacity-100' : 'opacity-0'
+                    }`} 
+                  />
                 </div>
                 <h2 className="text-[17px] md:text-[15px] font-bold m-0 leading-none truncate flex items-center gap-2">
                   <span>Заметки</span>
