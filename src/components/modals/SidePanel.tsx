@@ -4,6 +4,7 @@ import { useUiStore } from '../../store/useUiStore';
 import { useDataStore } from '../../store/useDataStore';
 import { useIsDesktop } from '../../hooks/useIsDesktop';
 import { useScrollLock } from '../../hooks/useScrollLock';
+import { vibrate } from '../../lib/haptics';
 
 interface SidePanelProps {
   title: string;
@@ -167,7 +168,7 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
               /* Notes Header (Mobile and Desktop Thread): Stable persistent label with smooth chevron reveal, zero unmount flicker */
               <button
                 type="button"
-                onClick={activeNoteSection ? () => openNotesList() : undefined}
+                onClick={activeNoteSection ? () => { vibrate(10); openNotesList(); } : undefined}
                 disabled={!activeNoteSection}
                 className={`flex items-center gap-1 bg-transparent border-none p-0 text-left transition-colors duration-200 min-w-0 ${
                   activeNoteSection 

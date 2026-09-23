@@ -1,6 +1,6 @@
-import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
+import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, AnimatePresence, useMotionValue, useTransform, animate } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { useDataStore, Note, Attachment } from '../../store/useDataStore';
 import { useUiStore } from '../../store/useUiStore';
 import { useGeolocation } from '../../hooks/useGeolocation';
@@ -44,7 +44,6 @@ export const NotesPanel = () => {
   const { notes, addNote, updateNote, deleteNote, uploadFileChunked, getFileData } = useDataStore();
   const activeNoteSection = useUiStore((s) => s.activeNoteSection);
   const openNoteThread = useUiStore((s) => s.openNoteThread);
-  const openNotesList = useUiStore((s) => s.openNotesList);
   const closePanel = useUiStore((s) => s.closePanel);
   const pendingNoteLocation = useUiStore((s) => s.pendingNoteLocation);
   const setPendingNoteLocation = useUiStore((s) => s.setPendingNoteLocation);
@@ -65,36 +64,6 @@ export const NotesPanel = () => {
   }, [activeNoteSection]);
 
   const displaySection = activeNoteSection || prevActiveSectionRef.current;
-
-  const panelRootRef = useRef<HTMLDivElement>(null);
-  const [panelW, setPanelW] = useState(380);
-
-  useLayoutEffect(() => {
-    const el = panelRootRef.current;
-    if (!el) return;
-    const update = () => {
-      const w = el.offsetWidth || 380;
-      setPanelW((prev) => (Math.abs(prev - w) > 1 ? w : prev)); // гвард от петель RO
-    };
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  const threadX = useMotionValue(0);
-  // Список движется СИНХРОННО с тредом: при threadX 0→W список 0→−25% (параллакс как сейчас)
-  const listX = useTransform(threadX, [0, Math.max(1, panelW)], [0, -Math.max(1, panelW) * 0.25]);
-
-  useLayoutEffect(() => {
-    if (activeNoteSection && threadX.get() === 0) {
-      if ('jump' in threadX && typeof (threadX as any).jump === 'function') {
-        (threadX as any).jump(panelW);
-      } else {
-        threadX.set(panelW);
-      }
-    }
-  }, [activeNoteSection, panelW, threadX]);
 
   const [inputText, setInputText] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -441,14 +410,15 @@ export const NotesPanel = () => {
   }, [activeNoteSection?.id]);
 
   return (
-    <div ref={panelRootRef} className="relative w-full h-full overflow-hidden bg-[var(--bg-color)]">
+    <div className="relative w-full h-full overflow-hidden bg-[var(--bg-color)]">
       {/* SCREEN 1: Notes List (Persistently mounted to preserve scroll position) */}
       <motion.div
         animate={{
+          x: activeNoteSection ? '-25%' : '0%',
           opacity: activeNoteSection ? 0.3 : 1,
         }}
         transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
-        style={{ x: listX, willChange: 'transform' }}
+        style={{ willChange: 'transform' }}
         className={`absolute inset-0 w-full h-full flex flex-col overflow-hidden bg-[var(--bg-color)] ${
           activeNoteSection ? 'pointer-events-none' : ''
         }`}
@@ -625,36 +595,17 @@ export const NotesPanel = () => {
         )}
       </motion.div>
 
-      {/* SCREEN 2: Thread View (Slides in over the list from right with interactive swipe-back) */}
-      <AnimatePresence onExitComplete={() => {
-        if ('jump' in threadX && typeof (threadX as any).jump === 'function') {
-          (threadX as any).jump(0);
-        } else {
-          threadX.set(0);
-        }
-      }}>
+      {/* SCREEN 2: Thread View (Slides in over the list from right) */}
+      <AnimatePresence>
         {activeNoteSection && (
           <motion.div
             key={`notes-screen-thread-${displaySection?.id}`}
-            initial={{ x: panelW }}
+            initial={{ x: '100%' }}
             animate={{ x: 0 }}
-            exit={{ x: panelW * 1.02 + 24 }}
+            exit={{ x: '102%' }}
             transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
-            style={{ x: threadX, willChange: 'transform' }}
-            drag={!isDesktop ? 'x' : false}
-            dragDirectionLock
-            dragMomentum={false}
-            dragConstraints={{ left: 0, right: Math.max(1, panelW) }} // тред ходит за пальцем 1:1 до полной ширины
-            dragElastic={0} // никакой резинки
-            onDragEnd={(_e, info) => {
-              if (info.offset.x > panelW * 0.25 || info.velocity.x > 450) {
-                vibrate(10);
-                openNotesList(); // exit доанимирует threadX с ТЕКУЩЕЙ позиции
-              } else {
-                animate(threadX, 0, { duration: 0.22, ease: [0.32, 0.72, 0, 1] }); // недодраг: синхронный откат, список уезжает за ним
-              }
-            }}
-            className="absolute inset-0 w-full h-full flex flex-col overflow-hidden bg-[var(--bg-color)] z-10 shadow-2xl touch-pan-y"
+            style={{ willChange: 'transform' }}
+            className="absolute inset-0 w-full h-full flex flex-col overflow-hidden bg-[var(--bg-color)] z-10 shadow-2xl"
           >
             {/* Guide Context Banner in Thread */}
             {displaySection && (
