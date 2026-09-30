@@ -11,7 +11,7 @@ import { vibrate } from '../../lib/haptics';
 import { Trash2, Pencil, ChevronRight, MessageSquare, Paperclip, Loader2, X, MapPin, Map as MapIcon, BookOpen, Clock, AlertTriangle, Link2 } from 'lucide-react';
 import { showToast } from '../../lib/toast';
 import { scrollToAndHighlight, escapeAttrValue } from '../../lib/scroll';
-import { groupNotesByResolvedSection, resolveNoteSection, normalizeTitle } from '../../lib/sectionMatcher';
+import { groupNotesByResolvedSection, resolveNoteSection, normalizeTitle, formatCategoryLabel } from '../../lib/sectionMatcher';
 import { ReassignSectionModal } from './ReassignSectionModal';
 
 const ruPluralRules = new Intl.PluralRules('ru-RU');
@@ -363,9 +363,125 @@ export const NotesPanel = () => {
     });
   }, [resolvedSections, sortOrder]);
 
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const chipsScrollRef = useRef<HTMLDivElement>(null);
+  const chipRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  const categories = useMemo(() => {
+    const map = new Map<string, { 
+      id: string; 
+      name: string; 
+      fullName: string; 
+      count: number; 
+      sectionsCount: number; 
+      order: number 
+    }>();
+    let totalNotesCount = 0;
+
+    sections.forEach((sec) => {
+      totalNotesCount += sec.count;
+      const rawCat = sec.category || 'Вне гида';
+      const cleanName = formatCategoryLabel(rawCat);
+      const existing = map.get(rawCat);
+      if (!existing) {
+        const headerIdx = headers.findIndex((h) => normalizeTitle(h.title) === normalizeTitle(rawCat));
+        map.set(rawCat, {
+          id: rawCat,
+          name: cleanName,
+          fullName: rawCat,
+          count: sec.count,
+          sectionsCount: 1,
+          order: headerIdx !== -1 ? headerIdx : 9999,
+        });
+      } else {
+        existing.count += sec.count;
+        existing.sectionsCount += 1;
+      }
+    });
+
+    const sorted = Array.from(map.values()).sort((a, b) => {
+      if (a.name === 'Вне гида') return 1;
+      if (b.name === 'Вне гида') return -1;
+      if (a.order !== b.order) return a.order - b.order;
+      return b.count - a.count;
+    });
+
+    return [
+      {
+        id: 'all',
+        name: 'Все',
+        fullName: 'Все разделы',
+        count: totalNotesCount,
+        sectionsCount: sections.length,
+      },
+      ...sorted,
+    ];
+  }, [sections, headers]);
+
+  // If active filter is no longer in categories (e.g. notes deleted), reset to 'all'
   useEffect(() => {
-    setNotesSectionsCount(sections.length);
-  }, [sections.length, setNotesSectionsCount]);
+    if (selectedCategory !== 'all' && !categories.some((c) => c.id === selectedCategory)) {
+      setSelectedCategory('all');
+    }
+  }, [categories, selectedCategory]);
+
+  const filteredSections = useMemo(() => {
+    if (selectedCategory === 'all') return sections;
+    return sections.filter((s) => s.category === selectedCategory);
+  }, [sections, selectedCategory]);
+
+  useEffect(() => {
+    setNotesSectionsCount(filteredSections.length);
+  }, [filteredSections.length, setNotesSectionsCount]);
+
+  // Enable mouse wheel horizontal scrolling on PC
+  useEffect(() => {
+    const el = chipsScrollRef.current;
+    if (!el) return;
+    const handleWheel = (e: WheelEvent) => {
+      // If user scrolls vertical mouse wheel over horizontal chips
+      if (e.deltaY !== 0 && Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
+        const canScroll = el.scrollWidth > el.clientWidth;
+        if (canScroll) {
+          e.preventDefault();
+          el.scrollLeft += e.deltaY;
+        }
+      }
+    };
+    el.addEventListener('wheel', handleWheel, { passive: false });
+    return () => el.removeEventListener('wheel', handleWheel);
+  }, [categories]);
+
+  const handleSelectCategory = (catId: string) => {
+    if (selectedCategory === catId) return;
+    vibrate(8);
+    setSelectedCategory(catId);
+    const container = chipsScrollRef.current;
+    if (!container) return;
+    if (catId === 'all') {
+      container.scrollTo({ left: 0, behavior: 'smooth' });
+      return;
+    }
+    const btn = chipRefs.current[catId];
+    if (btn) {
+      const cRect = container.getBoundingClientRect();
+      const bRect = btn.getBoundingClientRect();
+      // Only gently scroll if the chip is actually clipped by the visible edges
+      const isClippedLeft = bRect.left < cRect.left + 24;
+      const isClippedRight = bRect.right > cRect.right - 24;
+      if (isClippedLeft) {
+        container.scrollTo({
+          left: Math.max(0, container.scrollLeft + (bRect.left - cRect.left) - 24),
+          behavior: 'smooth',
+        });
+      } else if (isClippedRight) {
+        container.scrollTo({
+          left: container.scrollLeft + (bRect.right - cRect.right) + 24,
+          behavior: 'smooth',
+        });
+      }
+    }
+  };
 
   const threadResolution = useMemo(() => {
     if (!displaySection) return null;
@@ -462,13 +578,76 @@ export const NotesPanel = () => {
               </div>
 
               <span className="text-[11px] text-[var(--text-muted)] font-medium whitespace-nowrap">
-                {pluralizeRu(sections.length, 'раздел', 'раздела', 'разделов')}
+                {pluralizeRu(filteredSections.length, 'раздел', 'раздела', 'разделов')}
               </span>
             </div>
 
-            {/* Scrollable List of Sections */}
-            <ul className="list-none p-4 m-0 pb-[calc(80px+env(safe-area-inset-bottom,0px))] flex-1 overflow-y-auto panel-content-scroll flex flex-col gap-3">
-              {sections.map((data) => {
+            {/* Category / City Filter Chips (Horizontal swipeable track) */}
+            {categories.length > 2 && (
+              <div className="relative w-full shrink-0 border-b border-[var(--border-color)]/40 bg-[var(--bg-color)]">
+                <div
+                  ref={chipsScrollRef}
+                  className="w-full overflow-x-auto overflow-y-hidden py-2 px-0 flex items-center select-none overscroll-x-contain touch-pan-x no-scrollbar shrink-0"
+                  style={{
+                    WebkitOverflowScrolling: 'touch',
+                    scrollbarWidth: 'none',
+                    msOverflowStyle: 'none',
+                    touchAction: 'pan-x pan-y',
+                    maskImage: 'linear-gradient(to right, transparent 0px, black 16px, black calc(100% - 16px), transparent 100%)',
+                    WebkitMaskImage: 'linear-gradient(to right, transparent 0px, black 16px, black calc(100% - 16px), transparent 100%)',
+                  }}
+                >
+                  <div className="inline-flex items-center gap-2 px-4 min-w-max">
+                    {categories.map((cat) => {
+                      const isSelected = selectedCategory === cat.id;
+                      return (
+                        <button
+                          key={cat.id}
+                          ref={(el) => { chipRefs.current[cat.id] = el; }}
+                          type="button"
+                          onClick={() => handleSelectCategory(cat.id)}
+                          style={{ touchAction: 'manipulation' }}
+                          title={cat.fullName}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium shrink-0 transition-colors duration-150 ease-out cursor-pointer border select-none ${
+                            isSelected
+                              ? 'bg-[var(--accent-color)] text-white border-[var(--accent-color)]'
+                              : 'bg-[var(--surface-color)] text-[var(--text-color)] border-[var(--border-color)] hover:border-[var(--text-muted)] hover:bg-[var(--bg-color)]'
+                          }`}
+                        >
+                          <span className="whitespace-nowrap max-w-[170px] sm:max-w-[210px] truncate">{cat.name}</span>
+                          <span
+                            className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold leading-none border transition-colors duration-150 ease-out ${
+                              isSelected
+                                ? 'bg-white/25 text-white border-transparent'
+                                : 'bg-[var(--bg-color)] text-[var(--text-muted)] border-[var(--border-color)]/60'
+                            }`}
+                          >
+                            {cat.count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {filteredSections.length === 0 ? (
+              <div className="text-center py-12 px-4 text-[var(--text-muted)] flex flex-col items-center justify-center flex-1">
+                <MessageSquare className="w-10 h-10 mb-2.5 opacity-20" />
+                <p className="text-sm font-medium">В этой категории нет заметок</p>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory('all')}
+                  className="mt-3 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent-color)] text-white hover:opacity-90 transition-opacity cursor-pointer border-none shadow-xs"
+                >
+                  Показать все заметки
+                </button>
+              </div>
+            ) : (
+              /* Scrollable List of Sections */
+              <ul className="list-none p-4 m-0 pb-[calc(80px+env(safe-area-inset-bottom,0px))] flex-1 overflow-y-auto panel-content-scroll flex flex-col gap-3">
+                {filteredSections.map((data) => {
                 let preview = data.lastNoteText;
                 if (!preview && data.attachmentsCount > 0) {
                   preview = `📎 ${data.attachmentsCount} файл(ов)`;
@@ -591,8 +770,9 @@ export const NotesPanel = () => {
                 );
               })}
             </ul>
-          </>
-        )}
+          )}
+        </>
+      )}
       </motion.div>
 
       {/* SCREEN 2: Thread View (Slides in over the list from right) */}

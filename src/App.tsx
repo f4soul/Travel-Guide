@@ -609,7 +609,7 @@ function App() {
             )}
             <main 
               style={{ paddingTop: tripCode ? 'var(--header-height)' : 0 }} 
-              className={tripCode ? `w-full max-w-full relative md:pl-[100px] md:pr-[64px] ${activePanel !== null ? 'lg:pl-[460px]' : 'lg:pl-[100px]'}` : 'w-full max-w-full relative'}
+              className={tripCode ? `guide-main-content ${activePanel !== null ? 'panel-open' : ''}` : 'w-full max-w-full relative'}
             >
               {updateAvailable && (
                 <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[200] bg-[var(--surface-color)] border border-[var(--accent-color)] text-[var(--text-color)] px-4 py-3 rounded-xl shadow-lg flex items-center gap-4">

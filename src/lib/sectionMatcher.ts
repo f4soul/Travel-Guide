@@ -22,6 +22,7 @@ export interface GroupedSectionNotes {
   originalSectionId: string;
   displayTitle: string;
   parentTitle?: string;
+  category: string;
   breadcrumb: string;
   isOrphan: boolean;
   notes: Note[];
@@ -241,6 +242,115 @@ export function resolveBookmarkSection(
 }
 
 /**
+ * Determines the primary chapter level (H1 or H2) from the guide headers.
+ */
+export function getGuideChapterLevel(headers: HeaderItem[]): { chapterLevel: number; hasSoloTitleH1: boolean } {
+  const contentHeaders = headers.filter((h) => h.level <= 3);
+  if (!contentHeaders || contentHeaders.length === 0) {
+    return { chapterLevel: 1, hasSoloTitleH1: false };
+  }
+
+  const h1Count = contentHeaders.filter((h) => h.level === 1).length;
+  const h2Count = contentHeaders.filter((h) => h.level === 2).length;
+
+  if (h1Count > 1) {
+    return { chapterLevel: 1, hasSoloTitleH1: false };
+  }
+  if (h1Count === 1 && h2Count > 0) {
+    return { chapterLevel: 2, hasSoloTitleH1: true };
+  }
+  return { chapterLevel: Math.min(...contentHeaders.map((h) => h.level)), hasSoloTitleH1: false };
+}
+
+/**
+ * Resolves the root category / city name for a section based on heading hierarchy.
+ */
+export function resolveSectionCategory(
+  header: HeaderItem | null | undefined,
+  headers: HeaderItem[],
+  parentTitle?: string | null,
+  isOrphan?: boolean
+): string {
+  if (isOrphan || !header) {
+    if (parentTitle) {
+      const norm = normalizeTitle(parentTitle);
+      const match = headers.find((h) => normalizeTitle(h.title) === norm);
+      if (match) return match.title;
+      return parentTitle;
+    }
+    return 'Вне гида';
+  }
+
+  const { chapterLevel, hasSoloTitleH1 } = getGuideChapterLevel(headers);
+
+  // If this header itself is at or above chapter level
+  if (header.level <= chapterLevel) {
+    if (hasSoloTitleH1 && header.level === 1) {
+      return 'Введение';
+    }
+    return header.title || 'Введение';
+  }
+
+  // Header is a deeper section (H2/H3/H4) -> find closest preceding chapter header
+  const idx = headers.indexOf(header);
+  if (idx !== -1) {
+    for (let i = idx - 1; i >= 0; i--) {
+      const prev = headers[i];
+      if (prev.level <= chapterLevel) {
+        if (hasSoloTitleH1 && prev.level === 1) {
+          return 'Введение';
+        }
+        return prev.title || 'Введение';
+      }
+    }
+  }
+
+  // Fallback to parentTitle if available
+  if (parentTitle) {
+    return parentTitle;
+  }
+
+  return 'Введение';
+}
+
+/**
+ * Formats a raw heading title into a clean, concise category label (e.g. for chips).
+ * Strips numeric prefixes ("8. "), chapter descriptors ("Город №3 — "),
+ * and parenthetical notes (" (финальная часть маршрута)").
+ *
+ * Example: "8. Город №3 — Чэнду (финальная часть маршрута)" -> "Чэнду"
+ * Example: "2. Сиань (3 дня)" -> "Сиань"
+ */
+export function formatCategoryLabel(rawTitle: string): string {
+  if (!rawTitle) return '';
+  if (rawTitle === 'Вне гида' || rawTitle === 'Введение' || rawTitle === 'Все') {
+    return rawTitle;
+  }
+
+  let clean = rawTitle.trim();
+
+  // 1. Strip leading chapter/list numbering: e.g. "8. ", "8) "
+  clean = clean.replace(/^\s*\d+[\.\)]\s*/, '');
+
+  // 2. Strip standard prefixes like "Город №3 — ", "Глава 1: ", "День 2 - "
+  clean = clean.replace(/^(?:Город|Часть|Глава|День|Раздел)\s*(?:№\s*\d+|\d+)?\s*[-—–:]\s*/i, '');
+
+  // 3. Strip trailing parentheticals: e.g. " (финальная часть маршрута)", " (3 дня)"
+  clean = clean.replace(/\s*\([^)]*\)$/, '');
+
+  // 4. If there is still a dash (e.g. "Чунцин — столица Сычуани"), take the first short part if meaningful
+  if (/[-—–]/.test(clean)) {
+    const parts = clean.split(/[-—–]/).map((p) => p.trim()).filter(Boolean);
+    if (parts.length > 1 && parts[0].length >= 2 && parts[0].length <= 20) {
+      clean = parts[0];
+    }
+  }
+
+  clean = clean.trim();
+  return clean || rawTitle;
+}
+
+/**
  * Groups notes by their resolved section, correctly clustering displaced notes
  * under their real headers and separating true orphans.
  */
@@ -257,12 +367,19 @@ export function groupNotesByResolvedSection(
     let group = map.get(key);
     if (!group) {
       const headerIdx = resolved.header ? headers.indexOf(resolved.header) : 999999;
+      const category = resolveSectionCategory(
+        resolved.header,
+        headers,
+        resolved.header?.parentTitle || note.parentTitle || undefined,
+        resolved.isOrphan
+      );
       const newGroup: GroupedSectionNotes = {
         sectionId: resolved.resolvedId,
         originalSectionId: note.sectionId,
         displayTitle: resolved.resolvedTitle,
         parentTitle: resolved.header?.parentTitle || note.parentTitle || undefined,
-        breadcrumb: resolved.breadcrumb,
+        category,
+        breadcrumb: resolved.breadcrumb || (category !== 'Вне гида' && category !== resolved.resolvedTitle ? category : ''),
         isOrphan: resolved.isOrphan,
         notes: [],
         count: 0,
