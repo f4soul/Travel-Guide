@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useAppStore } from '../../store/useAppStore';
 import { useUiStore } from '../../store/useUiStore';
-import { Plus, Compass, Trash2, FileEdit, MoreVertical, Download, ArrowLeft, Share2 } from 'lucide-react';
+import { Plus, Compass, Trash2, FileEdit, MoreHorizontal, Download, ArrowLeft, Share2 } from 'lucide-react';
 import { UpdateGuideModal } from '../modals/UpdateGuideModal';
 
 import { AddTripModal } from './AddTripModal';
@@ -216,72 +216,85 @@ export const LibraryScreen = () => {
               
               <div className="absolute top-4 right-3 md:top-5 md:right-4 z-30">
                 <button
+                  type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     setOpenMenuId(openMenuId === trip.tripCode ? null : trip.tripCode);
                   }}
-                  className="w-10 h-10 md:w-8 md:h-8 rounded-full flex items-center justify-center cursor-pointer text-[var(--text-muted)] bg-[var(--highlight-bg)] md:bg-transparent opacity-100 md:opacity-0 group-hover:opacity-100 hover:bg-[var(--highlight-bg)] transition-all hover:text-[var(--text-color)]"
-                  title="Меню"
+                  className={`w-8 h-8 rounded-xl flex items-center justify-center cursor-pointer transition-all duration-150 border ${
+                    openMenuId === trip.tripCode
+                      ? 'bg-[var(--border-color)]/60 border-[var(--border-color)] text-[var(--text-color)] opacity-100 shadow-xs'
+                      : 'bg-[var(--surface-color)]/80 hover:bg-[var(--border-color)]/40 border-[var(--border-color)]/60 text-[var(--text-muted)] hover:text-[var(--text-color)] opacity-90 [@media(hover:hover)]:opacity-60 [@media(hover:hover)]:group-hover:opacity-100 shadow-xs'
+                  }`}
+                  aria-label="Опции поездки"
+                  title="Опции"
                 >
-                  <MoreVertical className="w-5 h-5 md:w-4 md:h-4" />
+                  <MoreHorizontal className="w-4 h-4" />
                 </button>
 
                 {/* 1. Outer container (positioning layer): pointer-events-none, no CSS transitions */}
-                <div className="absolute right-0 mt-2 z-40 pointer-events-none">
+                <div className="absolute right-0 mt-1.5 z-40 pointer-events-none">
                   <AnimatePresence>
                     {openMenuId === trip.tripCode && (
                       // 2. Inner container (animation layer): pointer-events-auto, transform-gpu, spring physics (anchored top)
                       <motion.div
-                        initial={{ opacity: 0, y: -24, scale: 0.95 }}
+                        initial={{ opacity: 0, y: -16, scale: 0.95 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: -16, scale: 0.95, transition: { duration: 0.18, ease: "easeInOut" } }}
+                        exit={{ opacity: 0, y: -12, scale: 0.95, transition: { duration: 0.18, ease: "easeInOut" } }}
                         transition={{ type: "spring", stiffness: 450, damping: 32, mass: 0.8 }}
-                        className="pointer-events-auto transform-gpu will-change-[transform,opacity] w-48 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl shadow-2xl overflow-hidden"
+                        className="pointer-events-auto isolate transform-gpu will-change-[transform,opacity] w-52 p-1.5 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl shadow-xl flex flex-col gap-0.5"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             setOpenMenuId(null);
                             handleShareTrip(trip);
                           }}
-                          className="w-full text-left px-4 py-3 text-sm flex items-center gap-3 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer"
+                          className="w-full text-left px-3 py-2 text-xs md:text-sm rounded-xl flex items-center gap-2.5 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium"
                         >
-                          <Share2 className="w-4 h-4 text-[var(--text-muted)]" />
-                          Поделиться
+                          <Share2 className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                          <span>Поделиться</span>
                         </button>
                         <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             setOpenMenuId(null);
                             handleDownloadTrip(trip);
                           }}
-                          className="w-full text-left px-4 py-3 text-sm flex items-center gap-3 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer"
+                          className="w-full text-left px-3 py-2 text-xs md:text-sm rounded-xl flex items-center gap-2.5 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium"
                         >
-                          <Download className="w-4 h-4 text-[var(--text-muted)]" />
-                          Скачать (.md)
+                          <Download className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                          <span>Скачать (.md)</span>
                         </button>
                         <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             setOpenMenuId(null);
                             setTripToUpdate(trip.tripCode);
                           }}
-                          className="w-full text-left px-4 py-3 text-sm flex items-center gap-3 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer"
+                          className="w-full text-left px-3 py-2 text-xs md:text-sm rounded-xl flex items-center gap-2.5 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium"
                         >
-                          <FileEdit className="w-4 h-4 text-[var(--text-muted)]" />
-                          Обновить гайд
+                          <FileEdit className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                          <span>Обновить гайд</span>
                         </button>
+
+                        <div className="my-1 h-px bg-[var(--border-color)]/60" />
+
                         <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             setOpenMenuId(null);
                             setTripToDelete(trip);
                           }}
-                          className="w-full text-left px-4 py-3 text-sm flex items-center gap-3 hover:bg-[var(--highlight-bg)] text-red-500 transition-colors cursor-pointer"
+                          className="w-full text-left px-3 py-2 text-xs md:text-sm rounded-xl flex items-center gap-2.5 hover:bg-red-500/10 text-red-500 hover:text-red-600 transition-colors cursor-pointer border-none font-medium"
                         >
-                          <Trash2 className="w-4 h-4" />
-                          Удалить
+                          <Trash2 className="w-4 h-4 text-red-500 shrink-0" />
+                          <span>Удалить</span>
                         </button>
                       </motion.div>
                     )}
