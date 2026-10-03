@@ -75,12 +75,23 @@ export const UpdateGuideModal = ({ tripCode, onClose }: { tripCode: string, onCl
   };
 
   return (
-    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-black/60 backdrop-blur-sm">
+    // 1. Outer container (positioning layer): fixed, z-[1000], coordinates, pointer-events-none, zero CSS transitions
+    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] pointer-events-none">
       <motion.div
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.95 }}
-        className="w-full max-w-md max-h-[85vh] bg-[var(--surface-color)] rounded-2xl shadow-xl flex flex-col"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.2, ease: 'easeOut' }}
+        className="fixed inset-0 bg-black/60 backdrop-blur-sm pointer-events-auto"
+        onClick={() => !isUploading && onClose()}
+      />
+      {/* 2. Inner container (animation layer): pointer-events-auto, transform-gpu, spring physics */}
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95, y: 16 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.95, y: 16, transition: { duration: 0.15, ease: 'easeIn' } }}
+        transition={{ type: 'spring', damping: 25, stiffness: 350 }}
+        className="pointer-events-auto transform-gpu will-change-[transform,opacity] w-full max-w-md max-h-[85vh] bg-[var(--surface-color)] rounded-3xl shadow-2xl border border-[var(--border-color)] flex flex-col relative z-10 overflow-hidden"
       >
         <div className="p-6 overflow-y-auto min-h-0">
           <h2 className="text-xl font-semibold text-[var(--text-color)] mb-4 shrink-0">

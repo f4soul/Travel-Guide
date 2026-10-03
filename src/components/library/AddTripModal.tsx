@@ -1,5 +1,6 @@
 import { useScrollLock } from "../../hooks/useScrollLock";
 import React, { useState, useRef, useEffect } from 'react';
+import { motion } from 'framer-motion';
 import { Loader2, Upload, FileText } from 'lucide-react';
 import { useAppStore, registerAuthor } from '../../store/useAppStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
@@ -139,15 +140,24 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
   };
 
   return (
-    <div 
-      className="fixed inset-0 z-[500] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-black/60 backdrop-blur-sm"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !isUploading) {
-          onClose();
-        }
-      }}
-    >
-      <div className="bg-[var(--surface-color)] p-6 rounded-3xl w-full max-w-md shadow-2xl relative border border-[var(--border-color)] max-h-[85vh] overflow-y-auto min-h-0 flex flex-col shrink-0">
+    // 1. Outer container (positioning layer): fixed, z-[500], coordinates, pointer-events-none, zero CSS transitions
+    <div className="fixed inset-0 z-[500] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] pointer-events-none">
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.2, ease: 'easeOut' }}
+        className="fixed inset-0 bg-black/60 backdrop-blur-sm pointer-events-auto"
+        onClick={() => !isUploading && onClose()}
+      />
+      {/* 2. Inner container (animation layer): pointer-events-auto, transform-gpu, spring physics */}
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95, y: 16 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.95, y: 16, transition: { duration: 0.15, ease: 'easeIn' } }}
+        transition={{ type: 'spring', damping: 25, stiffness: 350 }}
+        className="pointer-events-auto transform-gpu will-change-[transform,opacity] bg-[var(--surface-color)] p-6 rounded-3xl w-full max-w-md shadow-2xl relative border border-[var(--border-color)] max-h-[85vh] overflow-y-auto min-h-0 flex flex-col shrink-0 z-10"
+      >
         <h2 className="text-2xl font-bold text-[var(--text-color)] mb-4">Добавить поездку</h2>
         
         <div className="flex bg-[var(--highlight-bg)] p-1 rounded-xl mb-6">
@@ -323,7 +333,7 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
             </div>
           </form>
         )}
-      </div>
+      </motion.div>
     </div>
   );
 };

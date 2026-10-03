@@ -58,9 +58,10 @@ export const TopNav = () => {
   const handleShareTrip = async () => {
     if (!tripCode) return;
     const shareUrl = `${window.location.origin}/?join=${tripCode}`;
+    const tripTitle = activeTrip?.meta?.title || 'Nomadic';
     const shareData = {
-      title: 'Nomadic',
-      text: `Присоединяйтесь к моему путеводителю!\nКод поездки: ${tripCode}\n\n`,
+      title: `${tripTitle} — Nomadic`,
+      text: `Присоединяйтесь к путеводителю «${tripTitle}» в Nomadic!\nКод поездки: ${tripCode}\n\n`,
       url: shareUrl,
     };
     
@@ -68,10 +69,12 @@ export const TopNav = () => {
       if (navigator.share) {
         await navigator.share(shareData);
       } else {
-        copyToClipboard(tripCode, 'Код скопирован: ' + tripCode);
+        copyToClipboard(shareUrl, 'Ссылка на поездку скопирована в буфер обмена');
       }
-    } catch (err) {
-      console.error('Error sharing', err);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        copyToClipboard(shareUrl, 'Ссылка на поездку скопирована в буфер обмена');
+      }
     }
   };
 

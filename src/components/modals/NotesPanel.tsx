@@ -13,6 +13,7 @@ import { showToast } from '../../lib/toast';
 import { scrollToAndHighlight, escapeAttrValue } from '../../lib/scroll';
 import { groupNotesByResolvedSection, resolveNoteSection, normalizeTitle, formatCategoryLabel } from '../../lib/sectionMatcher';
 import { ReassignSectionModal } from './ReassignSectionModal';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 
 const ruPluralRules = new Intl.PluralRules('ru-RU');
 
@@ -1193,53 +1194,29 @@ export const NotesPanel = () => {
       )}
 
       {/* Delete Confirmation Modal */}
-      {noteToDelete && createPortal(
-        <div 
-          data-modal-layer="true"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="delete-note-title"
-          className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fade-in"
-          onClick={() => setNoteToDelete(null)}
-        >
-          <div 
-            className="bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl p-5 sm:p-6 max-w-sm w-full shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 id="delete-note-title" className="text-base sm:text-lg font-bold text-[var(--text-color)] mb-2">Удалить заметку?</h3>
-            <p className="text-xs sm:text-sm text-[var(--text-muted)] mb-5 line-clamp-3">
-              {noteToDelete.text || (noteToDelete.attachments?.length ? 'Заметка с прикрепленными файлами' : 'Заметка будет удалена безвозвратно.')}
-            </p>
-            <div className="flex justify-end gap-2.5">
-              <button 
-                type="button"
-                onClick={() => setNoteToDelete(null)}
-                className="px-4 py-2 rounded-xl border border-[var(--border-color)] text-[var(--text-color)] hover:bg-[var(--highlight-bg)] text-xs sm:text-sm font-medium transition-colors cursor-pointer"
-              >
-                Отмена
-              </button>
-              <button 
-                type="button"
-                onClick={async () => {
-                  vibrate([10, 30, 10]);
-                  const id = noteToDelete.id;
-                  setNoteToDelete(null);
-                  try {
-                    await deleteNote(id);
-                    showToast("Заметка удалена");
-                  } catch (e) {
-                    showToast("Не удалось удалить заметку");
-                  }
-                }}
-                className="px-4 py-2 rounded-xl bg-red-500 hover:bg-red-600 active:bg-red-700 text-white text-xs sm:text-sm font-medium transition-colors shadow-sm cursor-pointer border-none"
-              >
-                Удалить
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
+      <ConfirmDialog
+        isOpen={!!noteToDelete}
+        title="Удалить заметку?"
+        description={
+          noteToDelete?.text || (noteToDelete?.attachments?.length ? 'Заметка с прикрепленными файлами' : 'Заметка будет удалена безвозвратно.')
+        }
+        confirmLabel="Удалить"
+        cancelLabel="Отмена"
+        isDestructive={true}
+        onClose={() => setNoteToDelete(null)}
+        onConfirm={async () => {
+          if (!noteToDelete) return;
+          vibrate([10, 30, 10]);
+          const id = noteToDelete.id;
+          setNoteToDelete(null);
+          try {
+            await deleteNote(id);
+            showToast("Заметка удалена");
+          } catch (e) {
+            showToast("Не удалось удалить заметку");
+          }
+        }}
+      />
 
       {/* Reassign Section Modal */}
       <ReassignSectionModal

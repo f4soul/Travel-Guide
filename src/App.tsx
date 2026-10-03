@@ -13,6 +13,7 @@ import { getCachedGuide, setCachedGuide } from './lib/guideCache';
 import { showToast } from './lib/toast';
 import { TopNav } from './components/layout/TopNav';
 import { InstallBanner } from './components/layout/InstallBanner';
+import { ToastContainer } from './components/layout/ToastContainer';
 import { BottomNav } from './components/layout/BottomNav';
 import { MiniMap } from './components/layout/MiniMap';
 import { ScrollToTop } from './components/layout/ScrollToTop';
@@ -208,17 +209,24 @@ function App() {
     return localStorage.getItem('guide_welcome_seen') === 'true';
   });
   const [isMigrating, setIsMigrating] = useState(false);
-  const [pendingJoinCode, setPendingJoinCode] = useState<string | null>(null);
-
-  useEffect(() => {
+  const [pendingJoinCode, setPendingJoinCode] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
     const params = new URLSearchParams(window.location.search);
-    const join = params.get('join');
+    const join = params.get('join') || params.get('trip');
     if (join) {
-      setPendingJoinCode(join);
-      // Clean up URL without reloading the page
+      const clean = join.trim().toUpperCase();
+      try {
+        localStorage.setItem('nomadic_pending_join', clean);
+      } catch {}
       window.history.replaceState({}, document.title, window.location.pathname);
+      return clean;
     }
-  }, []);
+    try {
+      return localStorage.getItem('nomadic_pending_join');
+    } catch {
+      return null;
+    }
+  });
 
   useEffect(() => {
     if (pendingJoinCode && isAuthReady && libraryCode) {
@@ -230,8 +238,13 @@ function App() {
           if (meta) {
             await addTripToLibrary(libraryCode, code, meta);
             useAppStore.getState().setTripCode(code);
+            useUiStore.getState().setShowLibrary(false);
+            useUiStore.getState().setActivePanel(null);
+            if (userName && (userUid || auth.currentUser?.uid)) {
+              await registerAuthor(userName, code);
+            }
             import('./lib/toast').then(({ showToast }) => {
-              showToast(`Вы успешно присоединились к поездке "${meta.title || code}"`);
+              showToast(`Вы успешно присоединились к поездке «${meta.title || code}»`);
             });
           } else {
             import('./lib/toast').then(({ showToast }) => {
@@ -242,11 +255,14 @@ function App() {
           console.error("Error joining trip:", e);
         } finally {
           setPendingJoinCode(null);
+          try {
+            localStorage.removeItem('nomadic_pending_join');
+          } catch {}
         }
       };
       doJoin();
     }
-  }, [pendingJoinCode, isAuthReady, libraryCode, fetchTripMeta, addTripToLibrary]);
+  }, [pendingJoinCode, isAuthReady, libraryCode, fetchTripMeta, addTripToLibrary, userName, userUid]);
 
   const needsMigration = !!(userName && tripCode && !libraryCode);
 
@@ -611,14 +627,28 @@ function App() {
               style={{ paddingTop: tripCode ? 'var(--header-height)' : 0 }} 
               className={tripCode ? `guide-main-content ${activePanel !== null ? 'panel-open' : ''}` : 'w-full max-w-full relative'}
             >
-              {updateAvailable && (
-                <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[200] bg-[var(--surface-color)] border border-[var(--accent-color)] text-[var(--text-color)] px-4 py-3 rounded-xl shadow-lg flex items-center gap-4">
-                  <span className="text-sm font-medium">Доступна новая версия</span>
-                  <button onClick={() => waitingWorker?.postMessage({ type: 'SKIP_WAITING' })} className="bg-[var(--accent-color)] text-white px-3 py-1.5 rounded-lg text-sm font-bold hover:opacity-90">
-                    Обновить
-                  </button>
-                </div>
-              )}
+              {/* Floating Update Notification (two-level spring architecture) */}
+              <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[250] pointer-events-none flex justify-center w-full max-w-sm px-4">
+                <AnimatePresence>
+                  {updateAvailable && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -24, scale: 0.95 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -16, scale: 0.95, transition: { duration: 0.18, ease: "easeInOut" } }}
+                      transition={{ type: "spring", stiffness: 450, damping: 32, mass: 0.8 }}
+                      className="pointer-events-auto transform-gpu will-change-[transform,opacity] bg-[var(--surface-color)]/95 backdrop-blur-md border border-[var(--accent-color)] text-[var(--text-color)] px-4 py-3 rounded-2xl shadow-xl flex items-center gap-4"
+                    >
+                      <span className="text-sm font-medium">Доступна новая версия</span>
+                      <button
+                        onClick={() => waitingWorker?.postMessage({ type: 'SKIP_WAITING' })}
+                        className="bg-[var(--accent-color)] text-white px-3 py-1.5 rounded-lg text-sm font-bold hover:opacity-90 active:scale-95 transition-transform cursor-pointer border-none"
+                      >
+                        Обновить
+                      </button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
               {isLoadingGuide ? (
                 <div className="flex flex-col items-center justify-center py-20">
                   <Loader2 className="w-8 h-8 animate-spin text-[var(--accent-color)] mb-4" />
@@ -665,21 +695,36 @@ function App() {
             </AnimatePresence>
             
             {!libraryCode && !needsMigration && !isMigrating && !hasSeenWelcome && (
-              <WelcomeScreen onStart={() => {
-                localStorage.setItem('guide_welcome_seen', 'true');
-                setHasSeenWelcome(true);
-              }} />
+              <WelcomeScreen 
+                isInvite={!!pendingJoinCode}
+                onStart={() => {
+                  localStorage.setItem('guide_welcome_seen', 'true');
+                  setHasSeenWelcome(true);
+                }} 
+              />
             )}
             {!libraryCode && !needsMigration && !isWelcomeDismissed && !isMigrating && hasSeenWelcome && (
-              <LibrarySetupModal onDismiss={() => setIsWelcomeDismissed(true)} hasPendingJoin={!!pendingJoinCode} />
+              <LibrarySetupModal 
+                onDismiss={() => {
+                  setIsWelcomeDismissed(true);
+                  setPendingJoinCode(null);
+                  try {
+                    localStorage.removeItem('nomadic_pending_join');
+                  } catch {}
+                }} 
+                pendingJoinCode={pendingJoinCode} 
+              />
             )}
 
-            {tripCode && !userName && isAuthReady && <UserNamePromptModal />}
+            <AnimatePresence>
+              {tripCode && !userName && isAuthReady && <UserNamePromptModal />}
+            </AnimatePresence>
             <GeolocationPermissionPrompt />
             <InstallBanner />
           </div>
         )}
       </AnimatePresence>
+      <ToastContainer />
     </div>
   );
 }

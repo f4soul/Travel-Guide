@@ -1,27 +1,45 @@
-export const showToast = (message: string) => {
-  const existingToasts = document.querySelectorAll('.app-toast');
-  existingToasts.forEach((t) => t.remove());
+export interface ToastItem {
+  id: string;
+  message: string;
+  duration?: number;
+}
 
-  const el = document.createElement('div');
-  el.textContent = message;
-  el.className = 'toast app-toast';
-  document.body.appendChild(el);
+type ToastListener = (toasts: ToastItem[]) => void;
+let currentToasts: ToastItem[] = [];
+const listeners = new Set<ToastListener>();
 
-  // Force reflow for smooth transition
-  void el.offsetWidth;
-  el.classList.add('show');
+function notify() {
+  const snapshot = [...currentToasts];
+  listeners.forEach((listener) => listener(snapshot));
+}
+
+export function subscribeToasts(listener: ToastListener): () => void {
+  listeners.add(listener);
+  listener([...currentToasts]);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function removeToast(id: string): void {
+  currentToasts = currentToasts.filter((t) => t.id !== id);
+  notify();
+}
+
+export const showToast = (message: string, duration = 2400): void => {
+  const id = Math.random().toString(36).slice(2, 9);
+  // Keep the latest toast active, cleanly replacing previous one
+  currentToasts = [{ id, message, duration }];
+  notify();
 
   setTimeout(() => {
-    el.classList.remove('show');
-    setTimeout(() => {
-      el.remove();
-    }, 300);
-  }, 2200);
+    removeToast(id);
+  }, duration);
 };
 
-export const copyToClipboard = (text: string, successMessage?: string) => {
+export const copyToClipboard = (text: string, successMessage?: string): void => {
   let copied = false;
-  
+
   // Try fallback first to ensure synchronous execution for iOS Safari
   try {
     const textarea = document.createElement('textarea');
@@ -41,18 +59,21 @@ export const copyToClipboard = (text: string, successMessage?: string) => {
   }
 
   if (copied) {
-    showToast(successMessage || ('Скопировано: ' + text));
+    showToast(successMessage || `Скопировано: ${text}`);
     return;
   }
 
   // If fallback failed, try modern API
   if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(() => {
-      showToast(successMessage || ('Скопировано: ' + text));
-    }).catch(e => {
-      console.warn('Clipboard API failed:', e);
-      showToast('Не удалось скопировать текст');
-    });
+    navigator.clipboard
+      .writeText(text)
+      .then(() => {
+        showToast(successMessage || `Скопировано: ${text}`);
+      })
+      .catch((e) => {
+        console.warn('Clipboard API failed:', e);
+        showToast('Не удалось скопировать текст');
+      });
   } else {
     showToast('Не удалось скопировать текст');
   }

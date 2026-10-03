@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useAppStore } from '../../store/useAppStore';
 import { useUiStore } from '../../store/useUiStore';
-import { Plus, Compass, Trash2, FileEdit, MoreVertical, Download, ArrowLeft } from 'lucide-react';
+import { Plus, Compass, Trash2, FileEdit, MoreVertical, Download, ArrowLeft, Share2 } from 'lucide-react';
 import { UpdateGuideModal } from '../modals/UpdateGuideModal';
 
 import { AddTripModal } from './AddTripModal';
@@ -11,6 +11,7 @@ import { LibraryTrip } from '../../store/useLibraryStore';
 import { downloadMarkdownGuide } from '../../lib/downloadGuide';
 import { showToast, copyToClipboard } from '../../lib/toast';
 import { useScrollLock } from '../../hooks/useScrollLock';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 
 export const LibraryScreen = () => {
   const { libraryCode, setTripCode, tripCode } = useAppStore();
@@ -66,6 +67,28 @@ export const LibraryScreen = () => {
     } catch (e) {
       console.error(e);
       showToast('Ошибка при скачивании файла');
+    }
+  };
+
+  const handleShareTrip = async (trip: LibraryTrip) => {
+    const shareUrl = `${window.location.origin}/?join=${trip.tripCode}`;
+    const tripTitle = trip.meta.title || 'Nomadic';
+    const shareData = {
+      title: `${tripTitle} — Nomadic`,
+      text: `Присоединяйтесь к путеводителю «${tripTitle}» в Nomadic!\nКод поездки: ${trip.tripCode}\n\n`,
+      url: shareUrl,
+    };
+
+    try {
+      if (navigator.share) {
+        await navigator.share(shareData);
+      } else {
+        copyToClipboard(shareUrl, 'Ссылка на поездку скопирована в буфер обмена');
+      }
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        copyToClipboard(shareUrl, 'Ссылка на поездку скопирована в буфер обмена');
+      }
     }
   };
 
@@ -156,12 +179,12 @@ export const LibraryScreen = () => {
             {sortedTrips.map(trip => (
               <motion.div 
                 key={trip.tripCode}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.15 } }}
-                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                initial={{ opacity: 0, y: 24, scale: 0.95 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 16, scale: 0.95, transition: { duration: 0.18, ease: "easeInOut" } }}
+                transition={{ type: "spring", stiffness: 450, damping: 32, mass: 0.8 }}
                 onClick={() => handleTripClick(trip.tripCode)}
-                className={`group relative bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl p-6 cursor-pointer hover:shadow-lg transition-shadow ${
+                className={`pointer-events-auto transform-gpu will-change-[transform,opacity] group relative bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl p-6 cursor-pointer hover:shadow-lg transition-shadow ${
                   openMenuId === trip.tripCode ? 'z-[50]' : 'z-0 hover:z-10'
                 }`}
               >
@@ -188,52 +211,67 @@ export const LibraryScreen = () => {
                   <MoreVertical className="w-5 h-5 md:w-4 md:h-4" />
                 </button>
 
-                <AnimatePresence>
-                  {openMenuId === trip.tripCode && (
-                    <motion.div
-                      initial={{ opacity: 0, scale: 0.95, y: -6 }}
-                      animate={{ opacity: 1, scale: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.95, y: -6 }}
-                      transition={{ duration: 0.15 }}
-                      className="absolute right-0 mt-2 w-48 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl shadow-2xl overflow-hidden z-40"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setOpenMenuId(null);
-                          handleDownloadTrip(trip);
-                        }}
-                        className="w-full text-left px-4 py-3 text-sm flex items-center gap-3 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer"
+                {/* 1. Outer container (positioning layer): pointer-events-none, no CSS transitions */}
+                <div className="absolute right-0 mt-2 z-40 pointer-events-none">
+                  <AnimatePresence>
+                    {openMenuId === trip.tripCode && (
+                      // 2. Inner container (animation layer): pointer-events-auto, transform-gpu, spring physics (anchored top)
+                      <motion.div
+                        initial={{ opacity: 0, y: -24, scale: 0.95 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -16, scale: 0.95, transition: { duration: 0.18, ease: "easeInOut" } }}
+                        transition={{ type: "spring", stiffness: 450, damping: 32, mass: 0.8 }}
+                        className="pointer-events-auto transform-gpu will-change-[transform,opacity] w-48 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl shadow-2xl overflow-hidden"
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        <Download className="w-4 h-4 text-[var(--text-muted)]" />
-                        Скачать (.md)
-                      </button>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setOpenMenuId(null);
-                          setTripToUpdate(trip.tripCode);
-                        }}
-                        className="w-full text-left px-4 py-3 text-sm flex items-center gap-3 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer"
-                      >
-                        <FileEdit className="w-4 h-4 text-[var(--text-muted)]" />
-                        Обновить гайд
-                      </button>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setOpenMenuId(null);
-                          setTripToDelete(trip);
-                        }}
-                        className="w-full text-left px-4 py-3 text-sm flex items-center gap-3 hover:bg-[var(--highlight-bg)] text-red-500 transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                        Удалить
-                      </button>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenMenuId(null);
+                            handleShareTrip(trip);
+                          }}
+                          className="w-full text-left px-4 py-3 text-sm flex items-center gap-3 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer"
+                        >
+                          <Share2 className="w-4 h-4 text-[var(--text-muted)]" />
+                          Поделиться
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenMenuId(null);
+                            handleDownloadTrip(trip);
+                          }}
+                          className="w-full text-left px-4 py-3 text-sm flex items-center gap-3 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer"
+                        >
+                          <Download className="w-4 h-4 text-[var(--text-muted)]" />
+                          Скачать (.md)
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenMenuId(null);
+                            setTripToUpdate(trip.tripCode);
+                          }}
+                          className="w-full text-left px-4 py-3 text-sm flex items-center gap-3 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer"
+                        >
+                          <FileEdit className="w-4 h-4 text-[var(--text-muted)]" />
+                          Обновить гайд
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenMenuId(null);
+                            setTripToDelete(trip);
+                          }}
+                          className="w-full text-left px-4 py-3 text-sm flex items-center gap-3 hover:bg-[var(--highlight-bg)] text-red-500 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                          Удалить
+                        </button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
               </div>
 
               <div className="flex items-center justify-between mt-auto pt-4 border-t border-[var(--border-color)]">
@@ -258,41 +296,38 @@ export const LibraryScreen = () => {
         </div>
       )}
 
-      {tripToDelete && (
-        <div className="fixed inset-0 z-[600] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-black/60 backdrop-blur-sm">
-          <div className="bg-[var(--surface-color)] p-6 rounded-3xl w-full max-w-sm shadow-2xl border border-[var(--border-color)] text-center max-h-[85vh] overflow-y-auto min-h-0 flex flex-col shrink-0">
-            <h3 className="text-xl font-bold text-[var(--text-color)] mb-3 shrink-0">Убрать из библиотеки?</h3>
-            <p className="text-[var(--text-muted)] text-sm mb-6 leading-relaxed">
+      {/* Delete Confirmation Modal */}
+      <ConfirmDialog
+        isOpen={!!tripToDelete}
+        title="Убрать из библиотеки?"
+        description={
+          tripToDelete ? (
+            <>
               Убрать «<strong>{tripToDelete.meta.title}</strong>»? Сами данные поездки (заметки, гайд) не удаляются с сервера, удаляется только запись в личной библиотеке. Позже её можно будет вернуть по коду <strong>{tripToDelete.tripCode}</strong>.
-            </p>
-            <div className="flex gap-3 shrink-0 mt-auto">
-              <button
-                onClick={() => setTripToDelete(null)}
-                className="flex-1 py-3 bg-[var(--highlight-bg)] text-[var(--text-color)] font-medium rounded-xl hover:opacity-80 transition-opacity cursor-pointer"
-              >
-                Отмена
-              </button>
-              <button
-                onClick={confirmDelete}
-                className="flex-1 py-3 bg-red-500 text-white font-medium rounded-xl hover:bg-red-600 transition-colors cursor-pointer"
-              >
-                Убрать
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+            </>
+          ) : null
+        }
+        confirmLabel="Убрать"
+        cancelLabel="Отмена"
+        isDestructive={true}
+        onClose={() => setTripToDelete(null)}
+        onConfirm={confirmDelete}
+      />
 
-      {isAdding && (
-        <AddTripModal onClose={() => setIsAdding(false)} />
-      )}
+      <AnimatePresence>
+        {isAdding && (
+          <AddTripModal onClose={() => setIsAdding(false)} />
+        )}
+      </AnimatePresence>
       
-      {tripToUpdate && (
-        <UpdateGuideModal 
-          tripCode={tripToUpdate} 
-          onClose={() => setTripToUpdate(null)} 
-        />
-      )}
+      <AnimatePresence>
+        {tripToUpdate && (
+          <UpdateGuideModal 
+            tripCode={tripToUpdate} 
+            onClose={() => setTripToUpdate(null)} 
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 };

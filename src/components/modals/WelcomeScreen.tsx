@@ -4,9 +4,10 @@ import { motion } from 'framer-motion';
 
 interface WelcomeScreenProps {
   onStart: () => void;
+  isInvite?: boolean;
 }
 
-export const WelcomeScreen = ({ onStart }: WelcomeScreenProps) => {  useScrollLock(true);
+export const WelcomeScreen = ({ onStart, isInvite }: WelcomeScreenProps) => {  useScrollLock(true);
   return (
     <motion.div 
       initial={{ opacity: 0 }}
@@ -19,11 +20,11 @@ export const WelcomeScreen = ({ onStart }: WelcomeScreenProps) => {  useScrollLo
           <Compass className="w-10 h-10 md:w-12 md:h-12 text-[var(--accent-color)]" />
         </div>
         
-        <h1 className="text-3xl md:text-5xl font-bold text-[var(--text-color)]" style={{ fontFamily: 'var(--font-serif, Literata, serif)' }}>
+        <h1 className="text-3xl md:text-5xl font-bold tracking-tight text-[var(--text-color)]">
           Nomadic
         </h1>
         
-        <p className="text-base md:text-xl text-[var(--text-muted)] leading-relaxed" style={{ fontFamily: 'var(--font-main, Inter, sans-serif)' }}>
+        <p className="text-base md:text-xl text-[var(--text-muted)] leading-relaxed">
           Личный путеводитель для путешествий — загрузите свой гайд в формате Markdown, ведите совместные заметки с попутчиками и читайте всё офлайн.
         </p>
 
@@ -60,9 +61,9 @@ export const WelcomeScreen = ({ onStart }: WelcomeScreenProps) => {  useScrollLo
       <div className="w-full max-w-md shrink-0 pt-2 pb-[calc(24px+env(safe-area-inset-bottom,0px))]">
         <button 
           onClick={onStart}
-          className="w-full bg-[var(--accent-color)] text-white py-4 rounded-2xl font-bold text-lg hover:scale-[1.02] active:scale-[0.98] transition-transform shadow-md cursor-pointer"
+          className="w-full bg-[var(--accent-color)] text-white py-4 rounded-2xl font-bold text-lg hover:scale-[1.02] active:scale-[0.98] transition-transform shadow-md cursor-pointer border-none"
         >
-          Начать
+          {isInvite ? 'Продолжить к поездке' : 'Начать'}
         </button>
       </div>
     </motion.div>

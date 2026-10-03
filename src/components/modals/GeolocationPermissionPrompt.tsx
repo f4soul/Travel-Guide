@@ -118,17 +118,25 @@ export const GeolocationPermissionPrompt = () => {
 
   return (
     <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0, y: 40 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: 40 }}
-        transition={{ duration: 0.3, ease: [0.32, 0.72, 0, 1] }}
-        className="fixed inset-0 z-[300] flex items-end justify-center p-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))]"
-      >
+      {/* 1. Outer container (positioning layer): fixed, z-[300], coordinates, pointer-events-none, zero CSS transitions */}
+      <div className="fixed inset-0 z-[300] flex items-end justify-center p-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))] pointer-events-none">
         {/* Backdrop */}
-        <div className="absolute inset-0 bg-black/20 backdrop-blur-sm" onClick={handleDismiss} />
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0, transition: { duration: 0.18 } }}
+          className="fixed inset-0 bg-black/20 backdrop-blur-sm pointer-events-auto"
+          onClick={handleDismiss}
+        />
 
-        <div className="relative w-full max-w-sm bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl shadow-2xl overflow-hidden">
+        {/* 2. Inner container (animation layer): pointer-events-auto, transform-gpu, spring physics */}
+        <motion.div
+          initial={{ opacity: 0, y: 24, scale: 0.95 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 16, scale: 0.95, transition: { duration: 0.18, ease: "easeInOut" } }}
+          transition={{ type: "spring", stiffness: 450, damping: 32, mass: 0.8 }}
+          className="pointer-events-auto transform-gpu will-change-[transform,opacity] relative w-full max-w-sm bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl shadow-2xl overflow-hidden z-10"
+        >
           {/* Close button */}
           <button
             onClick={handleDismiss}
@@ -247,8 +255,8 @@ export const GeolocationPermissionPrompt = () => {
               </div>
             </div>
           )}
-        </div>
-      </motion.div>
+        </motion.div>
+      </div>
     </AnimatePresence>
   );
 };

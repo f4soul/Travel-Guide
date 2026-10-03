@@ -1,30 +1,126 @@
 import { useScrollLock } from "../../hooks/useScrollLock";
-import { useState } from 'react';
-import { Library, Loader2, Compass, ArrowRight, User } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { motion } from 'framer-motion';
+import { Library, Loader2, Compass, ArrowRight, User, Users, AlertCircle } from 'lucide-react';
 import { doc, getDoc, setDoc, collection, getDocs } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
 import { useAppStore, registerAuthor } from '../../store/useAppStore';
+import { useLibraryStore, TripMeta } from '../../store/useLibraryStore';
 import { AddTripModal } from '../library/AddTripModal';
+import { showToast } from '../../lib/toast';
 
 const generateLibraryCode = () => {
   const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
   return Array.from({ length: 6 }, () => characters[Math.floor(Math.random() * characters.length)]).join('');
 };
 
-export const LibrarySetupModal = ({ onDismiss, hasPendingJoin }: { onDismiss: () => void, hasPendingJoin?: boolean }) => {  useScrollLock(true);
-  // 'initial' | 'sync' | 'new' | 'add_trip'
-  const [step, setStep] = useState<'initial' | 'sync' | 'new' | 'add_trip'>('initial');
+interface LibrarySetupModalProps {
+  onDismiss: () => void;
+  pendingJoinCode?: string | null;
+}
+
+export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupModalProps) => {
+  useScrollLock(true);
+  
+  // Steps: 'join_trip' | 'initial' | 'sync' | 'new' | 'add_trip'
+  const [step, setStep] = useState<'join_trip' | 'initial' | 'sync' | 'new' | 'add_trip'>(() => {
+    return pendingJoinCode ? 'join_trip' : 'initial';
+  });
   
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [syncProgress, setSyncProgress] = useState<string | null>(null);
 
-  // Sync Form State
+  // Form State
   const [inputLibraryCode, setInputLibraryCode] = useState('');
   const [inputUserName, setInputUserName] = useState('');
 
+  // Trip Invite State
+  const [pendingTripMeta, setPendingTripMeta] = useState<TripMeta | null>(null);
+  const [isCheckingTrip, setIsCheckingTrip] = useState<boolean>(!!pendingJoinCode);
+  const [tripNotFound, setTripNotFound] = useState(false);
+
   // Store actions
-  const { setLibraryCode, setUserName, userUid } = useAppStore();
+  const { setLibraryCode, setUserName, setTripCode, userUid } = useAppStore();
+  const { fetchTripMeta, addTripToLibrary } = useLibraryStore();
+
+  useEffect(() => {
+    if (!pendingJoinCode) return;
+
+    let isMounted = true;
+    setIsCheckingTrip(true);
+    setTripNotFound(false);
+
+    const loadMeta = async () => {
+      try {
+        const meta = await fetchTripMeta(pendingJoinCode.toUpperCase());
+        if (!isMounted) return;
+        if (meta) {
+          setPendingTripMeta(meta);
+        } else {
+          setTripNotFound(true);
+        }
+      } catch (err) {
+        console.warn("Error fetching trip info for join link:", err);
+        if (isMounted) setTripNotFound(true);
+      } finally {
+        if (isMounted) setIsCheckingTrip(false);
+      }
+    };
+
+    loadMeta();
+    return () => {
+      isMounted = false;
+    };
+  }, [pendingJoinCode, fetchTripMeta]);
+
+  // Handler for joining a trip directly from an invite link
+  const handleJoinTripSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = inputUserName.trim();
+    if (!name || !pendingJoinCode) return;
+
+    setIsLoading(true);
+    setError(null);
+
+    try {
+      const code = pendingJoinCode.toUpperCase();
+      const meta = pendingTripMeta || await fetchTripMeta(code) || {};
+
+      // 1. Create personal library
+      const newLibCode = generateLibraryCode();
+      const libraryRef = doc(db, 'libraries', newLibCode);
+      await setDoc(libraryRef, {
+        createdAt: Date.now()
+      });
+
+      // 2. Save store state & persistence
+      setLibraryCode(newLibCode);
+      setUserName(name);
+
+      // 3. Add trip to newly created library
+      await addTripToLibrary(newLibCode, code, meta);
+
+      // 4. Register author so notes and files can be created
+      await registerAuthor(name, code);
+
+      // 5. Activate this trip
+      setTripCode(code);
+
+      // 6. Cleanup pending storage
+      try {
+        localStorage.removeItem('nomadic_pending_join');
+      } catch {}
+
+      showToast(`Вы успешно присоединились к поездке «${meta.title || code}»`);
+      onDismiss();
+    } catch (err) {
+      console.error("Error joining trip from invite:", err);
+      setError('Не удалось подключиться к поездке. Попробуйте еще раз.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   const handleSyncSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,36 +136,52 @@ export const LibrarySetupModal = ({ onDismiss, hasPendingJoin }: { onDismiss: ()
       // 1. Verify library exists
       const libraryRef = doc(db, 'libraries', code);
       const librarySnap = await getDoc(libraryRef);
-      if (!librarySnap.exists()) {
-        setError('Библиотека с таким кодом не найдена');
-        setIsLoading(false);
+      
+      if (librarySnap.exists()) {
+        // Standard library sync
+        setLibraryCode(code);
+        setUserName(name);
+
+        const tripsSnapshot = await getDocs(collection(db, 'libraries', code, 'trips'));
+        const tripCodes = tripsSnapshot.docs.map(d => d.id);
+
+        if (userUid && tripCodes.length > 0) {
+          let count = 0;
+          for (const tripCode of tripCodes) {
+            count++;
+            setSyncProgress(`Синхронизируем поездки... ${count} из ${tripCodes.length}`);
+            try {
+              await registerAuthor(name, tripCode);
+            } catch (err) {
+              console.warn(`Failed to register author for trip ${tripCode}`, err);
+            }
+          }
+        }
+
+        showToast(`Библиотека ${code} успешно синхронизирована`);
+        onDismiss();
         return;
       }
 
-      // 2. Save libraryCode and userName locally
-      setLibraryCode(code);
-      setUserName(name);
+      // 2. If not a library, check if user entered a TRIP code!
+      const tripInfo = await fetchTripMeta(code);
+      if (tripInfo) {
+        // Automatically create a library and link this trip!
+        const newLibCode = generateLibraryCode();
+        await setDoc(doc(db, 'libraries', newLibCode), { createdAt: Date.now() });
 
-      // 3. Get all tripCodes in library
-      const tripsSnapshot = await getDocs(collection(db, 'libraries', code, 'trips'));
-      const tripCodes = tripsSnapshot.docs.map(d => d.id);
+        setLibraryCode(newLibCode);
+        setUserName(name);
+        await addTripToLibrary(newLibCode, code, tripInfo);
+        await registerAuthor(name, code);
+        setTripCode(code);
 
-      // 4. Register author for EACH trip (for sync to allow editing)
-      if (userUid && tripCodes.length > 0) {
-        let count = 0;
-        for (const tripCode of tripCodes) {
-          count++;
-          setSyncProgress(`Синхронизируем поездки... ${count} из ${tripCodes.length}`);
-          try {
-            await registerAuthor(name, tripCode);
-          } catch (err) {
-            console.warn(`Failed to register author for trip ${tripCode}`, err);
-          }
-        }
+        showToast(`Найдена поездка «${tripInfo.title || code}»! Она добавлена в вашу библиотеку.`);
+        onDismiss();
+        return;
       }
 
-      // Finish
-      onDismiss();
+      setError('Библиотека или поездка с таким кодом не найдена');
     } catch (err) {
       console.error(err);
       setError('Произошла ошибка при синхронизации.');
@@ -90,8 +202,6 @@ export const LibrarySetupModal = ({ onDismiss, hasPendingJoin }: { onDismiss: ()
       const newCode = generateLibraryCode();
       const libraryRef = doc(db, 'libraries', newCode);
       
-      // We don't overwrite if extremely rarely conflicts, assume UUID-like safety for 6 chars is acceptable for now
-      // Let's just create it
       await setDoc(libraryRef, {
         createdAt: Date.now()
       });
@@ -99,11 +209,7 @@ export const LibrarySetupModal = ({ onDismiss, hasPendingJoin }: { onDismiss: ()
       setLibraryCode(newCode);
       setUserName(name);
       
-      if (hasPendingJoin) {
-        onDismiss();
-      } else {
-        setStep('add_trip');
-      }
+      setStep('add_trip');
     } catch (err) {
       console.error(err);
       setError('Ошибка при создании профиля.');
@@ -117,21 +223,149 @@ export const LibrarySetupModal = ({ onDismiss, hasPendingJoin }: { onDismiss: ()
   }
 
   return (
-    <div className="fixed inset-0 z-[500] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-black/60 backdrop-blur-sm">
-      <div className="bg-[var(--surface-color)] p-6 md:p-8 rounded-3xl w-full max-w-md shadow-2xl relative border border-[var(--border-color)] max-h-[85vh] overflow-y-auto min-h-0 flex flex-col">
+    // 1. Positioning layer: fixed, z-[500], coordinates, pointer-events-none, zero CSS transitions
+    <div className="fixed inset-0 z-[500] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] pointer-events-none">
+      {/* Backdrop */}
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.2, ease: 'easeOut' }}
+        className="fixed inset-0 bg-black/60 backdrop-blur-sm pointer-events-auto"
+      />
+
+      {/* 2. Inner container (animation layer): pointer-events-auto, transform-gpu, spring physics */}
+      <motion.div
+        initial={{ opacity: 0, scale: 0.95, y: 16 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.95, y: 16, transition: { duration: 0.15, ease: 'easeIn' } }}
+        transition={{ type: 'spring', damping: 25, stiffness: 350 }}
+        className="pointer-events-auto transform-gpu will-change-[transform,opacity] bg-[var(--surface-color)] p-6 md:p-8 rounded-3xl w-full max-w-md shadow-2xl relative border border-[var(--border-color)] max-h-[85vh] overflow-y-auto min-h-0 flex flex-col z-10"
+      >
         
+        {/* --- STEP: JOIN TRIP VIA INVITE LINK --- */}
+        {step === 'join_trip' && (
+          <div className="flex flex-col">
+            {isCheckingTrip ? (
+              <div className="flex flex-col items-center justify-center py-12 text-center">
+                <Loader2 className="w-10 h-10 animate-spin text-[var(--accent-color)] mb-4" />
+                <p className="text-[var(--text-color)] font-medium">Проверяем ссылку на поездку…</p>
+                <p className="text-xs text-[var(--text-muted)] mt-1 font-mono">{pendingJoinCode}</p>
+              </div>
+            ) : tripNotFound ? (
+              <div className="flex flex-col items-center text-center py-4">
+                <div className="w-16 h-16 bg-amber-500/10 text-amber-500 rounded-2xl flex items-center justify-center mb-4">
+                  <AlertCircle className="w-8 h-8" />
+                </div>
+                <h2 className="text-xl font-bold text-[var(--text-color)] mb-2">Поездка не найдена</h2>
+                <p className="text-sm text-[var(--text-muted)] mb-6 leading-relaxed">
+                  Поездка с кодом <strong className="font-mono text-[var(--text-color)]">{pendingJoinCode}</strong> не существует или ссылка устарела.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      localStorage.removeItem('nomadic_pending_join');
+                    } catch {}
+                    setStep('initial');
+                  }}
+                  className="w-full py-3.5 px-4 bg-[var(--accent-color)] text-white font-medium rounded-xl hover:opacity-90 transition-opacity cursor-pointer border-none"
+                >
+                  Продолжить без неё
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-col">
+                <div className="w-16 h-16 bg-[var(--highlight-bg)] rounded-2xl flex items-center justify-center mb-5 self-center">
+                  <Users className="w-8 h-8 text-[var(--accent-color)]" />
+                </div>
+
+                <div className="text-center mb-6">
+                  <span className="inline-block text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--highlight-bg)] text-[var(--accent-color)] uppercase tracking-wider mb-2">
+                    Приглашение
+                  </span>
+                  <h2 className="text-2xl font-bold text-[var(--text-color)] mb-1.5">
+                    {pendingTripMeta?.title || 'Присоединение к поездке'}
+                  </h2>
+                  {pendingTripMeta?.subtitle && (
+                    <p className="text-xs text-[var(--text-muted)] mb-2">
+                      {pendingTripMeta.subtitle}
+                    </p>
+                  )}
+                  <p className="text-sm text-[var(--text-muted)] leading-relaxed">
+                    Введите ваше имя, чтобы присоединиться к попутчикам и вести совместные заметки.
+                  </p>
+                </div>
+
+                {error && (
+                  <div className="mb-4 p-3 bg-red-500/10 border border-red-500/20 text-red-500 rounded-xl text-sm text-center">
+                    {error}
+                  </div>
+                )}
+
+                <form onSubmit={handleJoinTripSubmit} className="flex flex-col gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-[var(--text-muted)] mb-1.5">Ваше имя</label>
+                    <div className="relative">
+                      <User className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-[var(--text-muted)]" />
+                      <input 
+                        type="text" 
+                        value={inputUserName}
+                        onChange={e => setInputUserName(e.target.value)}
+                        required
+                        autoFocus
+                        placeholder="Например: Анна"
+                        autoCapitalize="words"
+                        autoComplete="name"
+                        enterKeyHint="done"
+                        className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl pl-11 pr-4 py-3 text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-2.5 mt-2">
+                    <button
+                      type="submit"
+                      disabled={isLoading || !inputUserName.trim()}
+                      className="w-full py-3.5 bg-[var(--accent-color)] text-white font-semibold rounded-xl flex items-center justify-center hover:opacity-90 active:scale-[0.99] transition-all disabled:opacity-50 cursor-pointer border-none shadow-md"
+                    >
+                      {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Присоединиться к поездке'}
+                    </button>
+                    
+                    <button
+                      type="button"
+                      disabled={isLoading}
+                      onClick={() => {
+                        try {
+                          localStorage.removeItem('nomadic_pending_join');
+                        } catch {}
+                        setStep('initial');
+                      }}
+                      className="w-full py-2.5 text-xs text-[var(--text-muted)] hover:text-[var(--text-color)] transition-colors cursor-pointer bg-transparent border-none"
+                    >
+                      Начать с нуля без этой поездки
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* --- STEP: INITIAL ONBOARDING --- */}
         {step === 'initial' && (
           <div className="flex flex-col items-center text-center">
             <div className="w-16 h-16 bg-[var(--highlight-bg)] rounded-2xl flex items-center justify-center mb-6">
               <Compass className="w-8 h-8 text-[var(--accent-color)]" />
             </div>
             <h2 className="text-2xl font-bold text-[var(--text-color)] mb-2">Добро пожаловать</h2>
-            <p className="text-[var(--text-muted)] mb-8">У вас есть код библиотеки — от попутчика или с другого устройства?</p>
+            <p className="text-[var(--text-muted)] mb-8">У вас есть код поездки или код библиотеки с другого устройства?</p>
 
             <div className="flex flex-col gap-3 w-full">
               <button
+                type="button"
                 onClick={() => setStep('sync')}
-                className="w-full py-3.5 px-4 bg-[var(--highlight-bg)] hover:bg-[var(--border-color)] text-[var(--text-color)] font-medium rounded-xl transition-colors flex items-center justify-between group cursor-pointer"
+                className="w-full py-3.5 px-4 bg-[var(--highlight-bg)] hover:bg-[var(--border-color)] text-[var(--text-color)] font-medium rounded-xl transition-colors flex items-center justify-between group cursor-pointer border-none"
               >
                 <div className="flex items-center gap-3">
                   <Library className="w-5 h-5 opacity-70" />
@@ -141,8 +375,9 @@ export const LibrarySetupModal = ({ onDismiss, hasPendingJoin }: { onDismiss: ()
               </button>
               
               <button
+                type="button"
                 onClick={() => setStep('new')}
-                className="w-full py-3.5 px-4 bg-[var(--accent-color)] text-white font-medium rounded-xl hover:opacity-90 transition-opacity flex items-center justify-center cursor-pointer"
+                className="w-full py-3.5 px-4 bg-[var(--accent-color)] text-white font-medium rounded-xl hover:opacity-90 transition-opacity flex items-center justify-center cursor-pointer border-none shadow-md"
               >
                 Нет, начать с нуля
               </button>
@@ -150,10 +385,11 @@ export const LibrarySetupModal = ({ onDismiss, hasPendingJoin }: { onDismiss: ()
           </div>
         )}
 
+        {/* --- STEP: SYNC BY CODE --- */}
         {step === 'sync' && (
           <div className="flex flex-col">
-            <h2 className="text-xl font-bold text-[var(--text-color)] mb-1">Синхронизация</h2>
-            <p className="text-sm text-[var(--text-muted)] mb-6">Введите код библиотеки с вашего другого устройства и ваше имя для заметок.</p>
+            <h2 className="text-xl font-bold text-[var(--text-color)] mb-1">Ввод кода</h2>
+            <p className="text-sm text-[var(--text-muted)] mb-6">Введите код поездки или библиотеки и ваше имя для заметок.</p>
             
             {error && (
               <div className="mb-4 p-3 bg-red-500/10 border border-red-500/20 text-red-500 rounded-xl text-sm text-center">
@@ -163,7 +399,7 @@ export const LibrarySetupModal = ({ onDismiss, hasPendingJoin }: { onDismiss: ()
 
             <form onSubmit={handleSyncSubmit} className="flex flex-col gap-4">
               <div>
-                <label className="block text-sm font-medium text-[var(--text-muted)] mb-1">Код библиотеки</label>
+                <label className="block text-sm font-medium text-[var(--text-muted)] mb-1">Код поездки или библиотеки</label>
                 <input 
                   type="text" 
                   value={inputLibraryCode}
@@ -179,13 +415,13 @@ export const LibrarySetupModal = ({ onDismiss, hasPendingJoin }: { onDismiss: ()
               </div>
               
               <div>
-                <label className="block text-sm font-medium text-[var(--text-muted)] mb-1">Имя (как на другом устройстве)</label>
+                <label className="block text-sm font-medium text-[var(--text-muted)] mb-1">Ваше имя для заметок</label>
                 <input 
                   type="text" 
                   value={inputUserName}
                   onChange={e => setInputUserName(e.target.value)}
                   required
-                  placeholder="Ваше имя"
+                  placeholder="Например: Александр"
                   autoCapitalize="words"
                   autoComplete="name"
                   enterKeyHint="done"
@@ -204,14 +440,14 @@ export const LibrarySetupModal = ({ onDismiss, hasPendingJoin }: { onDismiss: ()
                   type="button"
                   onClick={() => setStep('initial')}
                   disabled={isLoading}
-                  className="flex-1 py-3 bg-[var(--highlight-bg)] text-[var(--text-color)] font-medium rounded-xl hover:opacity-80 transition-opacity cursor-pointer"
+                  className="flex-1 py-3 bg-[var(--highlight-bg)] text-[var(--text-color)] font-medium rounded-xl hover:opacity-80 transition-opacity cursor-pointer border-none"
                 >
                   Назад
                 </button>
                 <button
                   type="submit"
-                  disabled={isLoading || !inputLibraryCode || !inputUserName}
-                  className="flex-1 py-3 bg-[var(--accent-color)] text-white font-medium rounded-xl flex items-center justify-center hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer"
+                  disabled={isLoading || !inputLibraryCode.trim() || !inputUserName.trim()}
+                  className="flex-1 py-3 bg-[var(--accent-color)] text-white font-medium rounded-xl flex items-center justify-center hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer border-none shadow-md"
                 >
                   {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Войти'}
                 </button>
@@ -220,6 +456,7 @@ export const LibrarySetupModal = ({ onDismiss, hasPendingJoin }: { onDismiss: ()
           </div>
         )}
 
+        {/* --- STEP: NEW USER SETUP --- */}
         {step === 'new' && (
           <div className="flex flex-col">
             <h2 className="text-xl font-bold text-[var(--text-color)] mb-1">Знакомство</h2>
@@ -240,6 +477,7 @@ export const LibrarySetupModal = ({ onDismiss, hasPendingJoin }: { onDismiss: ()
                     value={inputUserName}
                     onChange={e => setInputUserName(e.target.value)}
                     required
+                    autoFocus
                     placeholder="Ваше имя"
                     autoCapitalize="words"
                     autoComplete="name"
@@ -254,14 +492,14 @@ export const LibrarySetupModal = ({ onDismiss, hasPendingJoin }: { onDismiss: ()
                   type="button"
                   onClick={() => setStep('initial')}
                   disabled={isLoading}
-                  className="flex-1 py-3 bg-[var(--highlight-bg)] text-[var(--text-color)] font-medium rounded-xl hover:opacity-80 transition-opacity cursor-pointer"
+                  className="flex-1 py-3 bg-[var(--highlight-bg)] text-[var(--text-color)] font-medium rounded-xl hover:opacity-80 transition-opacity cursor-pointer border-none"
                 >
                   Назад
                 </button>
                 <button
                   type="submit"
-                  disabled={isLoading || !inputUserName}
-                  className="flex-1 py-3 bg-[var(--accent-color)] text-white font-medium rounded-xl flex items-center justify-center hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer"
+                  disabled={isLoading || !inputUserName.trim()}
+                  className="flex-1 py-3 bg-[var(--accent-color)] text-white font-medium rounded-xl flex items-center justify-center hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer border-none shadow-md"
                 >
                   {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Продолжить'}
                 </button>
@@ -270,7 +508,7 @@ export const LibrarySetupModal = ({ onDismiss, hasPendingJoin }: { onDismiss: ()
           </div>
         )}
 
-      </div>
+      </motion.div>
     </div>
   );
 };
