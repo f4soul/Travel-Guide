@@ -261,6 +261,12 @@
     display: block;
     margin: 1.5em auto;
   }
+  .markdown-body figure img {
+    margin: 0 !important;
+    max-width: 100%;
+    height: 100%;
+    border-radius: inherit;
+  }
   .markdown-body li > p {
     margin-bottom: 0.5em;
   }
@@ -698,6 +704,21 @@
 }
 .cn-copy:active {
   background-color: var(--highlight-bg);
+}
+
+/* Inline Code One-Tap Copy */
+.inline-code-copy {
+  cursor: pointer;
+  user-select: all;
+  -webkit-user-select: all;
+  transition: background-color 150ms ease, opacity 150ms ease, transform 100ms ease;
+}
+.inline-code-copy:hover {
+  filter: brightness(1.08);
+}
+.inline-code-copy:active {
+  transform: scale(0.97);
+  background-color: var(--target-highlight-bg);
 }
 
 

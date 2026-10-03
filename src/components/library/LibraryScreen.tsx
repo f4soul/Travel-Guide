@@ -107,28 +107,28 @@ export const LibraryScreen = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[var(--bg-color)] p-6 pt-[calc(1.5rem+env(safe-area-inset-top,0px))] md:p-12 md:pt-[calc(3rem+env(safe-area-inset-top,0px))] pb-24 font-sans max-w-5xl mx-auto">
-      <div className="flex items-center justify-between mb-8 md:mb-12">
-        <div className="flex items-center gap-3 md:gap-4">
+    <div className="min-h-screen bg-[var(--bg-color)] p-5 pt-[calc(1.25rem+env(safe-area-inset-top,0px))] sm:p-6 sm:pt-[calc(1.5rem+env(safe-area-inset-top,0px))] md:p-12 md:pt-[calc(3rem+env(safe-area-inset-top,0px))] pb-32 md:pb-24 font-sans max-w-5xl mx-auto">
+      <div className="flex items-center justify-between mb-6 md:mb-12">
+        <div className="flex items-center gap-3 md:gap-4 min-w-0">
           {tripCode && (
             <button 
               type="button"
               onClick={() => setShowLibrary(false)}
-              className="w-10 h-10 md:w-11 md:h-11 rounded-full border border-[var(--border-color)] bg-[var(--surface-color)] hover:bg-[var(--highlight-bg)] text-[var(--text-color)] flex items-center justify-center transition-colors cursor-pointer shrink-0 shadow-sm"
+              className="w-10 h-10 md:w-11 md:h-11 rounded-full border border-[var(--border-color)] bg-[var(--surface-color)] hover:bg-[var(--highlight-bg)] text-[var(--text-color)] flex items-center justify-center transition-colors cursor-pointer shrink-0 shadow-xs"
               title="Назад к путеводителю"
               aria-label="Назад к путеводителю"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
           )}
-          <div>
-            <div className="flex items-center gap-2.5 mb-1">
-              <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-[var(--text-color)] m-0">Библиотека</h1>
+          <div className="min-w-0">
+            <div className="flex items-center flex-wrap gap-2 mb-1">
+              <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight text-[var(--text-color)] m-0">Библиотека</h1>
               {libraryCode && (
                 <button
                   type="button"
                   onClick={() => copyToClipboard(libraryCode, `Код библиотеки скопирован: ${libraryCode}`)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono font-semibold bg-[var(--highlight-bg)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-[var(--text-color)] hover:border-[var(--accent-color)] transition-all cursor-pointer select-none active:scale-95"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono font-semibold bg-[var(--highlight-bg)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-[var(--text-color)] hover:border-[var(--accent-color)] transition-all cursor-pointer select-none active:scale-95 shrink-0"
                   title="Нажмите, чтобы скопировать ваш код библиотеки"
                 >
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
@@ -136,16 +136,17 @@ export const LibraryScreen = () => {
                 </button>
               )}
             </div>
-            <p className="text-[var(--text-muted)] text-sm md:text-base m-0">
+            <p className="text-[var(--text-muted)] text-sm md:text-base m-0 truncate">
               {userName ? `Поездки пользователя ${userName}` : 'Ваши совместные поездки'}
             </p>
           </div>
         </div>
 
+        {/* Desktop / Tablet Add Trip Button (restored to original round design) */}
         <button 
           type="button"
           onClick={() => setIsAdding(true)}
-          className="bg-[var(--accent-color)] text-white w-12 h-12 rounded-full flex items-center justify-center shadow-md hover:scale-105 active:scale-95 transition-transform cursor-pointer shrink-0"
+          className="hidden md:flex bg-[var(--accent-color)] text-white w-12 h-12 rounded-full items-center justify-center shadow-md hover:scale-105 active:scale-95 transition-transform cursor-pointer shrink-0"
           title="Добавить поездку"
           aria-label="Добавить поездку"
         >
@@ -323,6 +324,23 @@ export const LibraryScreen = () => {
           </AnimatePresence>
         </div>
       )}
+
+      {/* Mobile Floating Action Button in the thumb zone */}
+      <div className="fixed bottom-[calc(32px+env(safe-area-inset-bottom,0px))] right-6 z-30 md:hidden pointer-events-none">
+        <motion.button
+          type="button"
+          initial={{ scale: 0, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          exit={{ scale: 0, opacity: 0 }}
+          transition={{ type: 'spring', stiffness: 450, damping: 28 }}
+          onClick={() => setIsAdding(true)}
+          className="pointer-events-auto transform-gpu will-change-[transform,opacity] w-14 h-14 rounded-full bg-[var(--accent-color)] text-white shadow-xl shadow-black/25 flex items-center justify-center cursor-pointer active:scale-90 transition-transform focus:outline-none"
+          title="Добавить поездку"
+          aria-label="Добавить поездку"
+        >
+          <Plus className="w-7 h-7 stroke-[2.5]" />
+        </motion.button>
+      </div>
 
       {/* Delete Confirmation Modal */}
       <ConfirmDialog
