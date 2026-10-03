@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { useDataStore } from '../../store/useDataStore';
 import { useAppStore } from '../../store/useAppStore';
 import { useUiStore } from '../../store/useUiStore';
@@ -258,6 +259,13 @@ export const MapPanel = () => {
   const [showIpWarning, setShowIpWarning] = useState(false);
   const [geoPermState, setGeoPermState] = useState<'granted' | 'denied' | 'prompt' | 'unsupported'>('prompt');
 
+  // One-time contextual prompt for new users in the Map tab
+  const [showFirstTimeGeoPrompt, setShowFirstTimeGeoPrompt] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const asked = localStorage.getItem('nomadic_geo_asked');
+    return !asked && !globalLocation;
+  });
+
   // Check permission state on mount
   useEffect(() => {
     checkGeolocationPermission().then(setGeoPermState);
@@ -265,6 +273,10 @@ export const MapPanel = () => {
 
   const handleLocateUser = async () => {
     try {
+      setShowFirstTimeGeoPrompt(false);
+      try {
+        localStorage.setItem('nomadic_geo_asked', 'true');
+      } catch {}
       vibrate(10);
       const result = await locateWithFallback(false);
       vibrate([10, 30, 10]);
@@ -286,6 +298,9 @@ export const MapPanel = () => {
       } else {
         setShowIpWarning(false);
         setGeoPermState('granted');
+        try {
+          localStorage.setItem('nomadic_geo_granted', 'true');
+        } catch {}
       }
     } catch (err: any) {
       import('../../lib/toast').then(({ showToast }) => {
@@ -439,7 +454,9 @@ export const MapPanel = () => {
           className="absolute right-3.5 z-[400] flex flex-col gap-2 transition-transform duration-300 ease-in-out items-end"
           style={{ 
             bottom: 'calc(20px + env(safe-area-inset-bottom, 0px))',
-            transform: isSelectingLocation ? 'translateY(-140px)' : 'translateY(0)' 
+            transform: isSelectingLocation 
+              ? 'translateY(-140px)' 
+              : (showFirstTimeGeoPrompt ? 'translateY(-130px)' : 'translateY(0)')
           }}
         >
           {/* IP Warning */}
@@ -471,6 +488,61 @@ export const MapPanel = () => {
             <Navigation className={`w-5 h-5 text-[var(--accent-color)] ${isLocating ? 'animate-spin' : ''}`} />
           </button>
         </div>
+
+        {/* First time in-map permission prompt for new users */}
+        <AnimatePresence>
+          {showFirstTimeGeoPrompt && (
+            <motion.div
+              initial={{ opacity: 0, y: 20, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 16, scale: 0.95, transition: { duration: 0.18, ease: 'easeInOut' } }}
+              transition={{ type: 'spring', stiffness: 450, damping: 32, mass: 0.8 }}
+              className="absolute left-1/2 -translate-x-1/2 w-[calc(100%-28px)] max-w-sm z-[450] pointer-events-auto"
+              style={{ bottom: 'calc(20px + env(safe-area-inset-bottom, 0px))' }}
+            >
+              <div className="bg-[var(--surface-color)]/95 backdrop-blur-md border border-[var(--border-color)] rounded-2xl p-4 shadow-2xl flex flex-col gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-[var(--highlight-bg)] flex items-center justify-center shrink-0 mt-0.5">
+                    <Navigation className="w-5 h-5 text-[var(--accent-color)]" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <h4 className="text-sm font-bold text-[var(--text-color)]">Включить геопозицию?</h4>
+                    <p className="text-xs text-[var(--text-muted)] mt-0.5 leading-relaxed">
+                      Чтобы видеть ваше положение на карте маршрута и находить интересные места рядом.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex gap-2 mt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowFirstTimeGeoPrompt(false);
+                      try {
+                        localStorage.setItem('nomadic_geo_asked', 'true');
+                      } catch {}
+                    }}
+                    className="flex-1 py-2.5 px-3 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-color)] bg-[var(--highlight-bg)] hover:bg-[var(--border-color)] rounded-xl transition-colors cursor-pointer border-none"
+                  >
+                    Не сейчас
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowFirstTimeGeoPrompt(false);
+                      try {
+                        localStorage.setItem('nomadic_geo_asked', 'true');
+                      } catch {}
+                      handleLocateUser();
+                    }}
+                    className="flex-1 py-2.5 px-3 text-xs font-semibold text-white bg-[var(--accent-color)] hover:opacity-90 rounded-xl transition-all shadow-sm cursor-pointer border-none"
+                  >
+                    Разрешить доступ
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
 

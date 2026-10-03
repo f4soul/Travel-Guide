@@ -10,7 +10,8 @@ import { AddTripModal } from '../library/AddTripModal';
 import { showToast } from '../../lib/toast';
 
 const generateLibraryCode = () => {
-  const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  // Unambiguous Base32 character set (excludes easily confused 0/O, 1/I/L)
+  const characters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   return Array.from({ length: 6 }, () => characters[Math.floor(Math.random() * characters.length)]).join('');
 };
 
@@ -151,10 +152,10 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
     setSyncProgress(null);
 
     try {
-      // 1. Verify library exists
+      // 1. Strict verification: library document must explicitly exist
       const libraryRef = doc(db, 'libraries', code);
       const librarySnap = await getDoc(libraryRef);
-      
+
       if (librarySnap.exists()) {
         // Standard library sync
         setLibraryCode(code);
@@ -181,7 +182,7 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
         return;
       }
 
-      // 2. If not a library, check if user entered a TRIP code!
+      // 2. Strict verification: check if user entered an exact TRIP code
       const tripInfo = await fetchTripMeta(code);
       if (tripInfo) {
         // Ensure anonymous auth is resolved before creating library

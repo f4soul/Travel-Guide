@@ -1,7 +1,7 @@
 import { useEffect, useState, Suspense, lazy } from 'react';
 import { Loader2, AlertCircle } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, setDoc, getDoc, collection, getDocs } from 'firebase/firestore';
 import { auth, db, signInAnonymously } from './lib/firebase';
 import { defaultTripConfig, loadTripConfig, TripConfig } from './lib/tripConfig';
 import { useAppStore, registerAuthor } from './store/useAppStore';
@@ -41,7 +41,6 @@ const SearchPanel = lazy(() => import('./components/modals/SearchPanel').then(m 
 import { LibrarySetupModal } from './components/modals/LibrarySetupModal';
 import { WelcomeScreen } from './components/modals/WelcomeScreen';
 import { UserNamePromptModal } from './components/modals/UserNamePromptModal';
-import { GeolocationPermissionPrompt } from './components/modals/GeolocationPermissionPrompt';
 import { useMobileGestures } from './hooks/useMobileGestures';
 import { useIsDesktop } from './hooks/useIsDesktop';
 import { useLayoutScrollAnchor } from './hooks/useLayoutScrollAnchor';
@@ -58,7 +57,8 @@ const PANEL_TITLES: Record<NonNullable<PanelType>, string> = {
 };
 
 const generateTripCode = () => {
-  const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  // Unambiguous Base32 character set (excludes easily confused 0/O, 1/I/L)
+  const characters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   return Array.from({ length: 6 }, () => characters[Math.floor(Math.random() * characters.length)]).join('');
 };
 
@@ -325,8 +325,25 @@ function App() {
           }
         }
         if (currentUid && !isCancelled) {
+          const libraryRef = doc(db, 'libraries', libraryCode);
+          const libSnap = await getDoc(libraryRef);
+          
+          // If library doesn't exist in Firestore, check if it has any trips in subcollection
+          if (!libSnap.exists()) {
+            const tripsSnap = await getDocs(collection(db, 'libraries', libraryCode, 'trips'));
+            if (tripsSnap.empty) {
+              // The library was deleted from Firestore (or never existed).
+              // Do NOT recreate a deleted library! Reset stale local state.
+              console.info(`Library ${libraryCode} does not exist in Firestore. Resetting local state.`);
+              if (!isCancelled) {
+                setLibraryCode(null);
+              }
+              return;
+            }
+          }
+
           const currentName = userName || useAppStore.getState().userName;
-          await setDoc(doc(db, 'libraries', libraryCode), {
+          await setDoc(libraryRef, {
             ownerUid: currentUid,
             ...(currentName ? { ownerName: currentName } : {}),
             updatedAt: Date.now()
@@ -341,7 +358,7 @@ function App() {
     return () => {
       isCancelled = true;
     };
-  }, [isAuthReady, libraryCode, userName, userUid]);
+  }, [isAuthReady, libraryCode, userName, userUid, setLibraryCode]);
 
   useEffect(() => {
     if (isAuthReady && tripCode && userName && (userUid || auth.currentUser?.uid)) {
@@ -782,7 +799,6 @@ function App() {
             <AnimatePresence>
               {tripCode && !userName && isAuthReady && <UserNamePromptModal />}
             </AnimatePresence>
-            <GeolocationPermissionPrompt />
             <InstallBanner />
           </div>
         )}

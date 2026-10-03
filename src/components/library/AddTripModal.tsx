@@ -8,7 +8,8 @@ import { useUiStore } from '../../store/useUiStore';
 import { showToast } from '../../lib/toast';
 
 const generateTripCode = () => {
-  const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  // Unambiguous Base32 character set (excludes easily confused 0/O, 1/I/L)
+  const characters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   return Array.from({ length: 6 }, () => characters[Math.floor(Math.random() * characters.length)]).join('');
 };
 
