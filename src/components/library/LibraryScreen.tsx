@@ -14,7 +14,7 @@ import { useScrollLock } from '../../hooks/useScrollLock';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 
 export const LibraryScreen = () => {
-  const { libraryCode, setTripCode, tripCode } = useAppStore();
+  const { libraryCode, setTripCode, tripCode, userName } = useAppStore();
   const { libraryTrips, isLibraryLoading, subscribeToLibrary, removeTripFromLibrary, fetchGuideContent } = useLibraryStore();
   const { setShowLibrary, showLibrary } = useUiStore();
   const [isAdding, setIsAdding] = useState(false);
@@ -122,8 +122,23 @@ export const LibraryScreen = () => {
             </button>
           )}
           <div>
-            <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-[var(--text-color)] mb-1">Библиотека</h1>
-            <p className="text-[var(--text-muted)] text-sm md:text-base">Ваши совместные поездки</p>
+            <div className="flex items-center gap-2.5 mb-1">
+              <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-[var(--text-color)] m-0">Библиотека</h1>
+              {libraryCode && (
+                <button
+                  type="button"
+                  onClick={() => copyToClipboard(libraryCode, `Код библиотеки скопирован: ${libraryCode}`)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono font-semibold bg-[var(--highlight-bg)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-[var(--text-color)] hover:border-[var(--accent-color)] transition-all cursor-pointer select-none active:scale-95"
+                  title="Нажмите, чтобы скопировать ваш код библиотеки"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                  <span>{libraryCode}</span>
+                </button>
+              )}
+            </div>
+            <p className="text-[var(--text-muted)] text-sm md:text-base m-0">
+              {userName ? `Поездки пользователя ${userName}` : 'Ваши совместные поездки'}
+            </p>
           </div>
         </div>
 

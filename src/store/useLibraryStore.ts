@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { auth, db } from '../lib/firebase';
-import { doc, setDoc, getDoc, deleteDoc, collection, onSnapshot, query } from 'firebase/firestore';
+import { doc, setDoc, getDoc, getDocs, deleteDoc, collection, onSnapshot, query } from 'firebase/firestore';
 import { useAppStore } from './useAppStore';
+import { getCachedGuide, setCachedGuide } from '../lib/guideCache';
 
 export interface TripMeta {
   title?: string;
@@ -26,6 +27,7 @@ interface LibraryState {
   uploadGuideContent: (tripCode: string, markdownText: string) => Promise<void>;
   updateGuideContent: (tripCode: string, markdownText: string) => Promise<void>;
   fetchGuideContent: (tripCode: string) => Promise<string | null>;
+  prefetchGuideContent: (tripCode: string) => Promise<string | null>;
   fetchTripMeta: (tripCode: string) => Promise<TripMeta | null>;
   addTripToLibrary: (libraryCode: string, tripCode: string, meta: TripMeta) => Promise<void>;
   removeTripFromLibrary: (libraryCode: string, tripCode: string) => Promise<void>;
@@ -34,6 +36,7 @@ interface LibraryState {
 
 let currentSubscribedLibraryCode: string | null = null;
 let unsubLibrary: (() => void) | null = null;
+const inFlightGuideFetches = new Map<string, Promise<string | null>>();
 
 export const useLibraryStore = create<LibraryState>()(
   persist(
@@ -108,22 +111,65 @@ export const useLibraryStore = create<LibraryState>()(
       return null;
     },
 
+    prefetchGuideContent: async (tripCode: string): Promise<string | null> => {
+      if (!tripCode) return null;
+      // Fast check: already cached locally
+      const existing = await getCachedGuide(tripCode);
+      if (existing) return existing;
+      // Background fetch and cache
+      return useLibraryStore.getState().fetchGuideContent(tripCode);
+    },
+
     fetchGuideContent: async (tripCode: string): Promise<string | null> => {
-      const infoRef = doc(db, 'trips', tripCode, 'meta', 'info');
-      const infoDoc = await getDoc(infoRef);
-      if (!infoDoc.exists()) return null;
+      if (!tripCode) return null;
 
-      const numChunks = infoDoc.data().guideNumChunks;
-      if (typeof numChunks !== 'number') return null;
+      // 1. Deduplicate in-flight promises
+      if (inFlightGuideFetches.has(tripCode)) {
+        return inFlightGuideFetches.get(tripCode)!;
+      }
 
-      const chunkPromises = Array.from({ length: numChunks }, (_, i) => 
-        getDoc(doc(db, 'trips', tripCode, 'guideContent', i.toString()))
-      );
-      const chunkDocs = await Promise.all(chunkPromises);
-      const fullMarkdown = chunkDocs
-        .map(d => d.exists() ? d.data().data : '')
-        .join('');
-      return fullMarkdown;
+      const fetchPromise = (async () => {
+        try {
+          // Fast single-roundtrip batch query for all chunks in guideContent
+          const chunksCol = collection(db, 'trips', tripCode, 'guideContent');
+          const chunksSnap = await getDocs(chunksCol);
+          
+          if (!chunksSnap.empty) {
+            const sortedDocs = chunksSnap.docs.sort((a, b) => parseInt(a.id, 10) - parseInt(b.id, 10));
+            const fullMarkdown = sortedDocs.map(d => d.data().data || '').join('');
+            if (fullMarkdown) {
+              await setCachedGuide(tripCode, fullMarkdown);
+              return fullMarkdown;
+            }
+          }
+
+          // Fallback: lookup via meta/info guideNumChunks if collection was empty or index not ready
+          const infoRef = doc(db, 'trips', tripCode, 'meta', 'info');
+          const infoDoc = await getDoc(infoRef);
+          if (!infoDoc.exists()) return null;
+
+          const numChunks = infoDoc.data().guideNumChunks;
+          if (typeof numChunks !== 'number') return null;
+
+          const chunkPromises = Array.from({ length: numChunks }, (_, i) => 
+            getDoc(doc(db, 'trips', tripCode, 'guideContent', i.toString()))
+          );
+          const chunkDocs = await Promise.all(chunkPromises);
+          const fullMarkdown = chunkDocs
+            .map(d => d.exists() ? d.data().data : '')
+            .join('');
+
+          if (fullMarkdown) {
+            await setCachedGuide(tripCode, fullMarkdown);
+          }
+          return fullMarkdown;
+        } finally {
+          inFlightGuideFetches.delete(tripCode);
+        }
+      })();
+
+      inFlightGuideFetches.set(tripCode, fetchPromise);
+      return fetchPromise;
     },
 
     addTripToLibrary: async (libraryCode: string, tripCode: string, meta: TripMeta) => {

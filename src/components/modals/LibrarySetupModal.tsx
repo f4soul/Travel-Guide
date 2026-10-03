@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Library, Loader2, Compass, ArrowRight, User, Users, AlertCircle } from 'lucide-react';
 import { doc, getDoc, setDoc, collection, getDocs } from 'firebase/firestore';
-import { db } from '../../lib/firebase';
+import { auth, db, signInAnonymously } from '../../lib/firebase';
 import { useAppStore, registerAuthor } from '../../store/useAppStore';
 import { useLibraryStore, TripMeta } from '../../store/useLibraryStore';
 import { AddTripModal } from '../library/AddTripModal';
@@ -41,8 +41,8 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
   const [tripNotFound, setTripNotFound] = useState(false);
 
   // Store actions
-  const { setLibraryCode, setUserName, setTripCode, userUid } = useAppStore();
-  const { fetchTripMeta, addTripToLibrary } = useLibraryStore();
+  const { setLibraryCode, setUserName, setTripCode, userUid, setUserUid } = useAppStore();
+  const { fetchTripMeta, addTripToLibrary, prefetchGuideContent } = useLibraryStore();
 
   useEffect(() => {
     if (!pendingJoinCode) return;
@@ -53,7 +53,10 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
 
     const loadMeta = async () => {
       try {
-        const meta = await fetchTripMeta(pendingJoinCode.toUpperCase());
+        const code = pendingJoinCode.toUpperCase();
+        // Prefetch guide content concurrently with metadata in the background
+        prefetchGuideContent(code).catch(() => {});
+        const meta = await fetchTripMeta(code);
         if (!isMounted) return;
         if (meta) {
           setPendingTripMeta(meta);
@@ -87,11 +90,26 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
       const code = pendingJoinCode.toUpperCase();
       const meta = pendingTripMeta || await fetchTripMeta(code) || {};
 
-      // 1. Create personal library
+      // Ensure anonymous auth is resolved before creating library
+      let currentUid = userUid || auth.currentUser?.uid;
+      if (!currentUid) {
+        try {
+          const cred = await signInAnonymously(auth);
+          currentUid = cred.user.uid;
+          setUserUid(currentUid);
+        } catch (e) {
+          console.warn("Auth initialization error during join:", e);
+        }
+      }
+
+      // 1. Create personal library with owner metadata
       const newLibCode = generateLibraryCode();
       const libraryRef = doc(db, 'libraries', newLibCode);
       await setDoc(libraryRef, {
-        createdAt: Date.now()
+        ownerName: name,
+        ownerUid: currentUid || null,
+        createdAt: Date.now(),
+        updatedAt: Date.now()
       });
 
       // 2. Save store state & persistence
@@ -166,9 +184,26 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
       // 2. If not a library, check if user entered a TRIP code!
       const tripInfo = await fetchTripMeta(code);
       if (tripInfo) {
+        // Ensure anonymous auth is resolved before creating library
+        let currentUid = userUid || auth.currentUser?.uid;
+        if (!currentUid) {
+          try {
+            const cred = await signInAnonymously(auth);
+            currentUid = cred.user.uid;
+            setUserUid(currentUid);
+          } catch (e) {
+            console.warn("Auth initialization error during sync:", e);
+          }
+        }
+
         // Automatically create a library and link this trip!
         const newLibCode = generateLibraryCode();
-        await setDoc(doc(db, 'libraries', newLibCode), { createdAt: Date.now() });
+        await setDoc(doc(db, 'libraries', newLibCode), { 
+          ownerName: name,
+          ownerUid: currentUid || null,
+          createdAt: Date.now(),
+          updatedAt: Date.now()
+        });
 
         setLibraryCode(newLibCode);
         setUserName(name);
@@ -199,11 +234,26 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
     setError(null);
 
     try {
+      // Ensure anonymous auth is resolved before creating library
+      let currentUid = userUid || auth.currentUser?.uid;
+      if (!currentUid) {
+        try {
+          const cred = await signInAnonymously(auth);
+          currentUid = cred.user.uid;
+          setUserUid(currentUid);
+        } catch (e) {
+          console.warn("Auth initialization error during new user setup:", e);
+        }
+      }
+
       const newCode = generateLibraryCode();
       const libraryRef = doc(db, 'libraries', newCode);
       
       await setDoc(libraryRef, {
-        createdAt: Date.now()
+        ownerName: name,
+        ownerUid: currentUid || null,
+        createdAt: Date.now(),
+        updatedAt: Date.now()
       });
 
       setLibraryCode(newCode);

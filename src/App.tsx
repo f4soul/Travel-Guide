@@ -228,6 +228,13 @@ function App() {
     }
   });
 
+  // Early background prefetching for invite links to make guide load instantaneous
+  useEffect(() => {
+    if (pendingJoinCode) {
+      useLibraryStore.getState().prefetchGuideContent(pendingJoinCode.toUpperCase()).catch(() => {});
+    }
+  }, [pendingJoinCode]);
+
   useEffect(() => {
     if (pendingJoinCode && isAuthReady && libraryCode) {
       const doJoin = async () => {
@@ -273,8 +280,13 @@ function App() {
       const newLibCode = generateTripCode(); // Same format
       const doMigration = async () => {
         try {
-          // Attempt to create library document first
-          await setDoc(doc(db, 'libraries', newLibCode), { createdAt: Date.now() });
+          // Attempt to create library document first with owner metadata
+          await setDoc(doc(db, 'libraries', newLibCode), { 
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+            ownerName: userName || null,
+            ownerUid: auth.currentUser?.uid || userUid || null
+          }, { merge: true });
           // Link current trip
           await addTripToLibrary(newLibCode, tripCode, {
             title: tripConfig.title,
@@ -295,6 +307,42 @@ function App() {
     }
   }, [isAuthReady, userName, tripCode, libraryCode, isMigrating, tripConfig, setLibraryCode, addTripToLibrary, userUid]);
 
+  // Keep library owner metadata up to date in Firestore
+  useEffect(() => {
+    if (!libraryCode) return;
+
+    let isCancelled = false;
+    const syncLibraryMeta = async () => {
+      try {
+        let currentUid = auth.currentUser?.uid || userUid;
+        if (!currentUid) {
+          try {
+            const cred = await signInAnonymously(auth);
+            currentUid = cred.user.uid;
+            if (!isCancelled) setUserUid(currentUid);
+          } catch (e) {
+            console.warn("Auth initialization in metadata sync:", e);
+          }
+        }
+        if (currentUid && !isCancelled) {
+          const currentName = userName || useAppStore.getState().userName;
+          await setDoc(doc(db, 'libraries', libraryCode), {
+            ownerUid: currentUid,
+            ...(currentName ? { ownerName: currentName } : {}),
+            updatedAt: Date.now()
+          }, { merge: true });
+        }
+      } catch (err) {
+        console.warn("syncLibraryMeta error:", err);
+      }
+    };
+
+    syncLibraryMeta();
+    return () => {
+      isCancelled = true;
+    };
+  }, [isAuthReady, libraryCode, userName, userUid]);
+
   useEffect(() => {
     if (isAuthReady && tripCode && userName && (userUid || auth.currentUser?.uid)) {
       registerAuthor(userName, tripCode);
@@ -307,6 +355,21 @@ function App() {
       return () => unsub();
     }
   }, [isAuthReady, libraryCode]);
+
+  // Self-healing: if tripCode is active but absent from libraryTrips (e.g. after cloud library cleanup), automatically re-link it
+  const isLibraryLoading = useLibraryStore((s) => s.isLibraryLoading);
+  useEffect(() => {
+    if (isAuthReady && libraryCode && tripCode && !isLibraryLoading) {
+      const exists = libraryTrips.some(t => t.tripCode === tripCode);
+      if (!exists) {
+        fetchTripMeta(tripCode).then(meta => {
+          if (meta) {
+            addTripToLibrary(libraryCode, tripCode, meta);
+          }
+        }).catch(() => {});
+      }
+    }
+  }, [isAuthReady, libraryCode, tripCode, libraryTrips, isLibraryLoading, fetchTripMeta, addTripToLibrary]);
 
   useEffect(() => {
     // Only manage browser history on mobile touch devices (for Android hardware back button / iOS edge gestures)

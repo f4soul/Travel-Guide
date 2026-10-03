@@ -63,7 +63,7 @@ export const WelcomeScreen = ({ onStart, isInvite }: WelcomeScreenProps) => {  u
           onClick={onStart}
           className="w-full bg-[var(--accent-color)] text-white py-4 rounded-2xl font-bold text-lg hover:scale-[1.02] active:scale-[0.98] transition-transform shadow-md cursor-pointer border-none"
         >
-          {isInvite ? 'Продолжить к поездке' : 'Начать'}
+          {isInvite ? 'Перейти к поездке' : 'Начать'}
         </button>
       </div>
     </motion.div>
