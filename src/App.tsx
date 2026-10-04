@@ -1,5 +1,6 @@
-import { useEffect, useState, Suspense, lazy } from 'react';
-import { Loader2, AlertCircle } from 'lucide-react';
+import { useEffect, useState, useCallback, Suspense, lazy } from 'react';
+import { Loader2, AlertCircle, X } from 'lucide-react';
+import { vibrate } from './lib/haptics';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, setDoc, getDoc, collection, getDocs } from 'firebase/firestore';
 import { auth, db, signInAnonymously } from './lib/firebase';
@@ -203,6 +204,40 @@ function App() {
   const [guideLoadError, setGuideLoadError] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
+  const [isUpdating, setIsUpdating] = useState(false);
+
+  const handleUpdateApp = useCallback(async () => {
+    if (isUpdating) return;
+    setIsUpdating(true);
+    vibrate(15);
+
+    try {
+      // 1. Send SKIP_WAITING to waiting worker stored in state
+      if (waitingWorker) {
+        waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+      }
+
+      // 2. Query all Service Worker registrations and send SKIP_WAITING to any waiting or installing workers
+      if ('serviceWorker' in navigator) {
+        const registrations = await navigator.serviceWorker.getRegistrations();
+        for (const reg of registrations) {
+          if (reg.waiting) {
+            reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+          } else if (reg.installing) {
+            reg.installing.postMessage({ type: 'SKIP_WAITING' });
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('Failed to message service worker:', err);
+    }
+
+    // 3. Fallback reload: iOS Safari / iPadOS WebKit frequently fails to fire controllerchange.
+    // Ensure the page always reloads reliably after a brief moment:
+    setTimeout(() => {
+      window.location.reload();
+    }, 350);
+  }, [isUpdating, waitingWorker]);
   const [tripConfig, setTripConfig] = useState<TripConfig>(defaultTripConfig);
   const [isWelcomeDismissed, setIsWelcomeDismissed] = useState(false);
   const [hasSeenWelcome, setHasSeenWelcome] = useState(() => {
@@ -500,6 +535,12 @@ function App() {
     }
 
     navigator.serviceWorker.register('/sw.js').then((registration) => {
+      // Check if a worker is already waiting upon registration
+      if (registration.waiting && navigator.serviceWorker.controller) {
+        setWaitingWorker(registration.waiting);
+        setUpdateAvailable(true);
+      }
+
       registration.addEventListener('updatefound', () => {
         const newWorker = registration.installing;
         if (!newWorker) return;
@@ -708,7 +749,7 @@ function App() {
               className={tripCode ? `guide-main-content ${activePanel !== null ? 'panel-open' : ''}` : 'w-full max-w-full relative'}
             >
               {/* Floating Update Notification (two-level spring architecture) */}
-              <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[250] pointer-events-none flex justify-center w-full max-w-sm px-4">
+              <div className="fixed top-[calc(4.75rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-[350] pointer-events-none flex justify-center w-full max-w-sm px-4">
                 <AnimatePresence>
                   {updateAvailable && (
                     <motion.div
@@ -716,15 +757,37 @@ function App() {
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: -16, scale: 0.95, transition: { duration: 0.18, ease: "easeInOut" } }}
                       transition={{ type: "spring", stiffness: 450, damping: 32, mass: 0.8 }}
-                      className="pointer-events-auto transform-gpu will-change-[transform,opacity] bg-[var(--surface-color)]/95 backdrop-blur-md border border-[var(--accent-color)] text-[var(--text-color)] px-4 py-3 rounded-2xl shadow-xl flex items-center gap-4"
+                      className="pointer-events-auto transform-gpu will-change-[transform,opacity] bg-[var(--surface-color)]/95 backdrop-blur-md border border-[var(--accent-color)] text-[var(--text-color)] px-4 py-3 rounded-2xl shadow-xl flex items-center justify-between gap-3 w-full"
                     >
-                      <span className="text-sm font-medium">Доступна новая версия</span>
-                      <button
-                        onClick={() => waitingWorker?.postMessage({ type: 'SKIP_WAITING' })}
-                        className="bg-[var(--accent-color)] text-white px-3 py-1.5 rounded-lg text-sm font-bold hover:opacity-90 active:scale-95 transition-transform cursor-pointer border-none"
-                      >
-                        Обновить
-                      </button>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-2 h-2 rounded-full bg-[var(--accent-color)] animate-pulse shrink-0" />
+                        <span className="text-sm font-medium truncate">Доступно обновление</span>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isUpdating}
+                          onClick={handleUpdateApp}
+                          className="bg-[var(--accent-color)] text-white px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold hover:opacity-90 active:scale-95 transition-all cursor-pointer border-none flex items-center gap-1.5 shadow-sm disabled:opacity-75"
+                        >
+                          {isUpdating ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>Обновление…</span>
+                            </>
+                          ) : (
+                            <span>Обновить</span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setUpdateAvailable(false)}
+                          className="text-[var(--text-muted)] hover:text-[var(--text-color)] p-1 rounded-lg transition-colors cursor-pointer"
+                          aria-label="Закрыть уведомление"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
                     </motion.div>
                   )}
                 </AnimatePresence>

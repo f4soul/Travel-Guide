@@ -1,10 +1,10 @@
 import { useMemo, useState, useEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import parse, { domToReact, Element } from 'html-react-parser';
 import React from 'react';
-import { Maximize2, X } from 'lucide-react';
+import { Maximize2 } from 'lucide-react';
+import { ImageLightbox } from '../common/ImageLightbox';
 import { useUiStore, HeaderItem } from '../../store/useUiStore';
 import { useDataStore } from '../../store/useDataStore';
 import { useScrollLock } from '../../hooks/useScrollLock';
@@ -519,46 +519,12 @@ export const MarkdownReader = React.memo(({ content }: MarkdownReaderProps) => {
         {reactContent}
       </div>
 
-      {lightboxImage && createPortal(
-        <div 
-          data-modal-layer="true"
-          role="dialog"
-          aria-modal="true"
-          aria-label={lightboxImage.alt || "Просмотр фотографии"}
-          className="fixed inset-0 z-[9999] bg-black/90 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6 cursor-pointer select-none animate-fade-in pointer-events-auto"
-          style={{
-            WebkitTouchCallout: 'none',
-            WebkitUserSelect: 'none',
-            userSelect: 'none',
-          }}
-          onClick={() => setLightboxImage(null)}
-          onContextMenu={(e) => e.preventDefault()}
-        >
-          <img 
-            src={lightboxImage.src} 
-            alt={lightboxImage.alt || "Увеличенное фото"} 
-            draggable={false}
-            className="max-w-full max-h-full object-contain select-none shadow-2xl rounded-lg cursor-default" 
-            style={{
-              WebkitTouchCallout: 'none',
-              userSelect: 'none',
-            } as React.CSSProperties}
-            onClick={(e) => e.stopPropagation()}
-            onContextMenu={(e) => e.preventDefault()}
-          />
-          <button 
-            type="button"
-            className="absolute top-[max(1rem,env(safe-area-inset-top,1rem))] right-4 text-white/80 hover:text-white p-2.5 border-none bg-black/50 hover:bg-black/70 rounded-full cursor-pointer z-10 transition-colors"
-            onClick={(e) => { 
-              e.stopPropagation(); 
-              setLightboxImage(null); 
-            }}
-            aria-label="Закрыть"
-          >
-            <X className="w-6 h-6" />
-          </button>
-        </div>,
-        document.body
+      {lightboxImage && (
+        <ImageLightbox
+          src={lightboxImage.src}
+          alt={lightboxImage.alt}
+          onClose={() => setLightboxImage(null)}
+        />
       )}
     </div>
   );

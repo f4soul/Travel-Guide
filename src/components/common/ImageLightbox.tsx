@@ -1,6 +1,6 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { X, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
+import { X, ZoomIn, ZoomOut, RotateCcw, Loader2, Download } from 'lucide-react';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import { vibrate } from '../../lib/haptics';
 
@@ -10,16 +10,189 @@ interface ImageLightboxProps {
   onClose: () => void;
 }
 
+const MIN_SCALE = 1;
+const MAX_SCALE = 10;
+
 export const ImageLightbox: React.FC<ImageLightboxProps> = ({ src, alt, onClose }) => {
   useScrollLock(true);
-  const [scale, setScale] = useState(1);
-  const [position, setPosition] = useState({ x: 0, y: 0 });
-  const [isDragging, setIsDragging] = useState(false);
-  const dragStartRef = useRef({ x: 0, y: 0 });
-  const posStartRef = useRef({ x: 0, y: 0 });
-  const lastTapRef = useRef<number>(0);
 
-  // Close on Escape key
+  const containerRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const imageObjRef = useRef<HTMLImageElement | null>(null);
+
+  const [isLoading, setIsLoading] = useState(true);
+  const [hasError, setHasError] = useState(false);
+
+  // Transform states
+  const [scale, setScale] = useState(1);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [isGesturing, setIsGesturing] = useState(false);
+
+  // Mutable refs for high-frequency rendering loop
+  const stateRef = useRef({
+    scale: 1,
+    offset: { x: 0, y: 0 },
+    containerWidth: 0,
+    containerHeight: 0,
+    imgWidth: 0,
+    imgHeight: 0,
+    baseScale: 1,
+  });
+
+  // Touch tracking ref
+  const touchesRef = useRef<{
+    startDist: number;
+    startScale: number;
+    startOffset: { x: number; y: number };
+    startMidPoint: { x: number; y: number };
+    lastTouch: { x: number; y: number };
+    lastTapTime: number;
+  }>({
+    startDist: 0,
+    startScale: 1,
+    startOffset: { x: 0, y: 0 },
+    startMidPoint: { x: 0, y: 0 },
+    lastTouch: { x: 0, y: 0 },
+    lastTapTime: 0,
+  });
+
+  // Mouse dragging tracking ref
+  const mouseDragRef = useRef<{
+    isDragging: boolean;
+    startX: number;
+    startY: number;
+    initialOffset: { x: number; y: number };
+  }>({
+    isDragging: false,
+    startX: 0,
+    startY: 0,
+    initialOffset: { x: 0, y: 0 },
+  });
+
+  // Update bounds clamping for pan offset
+  const clampOffset = useCallback((x: number, y: number, currentScale: number) => {
+    const { containerWidth, containerHeight, imgWidth, imgHeight, baseScale } = stateRef.current;
+    if (currentScale <= 1 || !containerWidth || !containerHeight || !imgWidth || !imgHeight) {
+      return { x: 0, y: 0 };
+    }
+
+    const currentW = imgWidth * baseScale * currentScale;
+    const currentH = imgHeight * baseScale * currentScale;
+
+    const maxOffsetX = currentW > containerWidth ? (currentW - containerWidth) / 2 : 0;
+    const maxOffsetY = currentH > containerHeight ? (currentH - containerHeight) / 2 : 0;
+
+    return {
+      x: Math.max(-maxOffsetX, Math.min(maxOffsetX, x)),
+      y: Math.max(-maxOffsetY, Math.min(maxOffsetY, y)),
+    };
+  }, []);
+
+  // Sync ref values with state
+  useEffect(() => {
+    stateRef.current.scale = scale;
+    stateRef.current.offset = offset;
+  }, [scale, offset]);
+
+  // Dedicated Render function (Hardware-accelerated Ultra-HD Canvas)
+  const renderCanvas = useCallback(() => {
+    const canvas = canvasRef.current;
+    const img = imageObjRef.current;
+    if (!canvas || !img || !img.complete || img.naturalWidth === 0) return;
+
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) return;
+
+    const { containerWidth, containerHeight, imgWidth, imgHeight, scale: currentScale, offset: currentOffset } = stateRef.current;
+    if (!containerWidth || !containerHeight || !imgWidth || !imgHeight) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 3); // High-DPI Retina support
+
+    // Ensure canvas internal resolution matches display * DPR
+    if (canvas.width !== Math.round(containerWidth * dpr) || canvas.height !== Math.round(containerHeight * dpr)) {
+      canvas.width = Math.round(containerWidth * dpr);
+      canvas.height = Math.round(containerHeight * dpr);
+    }
+
+    // Clear background
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#0a0a0c';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Apply high-quality image smoothing for ultra-crisp sampling from full-res source
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    // Map screen coordinates with DPR
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const baseScale = Math.min(containerWidth / imgWidth, containerHeight / imgHeight);
+    stateRef.current.baseScale = baseScale;
+
+    ctx.save();
+    // Center of container + Pan Offset
+    ctx.translate(containerWidth / 2 + currentOffset.x, containerHeight / 2 + currentOffset.y);
+    // Zoom scale from original natural resolution
+    ctx.scale(baseScale * currentScale, baseScale * currentScale);
+    // Draw original raw image centered at (0, 0)
+    ctx.drawImage(img, -imgWidth / 2, -imgHeight / 2, imgWidth, imgHeight);
+    ctx.restore();
+  }, []);
+
+  // Update canvas size and re-render on resize
+  useEffect(() => {
+    const updateSize = () => {
+      if (!containerRef.current) return;
+      const rect = containerRef.current.getBoundingClientRect();
+      stateRef.current.containerWidth = rect.width;
+      stateRef.current.containerHeight = rect.height;
+      renderCanvas();
+    };
+
+    updateSize();
+    window.addEventListener('resize', updateSize);
+    return () => window.removeEventListener('resize', updateSize);
+  }, [renderCanvas]);
+
+  // Load Image Object in background
+  useEffect(() => {
+    setIsLoading(true);
+    setHasError(false);
+
+    const img = new Image();
+    img.src = src;
+
+    img.onload = () => {
+      imageObjRef.current = img;
+      stateRef.current.imgWidth = img.naturalWidth;
+      stateRef.current.imgHeight = img.naturalHeight;
+      setIsLoading(false);
+
+      if (containerRef.current) {
+        const rect = containerRef.current.getBoundingClientRect();
+        stateRef.current.containerWidth = rect.width;
+        stateRef.current.containerHeight = rect.height;
+      }
+      requestAnimationFrame(renderCanvas);
+    };
+
+    img.onerror = () => {
+      setIsLoading(false);
+      setHasError(true);
+    };
+
+    return () => {
+      img.onload = null;
+      img.onerror = null;
+    };
+  }, [src, renderCanvas]);
+
+  // Trigger re-render whenever transform changes
+  useEffect(() => {
+    renderCanvas();
+  }, [scale, offset, renderCanvas]);
+
+  // Keyboard Escape listener
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -32,89 +205,188 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({ src, alt, onClose 
     return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [onClose]);
 
-  const handleZoomIn = (e?: React.MouseEvent) => {
-    e?.stopPropagation();
-    vibrate(10);
-    setScale((prev) => Math.min(prev + 0.75, 4));
-  };
+  // Touch event handlers for Pinch-to-zoom and Pan
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 2) {
+      // 2 fingers -> Pinch to zoom
+      setIsGesturing(true);
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      const dist = Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
+      const midPoint = {
+        x: (t1.clientX + t2.clientX) / 2,
+        y: (t1.clientY + t2.clientY) / 2,
+      };
 
-  const handleZoomOut = (e?: React.MouseEvent) => {
-    e?.stopPropagation();
-    vibrate(10);
-    setScale((prev) => {
-      const next = Math.max(prev - 0.75, 1);
-      if (next === 1) setPosition({ x: 0, y: 0 });
-      return next;
-    });
-  };
+      touchesRef.current.startDist = dist;
+      touchesRef.current.startScale = scale;
+      touchesRef.current.startOffset = { ...offset };
+      touchesRef.current.startMidPoint = midPoint;
+    } else if (e.touches.length === 1) {
+      // 1 finger -> Drag if zoomed, or detect double tap
+      const t = e.touches[0];
+      const now = Date.now();
+      const timeDiff = now - touchesRef.current.lastTapTime;
 
-  const handleReset = (e?: React.MouseEvent) => {
-    e?.stopPropagation();
-    vibrate(10);
-    setScale(1);
-    setPosition({ x: 0, y: 0 });
-  };
+      if (timeDiff < 300) {
+        // Double tap: toggle zoom between 1x and 3x
+        e.preventDefault();
+        vibrate(12);
+        if (scale > 1.2) {
+          setScale(1);
+          setOffset({ x: 0, y: 0 });
+        } else {
+          const targetScale = 3;
+          const cw = stateRef.current.containerWidth;
+          const ch = stateRef.current.containerHeight;
+          const tapX = t.clientX - cw / 2;
+          const tapY = t.clientY - ch / 2;
+          const newOffset = clampOffset(-tapX * (targetScale - 1), -tapY * (targetScale - 1), targetScale);
 
-  // Double tap to zoom toggle
-  const handleDoubleTap = (e: React.MouseEvent | React.TouchEvent) => {
-    const now = Date.now();
-    if (now - lastTapRef.current < 300) {
-      e.stopPropagation();
-      vibrate(15);
+          setScale(targetScale);
+          setOffset(newOffset);
+        }
+        touchesRef.current.lastTapTime = 0;
+        return;
+      }
+
+      touchesRef.current.lastTapTime = now;
       if (scale > 1) {
-        setScale(1);
-        setPosition({ x: 0, y: 0 });
-      } else {
-        setScale(2.5);
+        setIsGesturing(true);
+        touchesRef.current.lastTouch = { x: t.clientX, y: t.clientY };
       }
     }
-    lastTapRef.current = now;
   };
 
-  // Drag handling when zoomed
-  const handleMouseDown = (e: React.MouseEvent) => {
-    if (scale <= 1) return;
-    setIsDragging(true);
-    dragStartRef.current = { x: e.clientX, y: e.clientY };
-    posStartRef.current = { ...position };
-  };
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 2) {
+      // Pinching with gesture anchor at finger midpoint
+      e.preventDefault();
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      const dist = Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
+      const factor = dist / (touchesRef.current.startDist || 1);
+      const targetScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, touchesRef.current.startScale * factor));
 
-  const handleMouseMove = (e: React.MouseEvent) => {
-    if (!isDragging || scale <= 1) return;
-    const dx = e.clientX - dragStartRef.current.x;
-    const dy = e.clientY - dragStartRef.current.y;
-    setPosition({
-      x: posStartRef.current.x + dx,
-      y: posStartRef.current.y + dy,
-    });
-  };
+      const cw = stateRef.current.containerWidth;
+      const ch = stateRef.current.containerHeight;
+      const midX = touchesRef.current.startMidPoint.x - cw / 2;
+      const midY = touchesRef.current.startMidPoint.y - ch / 2;
 
-  const handleMouseUp = () => {
-    setIsDragging(false);
-  };
+      const scaleRatio = targetScale / touchesRef.current.startScale;
+      const newOffsetX = midX - (midX - touchesRef.current.startOffset.x) * scaleRatio;
+      const newOffsetY = midY - (midY - touchesRef.current.startOffset.y) * scaleRatio;
 
-  // Touch drag handling
-  const handleTouchStart = (e: React.TouchEvent) => {
-    if (e.touches.length === 1 && scale > 1) {
-      setIsDragging(true);
-      dragStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-      posStartRef.current = { ...position };
-    }
-  };
+      const clamped = clampOffset(newOffsetX, newOffsetY, targetScale);
+      setScale(targetScale);
+      setOffset(clamped);
+    } else if (e.touches.length === 1 && scale > 1) {
+      // Panning while zoomed
+      e.preventDefault();
+      const t = e.touches[0];
+      const dx = t.clientX - touchesRef.current.lastTouch.x;
+      const dy = t.clientY - touchesRef.current.lastTouch.y;
+      touchesRef.current.lastTouch = { x: t.clientX, y: t.clientY };
 
-  const handleTouchMove = (e: React.TouchEvent) => {
-    if (isDragging && e.touches.length === 1 && scale > 1) {
-      const dx = e.touches[0].clientX - dragStartRef.current.x;
-      const dy = e.touches[0].clientY - dragStartRef.current.y;
-      setPosition({
-        x: posStartRef.current.x + dx,
-        y: posStartRef.current.y + dy,
-      });
+      setOffset((prev) => clampOffset(prev.x + dx, prev.y + dy, scale));
     }
   };
 
   const handleTouchEnd = () => {
-    setIsDragging(false);
+    setIsGesturing(false);
+    if (scale <= 1) {
+      setScale(1);
+      setOffset({ x: 0, y: 0 });
+    }
+  };
+
+  // Mouse wheel zoom
+  const handleWheel = (e: React.WheelEvent) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.25 : 0.8;
+    const newScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale * factor));
+
+    if (newScale <= 1) {
+      setScale(1);
+      setOffset({ x: 0, y: 0 });
+      return;
+    }
+
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (rect) {
+      const mouseX = e.clientX - rect.left - rect.width / 2;
+      const mouseY = e.clientY - rect.top - rect.height / 2;
+      const scaleRatio = newScale / scale;
+      const newX = mouseX - (mouseX - offset.x) * scaleRatio;
+      const newY = mouseY - (mouseY - offset.y) * scaleRatio;
+      setScale(newScale);
+      setOffset(clampOffset(newX, newY, newScale));
+    } else {
+      setScale(newScale);
+      setOffset((prev) => clampOffset(prev.x, prev.y, newScale));
+    }
+  };
+
+  // Desktop Mouse Drag to Pan
+  const handleMouseDown = (e: React.MouseEvent) => {
+    if (scale > 1 && e.button === 0) {
+      e.preventDefault();
+      mouseDragRef.current.isDragging = true;
+      mouseDragRef.current.startX = e.clientX;
+      mouseDragRef.current.startY = e.clientY;
+      mouseDragRef.current.initialOffset = { ...offset };
+      setIsGesturing(true);
+    }
+  };
+
+  const handleMouseMove = (e: React.MouseEvent) => {
+    if (mouseDragRef.current.isDragging && scale > 1) {
+      e.preventDefault();
+      const dx = e.clientX - mouseDragRef.current.startX;
+      const dy = e.clientY - mouseDragRef.current.startY;
+      setOffset(
+        clampOffset(
+          mouseDragRef.current.initialOffset.x + dx,
+          mouseDragRef.current.initialOffset.y + dy,
+          scale
+        )
+      );
+    }
+  };
+
+  const handleMouseUp = () => {
+    if (mouseDragRef.current.isDragging) {
+      mouseDragRef.current.isDragging = false;
+      setIsGesturing(false);
+    }
+  };
+
+  // Zoom Button Controls
+  const handleZoomIn = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    vibrate(8);
+    const newScale = Math.min(MAX_SCALE, scale * 1.5);
+    setScale(newScale);
+    setOffset((prev) => clampOffset(prev.x * 1.5, prev.y * 1.5, newScale));
+  };
+
+  const handleZoomOut = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    vibrate(8);
+    const newScale = Math.max(MIN_SCALE, scale / 1.5);
+    setScale(newScale);
+    if (newScale <= 1) {
+      setOffset({ x: 0, y: 0 });
+    } else {
+      setOffset((prev) => clampOffset(prev.x / 1.5, prev.y / 1.5, newScale));
+    }
+  };
+
+  const handleResetZoom = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    vibrate(10);
+    setScale(1);
+    setOffset({ x: 0, y: 0 });
   };
 
   return createPortal(
@@ -122,103 +394,134 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({ src, alt, onClose 
       data-modal-layer="true"
       role="dialog"
       aria-modal="true"
-      aria-label="Просмотр изображения"
-      className="fixed inset-0 z-[9999] bg-black/95 backdrop-blur-xs flex items-center justify-center select-none overflow-hidden pointer-events-auto"
+      aria-label={alt || 'Просмотр фотографии'}
+      className="fixed inset-0 z-[9999] bg-[#0a0a0c]/98 backdrop-blur-md flex items-center justify-center select-none overflow-hidden touch-none"
       onClick={() => {
-        if (scale === 1) onClose();
+        if (scale === 1 && !isGesturing) onClose();
       }}
-      onMouseMove={handleMouseMove}
-      onMouseUp={handleMouseUp}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {/* Top Floating Controls Bar */}
-      <div 
-        className="absolute top-[max(1rem,env(safe-area-inset-top,1rem))] left-4 right-4 z-[10000] flex items-center justify-between pointer-events-none"
-      >
-        {/* Zoom Controls */}
-        <div className="flex items-center gap-1.5 p-1 bg-black/60 backdrop-blur-md border border-white/15 rounded-full shadow-2xl pointer-events-auto">
-          <button
-            type="button"
-            onClick={handleZoomIn}
-            className="w-9 h-9 rounded-full flex items-center justify-center text-white/90 hover:text-white hover:bg-white/10 active:scale-95 transition-all cursor-pointer"
-            title="Приблизить"
-            aria-label="Приблизить"
-          >
-            <ZoomIn className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={handleZoomOut}
-            className="w-9 h-9 rounded-full flex items-center justify-center text-white/90 hover:text-white hover:bg-white/10 active:scale-95 transition-all cursor-pointer"
-            title="Отдалить"
-            aria-label="Отдалить"
-          >
-            <ZoomOut className="w-4 h-4" />
-          </button>
-          {scale !== 1 && (
-            <button
-              type="button"
-              onClick={handleReset}
-              className="w-9 h-9 rounded-full flex items-center justify-center text-white/90 hover:text-white hover:bg-white/10 active:scale-95 transition-all cursor-pointer text-xs font-semibold"
-              title="Сбросить масштаб"
-              aria-label="Сбросить масштаб"
-            >
-              <RotateCcw className="w-4 h-4" />
-            </button>
-          )}
-          <span className="text-[11px] font-mono text-white/60 px-2 select-none">
+      {/* Top Header Controls */}
+      <div className="absolute top-[max(1rem,env(safe-area-inset-top,1rem))] left-4 right-4 z-20 flex items-center justify-between pointer-events-none">
+        <div className="flex items-center gap-2 pointer-events-auto">
+          {/* Zoom % badge */}
+          <div className="bg-black/70 backdrop-blur-md border border-white/15 px-3 py-1.5 rounded-full text-white/90 text-xs font-semibold tracking-wide shadow-lg">
             {Math.round(scale * 100)}%
-          </span>
+          </div>
         </div>
 
-        {/* Close Button */}
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            vibrate(10);
-            onClose();
-          }}
-          className="w-10 h-10 rounded-full flex items-center justify-center text-white/90 hover:text-white bg-black/60 hover:bg-black/80 backdrop-blur-md border border-white/15 shadow-2xl active:scale-95 transition-all cursor-pointer pointer-events-auto"
-          aria-label="Закрыть"
-          title="Закрыть (Esc)"
-        >
-          <X className="w-5 h-5" />
-        </button>
+        <div className="flex items-center gap-2 pointer-events-auto">
+          {/* Download / Open original file in new tab */}
+          <a
+            href={src}
+            target="_blank"
+            rel="noopener noreferrer"
+            download
+            className="p-2.5 text-white/80 hover:text-white bg-black/60 hover:bg-black/80 rounded-full transition-colors cursor-pointer border border-white/15 shadow-xl active:scale-95 flex items-center justify-center"
+            title="Открыть или скачать оригинал"
+            aria-label="Открыть оригинал"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Download className="w-5 h-5 sm:w-5 sm:h-5" />
+          </a>
+
+          {/* Close button */}
+          <button
+            type="button"
+            className="p-2.5 text-white/80 hover:text-white bg-black/60 hover:bg-black/80 rounded-full transition-colors cursor-pointer border border-white/15 shadow-xl active:scale-95"
+            onClick={(e) => {
+              e.stopPropagation();
+              onClose();
+            }}
+            aria-label="Закрыть просмотр"
+          >
+            <X className="w-5 h-5 sm:w-6 sm:h-6" />
+          </button>
+        </div>
       </div>
 
-      {/* Centered Image Container */}
+      {/* Main Interactive High-Resolution Canvas */}
       <div
-        className="w-full h-full flex items-center justify-center p-3 sm:p-6 cursor-default"
-        onClick={(e) => {
-          if (scale > 1) {
-            e.stopPropagation();
-          }
-        }}
+        ref={containerRef}
+        className={`w-full h-full flex items-center justify-center overflow-hidden touch-none relative ${
+          scale > 1 ? (isGesturing ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-zoom-in'
+        }`}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
+        onWheel={handleWheel}
+        onMouseDown={handleMouseDown}
+        onMouseMove={handleMouseMove}
+        onMouseUp={handleMouseUp}
+        onMouseLeave={handleMouseUp}
       >
-        <img
-          src={src}
-          alt={alt || 'Увеличенное изображение'}
-          draggable={false}
-          onClick={handleDoubleTap}
-          onMouseDown={handleMouseDown}
-          onTouchStart={handleTouchStart}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
-          style={{
-            transform: `translate3d(${position.x}px, ${position.y}px, 0) scale(${scale})`,
-            transition: isDragging ? 'none' : 'transform 200ms cubic-bezier(0.2, 0, 0, 1)',
-            cursor: scale > 1 ? (isDragging ? 'grabbing' : 'grab') : 'zoom-in',
-            maxHeight: '90vh',
-            maxWidth: '92vw',
-          }}
-          className="object-contain select-none rounded-lg shadow-2xl will-change-transform transform-gpu"
+        {/* Loading Spinner */}
+        {isLoading && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-white/70 gap-3">
+            <Loader2 className="w-10 h-10 animate-spin text-[var(--accent-color)]" />
+            <span className="text-xs font-medium tracking-wide">Загрузка изображения в Ultra-HD…</span>
+          </div>
+        )}
+
+        {/* Error Fallback */}
+        {hasError && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-red-400 gap-2 p-4 text-center">
+            <p className="text-sm font-semibold">Не удалось загрузить изображение</p>
+            <p className="text-xs text-white/50">{src}</p>
+          </div>
+        )}
+
+        {/* Ultra-HD Canvas */}
+        <canvas
+          ref={canvasRef}
+          className="w-full h-full block touch-none pointer-events-none"
         />
       </div>
 
-      {/* Bottom Hint */}
-      <div className="absolute bottom-[max(1rem,env(safe-area-inset-bottom,1rem))] left-1/2 -translate-x-1/2 pointer-events-none text-[11px] text-white/50 bg-black/40 backdrop-blur-sm px-3 py-1 rounded-full border border-white/10 font-medium tracking-wide">
-        {scale > 1 ? 'Перетаскивайте для навигации · Двойной клик для сброса' : 'Двойной клик или кнопки сверху для зума'}
+      {/* Bottom Floating Bar: Zoom Controls & Caption */}
+      <div className="absolute bottom-[max(1rem,env(safe-area-inset-bottom,1rem))] left-4 right-4 z-20 flex flex-col items-center gap-2.5 pointer-events-none">
+        {alt && (
+          <span className="bg-black/70 backdrop-blur-md border border-white/15 text-white/90 text-xs sm:text-sm font-medium px-4 py-1.5 rounded-full shadow-lg max-w-md truncate text-center pointer-events-auto">
+            {alt}
+          </span>
+        )}
+
+        {/* Floating Zoom Controls Pill */}
+        <div className="flex items-center gap-1 bg-black/75 backdrop-blur-md border border-white/15 p-1 rounded-full shadow-2xl pointer-events-auto text-white">
+          <button
+            type="button"
+            onClick={handleZoomOut}
+            disabled={scale <= MIN_SCALE}
+            className="p-2 rounded-full hover:bg-white/15 active:scale-95 disabled:opacity-40 disabled:hover:bg-transparent transition-all cursor-pointer"
+            title="Уменьшить"
+            aria-label="Уменьшить"
+          >
+            <ZoomOut className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleResetZoom}
+            className="px-2.5 py-1 text-xs font-semibold hover:bg-white/15 active:scale-95 rounded-full transition-all cursor-pointer flex items-center gap-1"
+            title="Сбросить масштаб"
+            aria-label="Сбросить масштаб"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>1x</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleZoomIn}
+            disabled={scale >= MAX_SCALE}
+            className="p-2 rounded-full hover:bg-white/15 active:scale-95 disabled:opacity-40 disabled:hover:bg-transparent transition-all cursor-pointer"
+            title="Увеличить"
+            aria-label="Увеличить"
+          >
+            <ZoomIn className="w-4 h-4" />
+          </button>
+        </div>
       </div>
     </div>,
     document.body

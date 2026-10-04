@@ -1,5 +1,4 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
-import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useDataStore, Note, Attachment } from '../../store/useDataStore';
 import { useUiStore } from '../../store/useUiStore';
@@ -14,6 +13,7 @@ import { scrollToAndHighlight, escapeAttrValue } from '../../lib/scroll';
 import { groupNotesByResolvedSection, resolveNoteSection, normalizeTitle, formatCategoryLabel } from '../../lib/sectionMatcher';
 import { ReassignSectionModal } from './ReassignSectionModal';
 import { ConfirmDialog } from '../common/ConfirmDialog';
+import { ImageLightbox } from '../common/ImageLightbox';
 
 const ruPluralRules = new Intl.PluralRules('ru-RU');
 
@@ -1154,43 +1154,12 @@ export const NotesPanel = () => {
       </AnimatePresence>
 
       {/* Lightbox for images */}
-      {lightboxImage && createPortal(
-        <div 
-          data-modal-layer="true"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Просмотр фотографии"
-          className="fixed inset-0 z-[9999] bg-black/90 backdrop-blur-xs flex items-center justify-center p-4 cursor-pointer select-none animate-fade-in"
-          style={{
-            WebkitTouchCallout: 'none',
-            WebkitUserSelect: 'none',
-            userSelect: 'none',
-          }}
-          onClick={() => setLightboxImage(null)}
-          onContextMenu={(e) => e.preventDefault()}
-        >
-          <img 
-            src={lightboxImage} 
-            alt="Увеличенное фото" 
-            draggable={false}
-            className="max-w-full max-h-full object-contain select-none" 
-            style={{
-              WebkitTouchCallout: 'none',
-              userSelect: 'none',
-            } as React.CSSProperties}
-            onClick={(e) => e.stopPropagation()}
-            onContextMenu={(e) => e.preventDefault()}
-          />
-          <button 
-            type="button"
-            className="absolute top-4 right-4 text-white/80 hover:text-white p-2 border-none bg-black/50 hover:bg-black/70 rounded-full cursor-pointer z-10 transition-colors"
-            onClick={(e) => { e.stopPropagation(); setLightboxImage(null); }}
-            aria-label="Закрыть"
-          >
-            <X className="w-6 h-6" />
-          </button>
-        </div>,
-        document.body
+      {lightboxImage && (
+        <ImageLightbox
+          src={lightboxImage}
+          alt="Фото из заметки"
+          onClose={() => setLightboxImage(null)}
+        />
       )}
 
       {/* Delete Confirmation Modal */}

@@ -480,7 +480,7 @@ export const TocPanel = () => {
                     id={`toc-sections-${group.id}`}
                     role="region"
                     aria-label={group.title}
-                    className={`px-3 sm:px-3.5 pb-3 pt-1 border-t border-[var(--border-color)]/60 bg-[var(--bg-color)]/30 transition-opacity duration-200 ${
+                    className={`px-3 sm:px-3.5 pb-3.5 pt-3 sm:pt-3.5 border-t border-[var(--border-color)]/60 bg-[var(--bg-color)]/30 transition-opacity duration-200 ${
                       isExpanded ? 'opacity-100' : 'opacity-0'
                     }`}
                   >
@@ -489,7 +489,7 @@ export const TocPanel = () => {
                       type="button"
                       data-item-id={group.id}
                       onClick={() => handleScrollTo(group.id)}
-                      className={`w-full text-left flex items-center justify-between py-2 px-3 mb-2 rounded-lg text-[13px] font-semibold transition-colors cursor-pointer border ${
+                      className={`w-full text-left flex items-center justify-between py-2 px-3 mb-2.5 rounded-lg text-[13px] font-semibold transition-colors cursor-pointer border ${
                         activeTocItemId === group.id
                           ? 'text-[var(--accent-color)] bg-[var(--surface-color)] border-[var(--accent-color)] shadow-xs'
                           : 'text-[var(--accent-color)] bg-[var(--surface-color)]/70 hover:bg-[var(--surface-color)] border-[var(--border-color)]/70 hover:border-[var(--accent-color)]/40'
@@ -503,7 +503,7 @@ export const TocPanel = () => {
                     </button>
 
                     {/* Action 2+: Structured Sections (H2) and Places (H3) */}
-                    <div className="space-y-2 pt-1">
+                    <div className="space-y-2">
                       {group.sections.map((section) => {
                         const hasSubItems = section.items.length > 0;
                         const isSectionActive = activeTocItemId === section.id;
