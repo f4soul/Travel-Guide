@@ -749,40 +749,41 @@ function App() {
               className={tripCode ? `guide-main-content ${activePanel !== null ? 'panel-open' : ''}` : 'w-full max-w-full relative'}
             >
               {/* Floating Update Notification (two-level spring architecture) */}
-              <div className="fixed top-[calc(4.75rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-[350] pointer-events-none flex justify-center w-full max-w-sm px-4">
+              <div className="fixed top-[calc(4.75rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-[350] pointer-events-none flex justify-center w-full max-w-md sm:max-w-lg px-3 sm:px-4">
                 <AnimatePresence>
                   {updateAvailable && (
                     <motion.div
+                      layout="position"
                       initial={{ opacity: 0, y: -24, scale: 0.95 }}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: -16, scale: 0.95, transition: { duration: 0.18, ease: "easeInOut" } }}
                       transition={{ type: "spring", stiffness: 450, damping: 32, mass: 0.8 }}
-                      className="pointer-events-auto transform-gpu will-change-[transform,opacity] bg-[var(--surface-color)]/95 backdrop-blur-md border border-[var(--accent-color)] text-[var(--text-color)] px-4 py-3 rounded-2xl shadow-xl flex items-center justify-between gap-3 w-full"
+                      className="pointer-events-auto isolate transform-gpu will-change-[transform,opacity] bg-[var(--surface-color)] border border-[var(--accent-color)]/40 text-[var(--text-color)] px-3 sm:px-4 py-2.5 sm:py-3 rounded-2xl shadow-xl flex items-center justify-between gap-2 sm:gap-4 w-full"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0">
                         <div className="w-2 h-2 rounded-full bg-[var(--accent-color)] animate-pulse shrink-0" />
-                        <span className="text-sm font-medium truncate">Доступно обновление</span>
+                        <span className="text-xs sm:text-sm font-medium whitespace-nowrap text-[var(--text-color)]">Доступно обновление</span>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                         <button
                           type="button"
                           disabled={isUpdating}
                           onClick={handleUpdateApp}
-                          className="bg-[var(--accent-color)] text-white px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold hover:opacity-90 active:scale-95 transition-all cursor-pointer border-none flex items-center gap-1.5 shadow-sm disabled:opacity-75"
+                          className="bg-[var(--accent-color)] text-white min-w-[96px] sm:min-w-[110px] justify-center px-2.5 sm:px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold hover:opacity-90 active:scale-95 transition-all cursor-pointer border-none flex items-center gap-1.5 shadow-sm disabled:opacity-85 select-none"
                         >
                           {isUpdating ? (
                             <>
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              <span>Обновление…</span>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                              <span className="whitespace-nowrap">Обновление…</span>
                             </>
                           ) : (
-                            <span>Обновить</span>
+                            <span className="whitespace-nowrap">Обновить</span>
                           )}
                         </button>
                         <button
                           type="button"
                           onClick={() => setUpdateAvailable(false)}
-                          className="text-[var(--text-muted)] hover:text-[var(--text-color)] p-1 rounded-lg transition-colors cursor-pointer"
+                          className="text-[var(--text-muted)] hover:text-[var(--text-color)] p-1 rounded-lg transition-colors cursor-pointer shrink-0"
                           aria-label="Закрыть уведомление"
                         >
                           <X className="w-4 h-4" />
