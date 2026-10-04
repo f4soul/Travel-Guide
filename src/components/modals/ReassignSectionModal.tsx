@@ -11,7 +11,7 @@ interface ReassignSectionModalProps {
   onClose: () => void;
   notesToReassign: Note[];
   currentTitle: string;
-  onSuccess?: (newSectionId: string, newTitle: string) => void;
+  onSuccess?: (newSectionId: string, newTitle: string, newParentTitle?: string) => void;
 }
 
 export const ReassignSectionModal = ({
@@ -67,7 +67,7 @@ export const ReassignSectionModal = ({
         selectedHeader.parentTitle
       );
       showToast(`Заметки прикреплены к разделу «${selectedHeader.title}»`);
-      onSuccess?.(selectedHeader.id, selectedHeader.title);
+      onSuccess?.(selectedHeader.id, selectedHeader.title, selectedHeader.parentTitle);
       onClose();
     } catch (err) {
       console.warn("Error reassigning notes:", err);

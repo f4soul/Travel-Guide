@@ -39,7 +39,17 @@ service cloud.firestore {
       match /notes/{noteId} {
         allow read: if true;
         allow create: if request.auth != null;
-        allow update, delete: if request.auth != null && (
+        allow update: if request.auth != null && (
+          resource.data.authorId == request.auth.uid || 
+          !('authorId' in resource.data) ||
+          resource.data.authorId == null ||
+          isLinkedAuthor(tripCode, resource.data.get('authorKey', null), resource.data.get('authorName', null)) ||
+          (
+            request.resource.data.authorId == resource.data.authorId &&
+            request.resource.data.text == resource.data.text
+          )
+        );
+        allow delete: if request.auth != null && (
           resource.data.authorId == request.auth.uid || 
           !('authorId' in resource.data) ||
           resource.data.authorId == null ||

@@ -508,6 +508,12 @@ export const NotesPanel = () => {
         ) {
           return true;
         }
+        if (n.title && normalizeTitle(n.title) === normalizeTitle(displaySection.title)) {
+          if (n.parentTitle && displaySection.parentTitle) {
+            return normalizeTitle(n.parentTitle) === normalizeTitle(displaySection.parentTitle);
+          }
+          return true;
+        }
         return false;
       })
       .sort((a, b) => a.createdAt - b.createdAt);
@@ -1193,12 +1199,13 @@ export const NotesPanel = () => {
         onClose={() => setReassignTarget(null)}
         notesToReassign={reassignTarget?.notes || []}
         currentTitle={reassignTarget?.title || ''}
-        onSuccess={(newSectionId, newTitle) => {
+        onSuccess={(newSectionId, newTitle, newParentTitle) => {
           if (activeNoteSection) {
             openNoteThread({
               id: newSectionId,
               title: newTitle,
-              flatId: newSectionId
+              flatId: newSectionId,
+              parentTitle: newParentTitle
             });
           }
         }}

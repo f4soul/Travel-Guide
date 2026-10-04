@@ -17,6 +17,7 @@ interface MarkdownReaderProps {
 import { vibrate } from '../../lib/haptics';
 import { TripHero } from './TripHero';
 import { extractTripInfo } from '../../lib/tripInfo';
+import { resolveNoteSection, resolveBookmarkSection, normalizeTitle } from '../../lib/sectionMatcher';
 
 const HeaderActions = ({ 
   id, 
@@ -31,14 +32,22 @@ const HeaderActions = ({
   title: string; 
   parentTitle?: string;
 }) => {
-  const normTitle = title.trim().toLowerCase();
-  const normParent = parentTitle ? parentTitle.trim().toLowerCase() : '';
+  const normTitle = normalizeTitle(title);
+  const normParent = normalizeTitle(parentTitle);
+  const headers = useUiStore((s) => s.headers);
 
   const isBookmarked = useDataStore((s) => 
     s.bookmarks.some((b) => {
+      // 1. Direct ID match
       if (b.sectionId === id || (flatId && b.sectionId === flatId) || b.sectionId === legacyId) return true;
       if (b.id === id || b.id === legacyId || (b.id && b.id.startsWith(id + '_'))) return true;
-      if (b.title && b.title.trim().toLowerCase() === normTitle) return true;
+      // 2. Resilient resolution via sectionMatcher
+      if (headers && headers.length > 0) {
+        const res = resolveBookmarkSection(b, headers);
+        if (res.resolvedId === id || (flatId && res.resolvedId === flatId)) return true;
+      }
+      // 3. Normalized title match
+      if (b.title && normalizeTitle(b.title) === normTitle) return true;
       return false;
     })
   );
@@ -47,12 +56,17 @@ const HeaderActions = ({
     s.notes.filter((n) => {
       // 1. Direct ID match
       if (n.sectionId === id || (flatId && n.sectionId === flatId)) return true;
-      // 2. Legacy ID match ONLY if title matches
-      if (legacyId && n.sectionId === legacyId && n.title.trim().toLowerCase() === normTitle) return true;
-      // 3. Exact title match (with optional parent title check)
-      if (n.title && n.title.trim().toLowerCase() === normTitle) {
+      // 2. Resilient resolution via sectionMatcher (exact same engine as NotesPanel!)
+      if (headers && headers.length > 0) {
+        const res = resolveNoteSection(n, headers);
+        if (res.resolvedId === id || (flatId && res.resolvedId === flatId)) return true;
+      }
+      // 3. Legacy ID match if title matches
+      if (legacyId && n.sectionId === legacyId && normalizeTitle(n.title) === normTitle) return true;
+      // 4. Normalized title match with optional parent title check
+      if (n.title && normalizeTitle(n.title) === normTitle) {
         if (n.parentTitle && normParent) {
-          return n.parentTitle.trim().toLowerCase() === normParent;
+          return normalizeTitle(n.parentTitle) === normParent;
         }
         return true;
       }
