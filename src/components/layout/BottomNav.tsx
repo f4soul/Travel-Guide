@@ -13,18 +13,25 @@ interface NavItemProps {
 const NavItem = ({ icon, label, onClick, isActive, hint }: NavItemProps) => (
   <button aria-label={label} 
     onClick={onClick}
-    className={`bg-none border-none flex flex-col items-center justify-center p-0 cursor-pointer transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] active:scale-[0.92] gap-1 md:gap-1.5 shrink-0 min-w-[56px] min-h-[48px] md:min-w-0 md:min-h-0 md:w-full py-1 md:py-0 ${
-      isActive ? 'text-[var(--accent-color)] opacity-100' : 'text-[var(--text-muted)] opacity-70 hover:opacity-100'
-    }`}
+    className={`bg-none border-none flex flex-col items-center justify-center p-0 cursor-pointer transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] active:scale-[0.92] shrink-0
+      /* Mobile sizing */
+      min-w-[56px] min-h-[48px] py-1 gap-1
+      /* Desktop sizing in 100px column */
+      md:w-[76px] md:py-2.5 md:px-1 md:rounded-xl md:gap-1.5
+      ${isActive 
+        ? 'text-[var(--accent-color)] opacity-100 md:bg-[var(--highlight-bg)] font-semibold' 
+        : 'text-[var(--text-muted)] opacity-75 hover:opacity-100 hover:text-[var(--text-color)] md:hover:bg-[var(--surface-color)]/70'
+      }
+    `}
   >
     <div className={`w-6 h-6 md:w-5 md:h-5 [&>svg]:w-full [&>svg]:h-full ${isActive ? '[&>svg]:stroke-[2.5px]' : '[&>svg]:stroke-[2px]'}`}>
       {icon}
     </div>
-    <span className="inline text-[11px] md:text-[10px] font-medium md:font-bold md:uppercase tracking-tight md:tracking-[0.05em] leading-none text-center">
+    <span className="inline text-[11px] md:text-[10px] font-medium md:font-semibold md:uppercase tracking-tight md:tracking-[0.04em] leading-none text-center">
       {label}
     </span>
     {hint && (
-      <span className="hidden md:inline-block text-[9px] font-semibold text-[var(--text-muted)] bg-[var(--highlight-bg)] border border-[var(--border-color)] px-1.5 py-0.5 rounded-md leading-none select-none">
+      <span className="hidden md:inline-block text-[9px] font-semibold text-[var(--text-muted)] bg-[var(--highlight-bg)] border border-[var(--border-color)] px-1.5 py-0.5 rounded-md leading-none select-none mt-0.5">
         {hint}
       </span>
     )}
@@ -56,7 +63,7 @@ export const BottomNav = () => {
       bottom-[calc(16px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 flex-row rounded-2xl px-2 sm:px-3 py-2 w-[calc(100%-24px)] max-w-sm justify-between gap-1 sm:gap-2 overflow-x-auto snap-x no-scrollbar
       
       /* Desktop: Left Sidebar */
-      md:top-0 md:bottom-0 md:left-0 md:translate-x-0 md:flex-col md:justify-start md:pt-[calc(var(--header-height)+24px)] md:w-[100px] md:min-w-[100px] md:max-w-none md:h-[100dvh] md:rounded-none md:border-t-0 md:border-l-0 md:border-b-0 md:border-r md:shadow-none md:bg-[var(--bg-color)] md:gap-8 md:px-0 md:py-0
+      md:top-[var(--header-height)] md:bottom-0 md:left-0 md:translate-x-0 md:flex-col md:justify-start md:pt-6 md:w-[100px] md:min-w-[100px] md:max-w-none md:h-[calc(100dvh-var(--header-height))] md:rounded-none md:border-t-0 md:border-l-0 md:border-b-0 md:border-r md:shadow-none md:bg-[var(--bg-color)] md:gap-4 md:px-0 md:py-0
     ">
       <NavItem 
         icon={<Book />} 

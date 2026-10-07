@@ -1,4 +1,5 @@
 import { Moon, Sun, LogOut, Copy, ChevronDown, ChevronRight, Library, Share2, FileEdit } from 'lucide-react';
+import { CompassLoader } from '../common/CompassLoader';
 import { useAppStore } from '../../store/useAppStore';
 import { useUiStore } from '../../store/useUiStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
@@ -128,17 +129,41 @@ export const TopNav = () => {
 
   return (
     <>
-      <header className="fixed top-0 left-0 right-0 h-[var(--header-height)] pt-[env(safe-area-inset-top,0px)] transform-gpu bg-[var(--bg-color)] border-b border-[var(--border-color)] flex items-center justify-between px-4 md:px-6 z-[100] md:z-[99] md:left-[100px]">
-        {/* Left Side: Title and Desktop Badges */}
-        <div className="flex items-center gap-2 min-w-0 flex-1 md:flex-initial">
-          <h1 className="text-[19px] md:text-[20px] font-bold tracking-[-0.025em] m-0 text-[var(--text-color)] truncate">
-            {activeTrip?.meta?.title || 'Nomadic'}
-          </h1>
+      <header className="fixed top-0 left-0 right-0 h-[var(--header-height)] pt-[env(safe-area-inset-top,0px)] transform-gpu bg-[var(--bg-color)] border-b border-[var(--border-color)] flex items-center justify-between px-4 md:px-0 md:pr-6 z-[100]">
+        {/* Left Side: Brand Compass + Title and Desktop Badges */}
+        <div className="flex items-center min-w-0 flex-1 md:flex-initial">
+          {/* Desktop Brand Compass (100px square matching sidebar width with continuous right border) */}
+          <button
+            type="button"
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            className="hidden md:flex items-center justify-center w-[100px] h-[var(--header-height)] bg-transparent border-0 border-r border-[var(--border-color)] p-0 shrink-0 cursor-pointer active:scale-95 transition-transform"
+            aria-label="В начало страницы"
+            title="Nomadic — В начало страницы"
+          >
+            <CompassLoader size={34} showTicks={true} isStatic spinOnClick />
+          </button>
+
+          <div className="flex items-center gap-2.5 min-w-0 md:pl-6">
+            {/* Mobile Compass Logo (32px with cardinal ticks and spin-on-click) */}
+            <button
+              type="button"
+              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              className="md:hidden shrink-0 bg-transparent border-none p-0 flex items-center justify-center cursor-pointer active:scale-90 transition-transform"
+              aria-label="В начало страницы"
+              title="Nomadic — В начало страницы"
+            >
+              <CompassLoader size={32} showTicks={true} isStatic spinOnClick />
+            </button>
+
+            <h1 className="text-[19px] md:text-[20px] font-bold tracking-[-0.025em] m-0 text-[var(--text-color)] truncate">
+              {activeTrip?.meta?.title || 'Nomadic'}
+            </h1>
+          </div>
           
           {/* Desktop Trip Code Badge */}
           {tripCode && (
             <div 
-              className="tabular-nums text-[11px] font-semibold text-[var(--accent-gold)] cursor-pointer hidden md:inline-flex items-center bg-[var(--highlight-bg)] px-2 py-1 rounded-[12px] shrink-0 select-none hover:opacity-80 transition-opacity"
+              className="tabular-nums text-[11px] font-semibold text-[var(--accent-gold)] cursor-pointer hidden md:inline-flex items-center bg-[var(--highlight-bg)] border border-[var(--accent-gold)]/20 px-2.5 py-1 rounded-[12px] shrink-0 select-none hover:opacity-85 transition-opacity ml-3"
               onClick={handleCopyTripCode}
               title={`Код поездки: ${tripCode} (${netStatus.label}). Нажмите, чтобы скопировать`}
             >
@@ -150,7 +175,7 @@ export const TopNav = () => {
           {/* Desktop Library Badge */}
           {libraryCode && (
             <div 
-              className="tabular-nums text-[11px] font-semibold text-[var(--text-muted)] cursor-pointer hidden md:inline-flex items-center border border-[var(--border-color)] px-2 py-1 rounded-[12px] shrink-0 select-none hover:bg-[var(--highlight-bg)] transition-colors"
+              className="tabular-nums text-[11px] font-semibold text-[var(--text-muted)] cursor-pointer hidden md:inline-flex items-center border border-[var(--border-color)] px-2.5 py-1 rounded-[12px] shrink-0 select-none hover:bg-[var(--highlight-bg)] transition-colors ml-2"
               onClick={() => copyToClipboard(libraryCode, 'Код библиотеки скопирован: ' + libraryCode)}
               title="Код библиотеки. Нажмите, чтобы скопировать"
             >
@@ -162,7 +187,7 @@ export const TopNav = () => {
           {/* Desktop Weather Badge */}
           {weather && !weatherError && (
             <div 
-              className="cursor-pointer hidden md:inline-flex items-center gap-1.5 bg-[var(--surface-color)] border border-[var(--border-color)] px-2 py-1 rounded-[12px] shrink-0 select-none shadow-sm hover:bg-[var(--highlight-bg)] transition-colors"
+              className="cursor-pointer hidden md:inline-flex items-center gap-1.5 bg-[var(--surface-color)] border border-[var(--border-color)] px-2.5 py-1 rounded-[12px] shrink-0 select-none shadow-xs hover:bg-[var(--highlight-bg)] transition-colors ml-2"
               onClick={() => setActivePanel('weather')}
               title="Погода"
             >
@@ -208,11 +233,11 @@ export const TopNav = () => {
         </div>
         
         {/* Desktop Controls */}
-        <div className="hidden md:flex items-center gap-2 shrink-0">
+        <div className="hidden md:flex items-center gap-1.5 shrink-0">
           {isTripAdmin && (
             <button 
               onClick={() => setShowUpdateModal(true)}
-              className="bg-transparent border-none text-[var(--text-muted)] cursor-pointer p-0 w-9 h-9 flex items-center justify-center hover:text-[var(--text-color)] transition-colors opacity-70 hover:opacity-100"
+              className="bg-transparent border-none text-[var(--text-muted)] cursor-pointer p-0 w-9 h-9 rounded-xl flex items-center justify-center hover:text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors opacity-80 hover:opacity-100"
               title="Обновить гайд" aria-label="Обновить гайд"
             >
               <FileEdit className="w-5 h-5" />
@@ -221,7 +246,7 @@ export const TopNav = () => {
           {libraryCode && (
             <button 
               onClick={() => setShowLibrary(true)}
-              className="bg-transparent border-none text-[var(--text-muted)] cursor-pointer p-0 w-9 h-9 flex items-center justify-center hover:text-[var(--text-color)] transition-colors opacity-70 hover:opacity-100"
+              className="bg-transparent border-none text-[var(--text-muted)] cursor-pointer p-0 w-9 h-9 rounded-xl flex items-center justify-center hover:text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors opacity-80 hover:opacity-100"
               title="Библиотека" aria-label="Библиотека"
             >
               <Library className="w-5 h-5" />
@@ -232,7 +257,7 @@ export const TopNav = () => {
           <div className="relative" ref={desktopFontMenuRef}>
             <button 
               onClick={() => setShowFontSizeMenu(!showFontSizeMenu)}
-              className="bg-transparent border-none text-[var(--text-color)] cursor-pointer p-0 w-9 h-9 flex items-center justify-center hover:opacity-80 transition-opacity font-serif font-semibold text-[18px]"
+              className="bg-transparent border-none text-[var(--text-color)] cursor-pointer p-0 w-9 h-9 rounded-xl flex items-center justify-center hover:bg-[var(--highlight-bg)] transition-colors font-serif font-semibold text-[18px]"
               title="Размер шрифта" aria-label="Изменить размер шрифта"
             >
               Aa
@@ -256,21 +281,21 @@ export const TopNav = () => {
 
           <button 
             onClick={handleShareTrip} 
-            className="bg-transparent border-none text-[var(--text-color)] cursor-pointer p-0 w-9 h-9 flex items-center justify-center hover:opacity-80 transition-opacity"
+            className="bg-transparent border-none text-[var(--text-color)] cursor-pointer p-0 w-9 h-9 rounded-xl flex items-center justify-center hover:bg-[var(--highlight-bg)] transition-colors opacity-80 hover:opacity-100"
             title="Поделиться поездкой" aria-label="Поделиться поездкой"
           >
             <Share2 className="w-5 h-5" />
           </button>
           <button 
             onClick={toggleTheme} 
-            className="bg-transparent border-none text-[var(--text-color)] cursor-pointer p-0 w-9 h-9 flex items-center justify-center hover:opacity-80 transition-opacity"
+            className="bg-transparent border-none text-[var(--text-color)] cursor-pointer p-0 w-9 h-9 rounded-xl flex items-center justify-center hover:bg-[var(--highlight-bg)] transition-colors opacity-80 hover:opacity-100"
             title="Переключить тему" aria-label="Переключить тему"
           >
             {theme === 'light' ? <Moon className="w-5 h-5" /> : <Sun className="w-5 h-5" />}
           </button>
           <button 
             onClick={logout} 
-            className="bg-transparent border-none text-[var(--text-muted)] cursor-pointer p-0 w-9 h-9 flex items-center justify-center hover:text-[var(--text-color)] transition-colors opacity-70 hover:opacity-100"
+            className="bg-transparent border-none text-[var(--text-muted)] cursor-pointer p-0 w-9 h-9 rounded-xl flex items-center justify-center hover:text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors opacity-80 hover:opacity-100"
             title="Сменить поездку" aria-label="Выйти"
           >
             <LogOut className="w-5 h-5" />

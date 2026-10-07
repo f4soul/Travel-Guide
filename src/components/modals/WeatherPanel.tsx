@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { Loader2, CloudRain, Sun, Cloud, CloudLightning, Snowflake, MapPin } from 'lucide-react';
+import { CloudRain, Sun, Cloud, CloudLightning, Snowflake, MapPin } from 'lucide-react';
+import { CompassLoader } from '../common/CompassLoader';
 import { useWeather } from '../../hooks/useWeather';
 import { checkGeolocationPermission } from '../../hooks/useGeolocation';
 
@@ -67,7 +68,7 @@ export const WeatherPanel = () => {
     <div className="flex-1 flex flex-col min-h-0 bg-[var(--bg-color)] p-4 sm:p-6 pb-[calc(16px+env(safe-area-inset-bottom,0px))] sm:pb-[calc(24px+env(safe-area-inset-bottom,0px))] overflow-y-auto panel-content-scroll">
       {loading ? (
         <div className="flex-1 flex flex-col items-center justify-center text-[var(--text-muted)] gap-2">
-          <Loader2 className="w-8 h-8 animate-spin text-[var(--accent-color)]" />
+          <CompassLoader size="md" className="mb-1" />
           <span className="text-sm">Загрузка прогноза...</span>
         </div>
       ) : error ? (

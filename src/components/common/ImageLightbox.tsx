@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { X, ZoomIn, ZoomOut, RotateCcw, Loader2, Download } from 'lucide-react';
+import { X, ZoomIn, ZoomOut, RotateCcw, Download } from 'lucide-react';
+import { CompassLoader } from './CompassLoader';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import { vibrate } from '../../lib/haptics';
 
@@ -459,8 +460,8 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({ src, alt, onClose 
         {/* Loading Spinner */}
         {isLoading && (
           <div className="absolute inset-0 flex flex-col items-center justify-center text-white/70 gap-3">
-            <Loader2 className="w-10 h-10 animate-spin text-[var(--accent-color)]" />
-            <span className="text-xs font-medium tracking-wide">Загрузка изображения в Ultra-HD…</span>
+            <CompassLoader size="lg" />
+            <span className="text-xs font-medium tracking-wide">Загрузка изображения…</span>
           </div>
         )}
 

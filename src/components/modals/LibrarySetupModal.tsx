@@ -2,6 +2,7 @@ import { useScrollLock } from "../../hooks/useScrollLock";
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Library, Loader2, Compass, ArrowRight, User, Users, AlertCircle } from 'lucide-react';
+import { CompassLoader } from '../common/CompassLoader';
 import { doc, getDoc, setDoc, collection, getDocs } from 'firebase/firestore';
 import { auth, db, signInAnonymously } from '../../lib/firebase';
 import { useAppStore, registerAuthor } from '../../store/useAppStore';
@@ -299,7 +300,7 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
           <div className="flex flex-col">
             {isCheckingTrip ? (
               <div className="flex flex-col items-center justify-center py-12 text-center">
-                <Loader2 className="w-10 h-10 animate-spin text-[var(--accent-color)] mb-4" />
+                <CompassLoader size="lg" className="mb-4" />
                 <p className="text-[var(--text-color)] font-medium">Проверяем ссылку на поездку…</p>
                 <p className="text-xs text-[var(--text-muted)] mt-1 font-mono">{pendingJoinCode}</p>
               </div>

@@ -59,7 +59,7 @@ export const ScrollToTop = () => {
     <button
       onClick={scrollToTop}
       style={isDesktop ? { right: `${desktopButtonRight}px` } : undefined}
-      className={`fixed z-[80] flex items-center justify-center rounded-full bg-[var(--surface-color)] border border-[var(--border-color)] text-[var(--text-color)] shadow-[0_4px_16px_rgba(0,0,0,0.18)] transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] cursor-pointer hover:-translate-y-[2px] active:scale-95
+      className={`fixed z-[80] flex items-center justify-center rounded-full bg-[var(--surface-color)] border border-[var(--border-color)] text-[var(--text-color)] shadow-[0_4px_16px_rgba(0,0,0,0.18)] transition-[opacity,transform,background-color,border-color,box-shadow] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] cursor-pointer hover:-translate-y-[2px] active:scale-95
         w-[40px] h-[40px]
         bottom-[calc(var(--bottom-nav-height)+env(safe-area-inset-bottom,0px)+24px)] right-5
         md:bottom-6

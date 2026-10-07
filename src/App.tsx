@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, Suspense, lazy } from 'react';
 import { Loader2, AlertCircle, X } from 'lucide-react';
+import { CompassLoader } from './components/common/CompassLoader';
 import { vibrate } from './lib/haptics';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, setDoc, getDoc, collection, getDocs } from 'firebase/firestore';
@@ -697,8 +698,8 @@ function App() {
             transition={{ duration: 0.2 }}
             className="min-h-[100dvh] flex flex-col items-center justify-center bg-[var(--bg-color)] text-[var(--text-color)] p-6 z-10"
           >
-            <Loader2 className="w-10 h-10 animate-spin text-[var(--accent-color)] mb-4" />
-            <p className="text-[var(--text-muted)] font-medium">Синхронизация с Firebase…</p>
+            <CompassLoader size="lg" className="mb-4" />
+            <p className="text-[var(--text-muted)] font-medium">Синхронизация…</p>
           </motion.div>
         ) : libraryCode && !tripCode ? (
           <motion.div
@@ -710,7 +711,7 @@ function App() {
             className="min-h-[100dvh] bg-[var(--bg-color)] z-10"
           >
             <ErrorBoundary>
-              <Suspense fallback={<div className="min-h-[100dvh] flex items-center justify-center bg-[var(--bg-color)]"><Loader2 className="w-8 h-8 animate-spin text-[var(--accent-color)]" /></div>}>
+              <Suspense fallback={<div className="min-h-[100dvh] flex items-center justify-center bg-[var(--bg-color)]"><CompassLoader size="lg" /></div>}>
                 <LibraryScreen />
               </Suspense>
             </ErrorBoundary>
@@ -728,7 +729,7 @@ function App() {
                 <BottomNav />
                 <SidePanel title={activePanel ? PANEL_TITLES[activePanel] : ''}>
                   <ErrorBoundary>
-                    <Suspense fallback={<div className="flex-1 flex items-center justify-center bg-[var(--bg-color)] h-full"><Loader2 className="w-8 h-8 animate-spin text-[var(--accent-color)]" /></div>}>
+                    <Suspense fallback={<div className="flex-1 flex items-center justify-center bg-[var(--bg-color)] h-full"><CompassLoader size="md" /></div>}>
                       {displayPanel === 'toc' && <TocPanel />}
                       {displayPanel === 'search' && <SearchPanel />}
                       {displayPanel === 'bookmarks' && <BookmarksPanel />}
@@ -795,8 +796,8 @@ function App() {
               </div>
               {isLoadingGuide ? (
                 <div className="flex flex-col items-center justify-center py-20">
-                  <Loader2 className="w-8 h-8 animate-spin text-[var(--accent-color)] mb-4" />
-                  <p className="text-[var(--text-muted)]">Загрузка путеводителя…</p>
+                  <CompassLoader size="lg" className="mb-4" />
+                  <p className="text-[var(--text-muted)] font-medium">Загрузка путеводителя…</p>
                 </div>
               ) : guideLoadError && !guideContent ? (
                 <div className="flex flex-col items-center justify-center py-20 px-4 text-center">
