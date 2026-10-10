@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { motion } from 'framer-motion';
 import { X, ZoomIn, ZoomOut, RotateCcw, Download } from 'lucide-react';
 import { CompassLoader } from './CompassLoader';
 import { useScrollLock } from '../../hooks/useScrollLock';
@@ -391,11 +392,15 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({ src, alt, onClose 
   };
 
   return createPortal(
-    <div
+    <motion.div
       data-modal-layer="true"
       role="dialog"
       aria-modal="true"
       aria-label={alt || 'Просмотр фотографии'}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.2 }}
       className="fixed inset-0 z-[9999] bg-[#0a0a0c]/98 backdrop-blur-md flex items-center justify-center select-none overflow-hidden touch-none"
       onClick={() => {
         if (scale === 1 && !isGesturing) onClose();
@@ -524,7 +529,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({ src, alt, onClose 
           </button>
         </div>
       </div>
-    </div>,
+    </motion.div>,
     document.body
   );
 };

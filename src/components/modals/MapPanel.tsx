@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { popoverBottom } from '../../lib/motionPresets';
 import { useDataStore } from '../../store/useDataStore';
 import { useAppStore } from '../../store/useAppStore';
 import { useUiStore } from '../../store/useUiStore';
@@ -493,10 +494,7 @@ export const MapPanel = () => {
         <AnimatePresence>
           {showFirstTimeGeoPrompt && (
             <motion.div
-              initial={{ opacity: 0, y: 20, scale: 0.95 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 16, scale: 0.95, transition: { duration: 0.18, ease: 'easeInOut' } }}
-              transition={{ type: 'spring', stiffness: 450, damping: 32, mass: 0.8 }}
+              {...popoverBottom}
               className="absolute left-1/2 -translate-x-1/2 w-[calc(100%-28px)] max-w-sm z-[450] pointer-events-auto"
               style={{ bottom: 'calc(20px + env(safe-area-inset-bottom, 0px))' }}
             >

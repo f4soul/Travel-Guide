@@ -3,6 +3,7 @@ import { X, Share, Download } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useInstallPrompt } from '../../hooks/useInstallPrompt';
 import { useAppStore } from '../../store/useAppStore';
+import { popoverBottom } from '../../lib/motionPresets';
 
 const DISMISS_DAYS = 14;
 
@@ -46,10 +47,7 @@ export const InstallBanner = () => {
           // 2. Inner container (animation layer):
           // pointer-events-auto, transform-gpu, spring physics appearance & fast asymmetrical exit
           <motion.div
-            initial={{ opacity: 0, y: 24, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 16, scale: 0.95, transition: { duration: 0.18, ease: "easeInOut" } }}
-            transition={{ type: "spring", stiffness: 450, damping: 32, mass: 0.8 }}
+            {...popoverBottom}
             className="pointer-events-auto transform-gpu will-change-[transform,opacity] bg-[var(--surface-color)]/95 backdrop-blur-md border border-[var(--border-color)] p-4 rounded-2xl shadow-xl flex flex-col gap-3 relative"
           >
             <button 

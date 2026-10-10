@@ -1,11 +1,11 @@
-import { useScrollLock } from "../../hooks/useScrollLock";
-import React, { useState, useRef, useEffect } from 'react';
-import { motion } from 'framer-motion';
-import { Loader2, Upload, FileText } from 'lucide-react';
+import React, { useState, useRef } from 'react';
+import { Loader2, Upload, FileText, Compass } from 'lucide-react';
 import { useAppStore, registerAuthor } from '../../store/useAppStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useUiStore } from '../../store/useUiStore';
 import { showToast } from '../../lib/toast';
+import { Modal } from '../ui/Modal';
+import { SegmentedTabs } from '../ui/SegmentedTabs';
 
 const generateTripCode = () => {
   // Unambiguous Base32 character set (excludes easily confused 0/O, 1/I/L)
@@ -13,7 +13,15 @@ const generateTripCode = () => {
   return Array.from({ length: 6 }, () => characters[Math.floor(Math.random() * characters.length)]).join('');
 };
 
-export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScrollLock(true);
+interface AddTripModalProps {
+  isOpen?: boolean;
+  onClose: () => void;
+}
+
+export const AddTripModal: React.FC<AddTripModalProps> = ({
+  isOpen = true,
+  onClose,
+}) => {
   const [activeTab, setActiveTab] = useState<'create' | 'join'>('create');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -21,11 +29,11 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [joinCode, setJoinCode] = useState('');
-  
+
   const { libraryCode, userName, userUid, setTripCode } = useAppStore();
   const [isUploading, setIsUploading] = useState(false);
   const { uploadGuideContent, addTripToLibrary, fetchTripMeta } = useLibraryStore();
-  
+
   const presets = [
     { light: '#FF6B6B', dark: '#FF5252' },
     { light: '#4ECDC4', dark: '#45B7D1' },
@@ -35,16 +43,6 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
     { light: '#D4A5A5', dark: '#BC8F8F' }
   ];
   const [accentColors, setAccentColors] = useState(presets[0]);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isUploading) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, isUploading]);
 
   const processFile = (selected: File) => {
     if (!selected.name.endsWith('.md') && !selected.type.includes('markdown')) {
@@ -77,113 +75,136 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
     }
   };
 
-  const handleCreateSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!file || !title || !libraryCode) return;
-    setIsUploading(true);
+    if (activeTab === 'create') {
+      if (!file || !title.trim() || !libraryCode) return;
+      setIsUploading(true);
 
-    try {
-      const text = await file.text();
-      const newCode = generateTripCode();
-      const meta = {
-        title,
-        subtitle,
-        accentColor: accentColors.light,
-        accentColorDark: accentColors.dark,
-        author: userName || 'Unknown',
-        authorId: userUid
-      };
-      await uploadGuideContent(newCode, text);
-      await addTripToLibrary(libraryCode, newCode, meta);
-      setTripCode(newCode);
-      useUiStore.getState().setShowLibrary(false);
-      window.scrollTo({ top: 0, behavior: 'instant' });
-      onClose();
-    } catch (e) {
-      console.warn(e);
-      showToast('Ошибка загрузки путеводителя.');
-    } finally {
-      setIsUploading(false);
-    }
-  };
-
-  const handleJoinSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!joinCode || !libraryCode) return;
-    const code = joinCode.trim().toUpperCase();
-    setIsUploading(true);
-
-    try {
-      const meta = await fetchTripMeta(code);
-      if (!meta) {
-        showToast('Поездка с таким кодом не найдена.');
+      try {
+        const text = await file.text();
+        const newCode = generateTripCode();
+        const meta = {
+          title: title.trim(),
+          subtitle: subtitle.trim(),
+          accentColor: accentColors.light,
+          accentColorDark: accentColors.dark,
+          author: userName || 'Unknown',
+          authorId: userUid
+        };
+        await uploadGuideContent(newCode, text);
+        await addTripToLibrary(libraryCode, newCode, meta);
+        setTripCode(newCode);
+        useUiStore.getState().setShowLibrary(false);
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        onClose();
+      } catch (e) {
+        console.warn(e);
+        showToast('Ошибка загрузки путеводителя.');
+      } finally {
         setIsUploading(false);
-        return;
       }
-      
-      await addTripToLibrary(libraryCode, code, meta);
-      
-      // Register author right away to get permissions for own notes
-      if (userName && userUid) {
-        await registerAuthor(userName, code);
-      }
+    } else {
+      if (!joinCode.trim() || !libraryCode) return;
+      const code = joinCode.trim().toUpperCase();
+      setIsUploading(true);
 
-      setTripCode(code);
-      useUiStore.getState().setShowLibrary(false);
-      window.scrollTo({ top: 0, behavior: 'instant' });
-      onClose();
-    } catch (e) {
-      console.warn(e);
-      showToast('Ошибка подключения к поездке.');
-    } finally {
-      setIsUploading(false);
+      try {
+        const meta = await fetchTripMeta(code);
+        if (!meta) {
+          showToast('Поездка с таким кодом не найдена.');
+          setIsUploading(false);
+          return;
+        }
+
+        await addTripToLibrary(libraryCode, code, meta);
+
+        // Register author right away to get permissions for own notes
+        if (userName && userUid) {
+          await registerAuthor(userName, code);
+        }
+
+        setTripCode(code);
+        useUiStore.getState().setShowLibrary(false);
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        onClose();
+      } catch (e) {
+        console.warn(e);
+        showToast('Ошибка подключения к поездке.');
+      } finally {
+        setIsUploading(false);
+      }
     }
   };
+
+  const isSubmitDisabled =
+    isUploading ||
+    (activeTab === 'create' && (!file || !title.trim())) ||
+    (activeTab === 'join' && joinCode.trim().length !== 6);
+
+  const footerActions = (
+    <>
+      <button
+        type="button"
+        onClick={onClose}
+        disabled={isUploading}
+        className="min-h-[44px] px-5 py-2.5 bg-[var(--surface-color)] text-[var(--text-color)] font-medium rounded-xl border border-[var(--border-color)] hover:bg-[var(--highlight-bg)] transition-colors cursor-pointer disabled:opacity-50 text-sm sm:text-base flex items-center justify-center"
+      >
+        Отмена
+      </button>
+      <button
+        type="submit"
+        disabled={isSubmitDisabled}
+        className="min-h-[44px] px-6 py-2.5 bg-[var(--accent-color)] text-white font-medium rounded-xl flex items-center justify-center gap-2 hover:opacity-90 active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-sm text-sm sm:text-base"
+      >
+        {isUploading ? (
+          <>
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <span>Сохранение...</span>
+          </>
+        ) : activeTab === 'create' ? (
+          'Создать'
+        ) : (
+          'Подключиться'
+        )}
+      </button>
+    </>
+  );
 
   return (
-    // 1. Outer container (positioning layer): fixed, z-[500], coordinates, pointer-events-none, zero CSS transitions
-    <div className="fixed inset-0 z-[500] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] pointer-events-none">
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: 0.2, ease: 'easeOut' }}
-        className="fixed inset-0 bg-black/60 backdrop-blur-sm pointer-events-auto"
-        onClick={() => !isUploading && onClose()}
-      />
-      {/* 2. Inner container (animation layer): pointer-events-auto, transform-gpu, spring physics */}
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 16 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 16, transition: { duration: 0.15, ease: 'easeIn' } }}
-        transition={{ type: 'spring', damping: 25, stiffness: 350 }}
-        className="pointer-events-auto transform-gpu will-change-[transform,opacity] bg-[var(--surface-color)] p-6 rounded-3xl w-full max-w-md shadow-2xl relative border border-[var(--border-color)] max-h-[85vh] overflow-y-auto min-h-0 flex flex-col shrink-0 z-10"
-      >
-        <h2 className="text-2xl font-bold text-[var(--text-color)] mb-4">Добавить поездку</h2>
-        
-        <div className="flex bg-[var(--highlight-bg)] p-1 rounded-xl mb-6">
-          <button 
-            type="button"
-            className={`flex-1 py-2 text-sm font-semibold rounded-lg transition-all cursor-pointer ${activeTab === 'create' ? 'bg-[var(--surface-color)] text-[var(--text-color)] shadow-sm' : 'text-[var(--text-muted)] hover:text-[var(--text-color)]'}`}
-            onClick={() => setActiveTab('create')}
-          >
-            Новая
-          </button>
-          <button 
-            type="button"
-            className={`flex-1 py-2 text-sm font-semibold rounded-lg transition-all cursor-pointer ${activeTab === 'join' ? 'bg-[var(--surface-color)] text-[var(--text-color)] shadow-sm' : 'text-[var(--text-muted)] hover:text-[var(--text-color)]'}`}
-            onClick={() => setActiveTab('join')}
-          >
-            По коду
-          </button>
-        </div>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      preventBackdropClose={isUploading}
+      maxWidth="lg"
+      title="Добавить поездку"
+      subtitle={activeTab === 'create' ? 'Загрузите Markdown-путеводитель' : 'Введите 6-значный код поездки'}
+      icon={<Compass className="w-5 h-5" />}
+      footer={footerActions}
+      onSubmit={handleSubmit}
+      animateHeight
+    >
+      <div className="flex flex-col">
+        {/* Tab Switcher */}
+        <SegmentedTabs
+          className="mb-6"
+          value={activeTab}
+          onChange={setActiveTab}
+          options={[
+            { value: 'create', label: 'Новая' },
+            { value: 'join', label: 'По коду' },
+          ]}
+        />
 
         {activeTab === 'create' ? (
-          <form onSubmit={handleCreateSubmit} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-4">
+            {/* File Upload Dropzone */}
             <div>
-              <label className="block text-sm font-medium text-[var(--text-muted)] mb-1">Файл путеводителя (.md)</label>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2">
+                Файл путеводителя (.md)
+              </label>
               <div
-                className={`border-2 border-dashed rounded-xl p-5 flex flex-col items-center justify-center text-center cursor-pointer transition-all ${
+                className={`border-2 border-dashed rounded-2xl p-6 flex flex-col items-center justify-center text-center cursor-pointer transition-all ${
                   isDragging
                     ? 'border-[var(--accent-color)] bg-[var(--highlight-bg)] scale-[1.01]'
                     : file
@@ -208,16 +229,20 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
               >
                 {file ? (
                   <>
-                    <FileText className="w-7 h-7 text-[var(--accent-color)] mb-1.5" />
-                    <p className="text-sm font-medium text-[var(--text-color)] break-all">{file.name}</p>
+                    <div className="w-12 h-12 rounded-2xl bg-[var(--accent-color)]/10 text-[var(--accent-color)] flex items-center justify-center mb-2">
+                      <FileText className="w-6 h-6" />
+                    </div>
+                    <p className="text-sm font-semibold text-[var(--text-color)] break-all">{file.name}</p>
                     <p className="text-xs text-[var(--text-muted)] mt-1">
                       {(file.size / 1024).toFixed(1)} КБ • Нажмите или перетащите для замены
                     </p>
                   </>
                 ) : (
                   <>
-                    <Upload className="w-7 h-7 text-[var(--text-muted)] mb-1.5" />
-                    <p className="text-sm font-medium text-[var(--text-color)]">
+                    <div className="w-12 h-12 rounded-2xl bg-[var(--highlight-bg)] text-[var(--text-muted)] flex items-center justify-center mb-2 border border-[var(--border-color)]">
+                      <Upload className="w-6 h-6" />
+                    </div>
+                    <p className="text-sm font-semibold text-[var(--text-color)]">
                       {isDragging ? 'Отпустите файл здесь' : 'Перетащите или выберите .md файл'}
                     </p>
                     <p className="text-xs text-[var(--text-muted)] mt-1">
@@ -225,9 +250,9 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
                     </p>
                   </>
                 )}
-                <input 
-                  type="file" 
-                  accept=".md,text/markdown" 
+                <input
+                  type="file"
+                  accept=".md,text/markdown"
                   onChange={handleFileChange}
                   ref={fileInputRef}
                   className="hidden"
@@ -235,106 +260,90 @@ export const AddTripModal = ({ onClose }: { onClose: () => void }) => {  useScro
               </div>
             </div>
 
+            {/* Title Field */}
             <div>
-              <label className="block text-sm font-medium text-[var(--text-muted)] mb-1">Название</label>
-              <input 
-                type="text" 
+              <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2">
+                Название поездки
+              </label>
+              <input
+                type="text"
                 value={title}
-                onChange={e => setTitle(e.target.value)}
+                onChange={(e) => setTitle(e.target.value)}
                 required
                 placeholder="Например: Италия 2026"
                 autoCapitalize="sentences"
                 enterKeyHint="next"
-                className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl px-4 py-2.5 text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)]"
+                className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl px-4 py-3 text-[var(--text-color)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-color)] transition-colors"
               />
             </div>
 
+            {/* Subtitle Field */}
             <div>
-              <label className="block text-sm font-medium text-[var(--text-muted)] mb-1">Подзаголовок (опционально)</label>
-              <input 
-                type="text" 
+              <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2">
+                Подзаголовок (опционально)
+              </label>
+              <input
+                type="text"
                 value={subtitle}
-                onChange={e => setSubtitle(e.target.value)}
+                onChange={(e) => setSubtitle(e.target.value)}
                 placeholder="Например: Рим, Флоренция, Венеция"
                 autoCapitalize="sentences"
                 enterKeyHint="done"
-                className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl px-4 py-2.5 text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)]"
+                className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl px-4 py-3 text-[var(--text-color)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-color)] transition-colors"
               />
             </div>
 
+            {/* Accent Color Presets */}
             <div>
-              <label className="block text-sm font-medium text-[var(--text-muted)] mb-2">Цветовой акцент</label>
-              <div className="flex gap-3">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2">
+                Цветовой акцент
+              </label>
+              <div className="flex items-center gap-3 py-1">
                 {presets.map((preset, i) => (
                   <button
                     key={i}
                     type="button"
                     onClick={() => setAccentColors(preset)}
-                    className={`w-8 h-8 rounded-full border-2 transition-transform cursor-pointer ${accentColors.light === preset.light ? 'scale-110 border-[var(--text-color)] shadow-sm' : 'border-transparent hover:scale-105'}`}
+                    className={`w-9 h-9 rounded-full border-2 transition-all cursor-pointer ${
+                      accentColors.light === preset.light
+                        ? 'scale-110 border-[var(--text-color)] shadow-md ring-2 ring-[var(--accent-color)]/20'
+                        : 'border-transparent hover:scale-105 opacity-80 hover:opacity-100'
+                    }`}
                     style={{ backgroundColor: preset.light }}
+                    aria-label={`Цветовой пресет ${i + 1}`}
                   />
                 ))}
               </div>
             </div>
-
-            <div className="flex gap-3 mt-4">
-              <button
-                type="button"
-                onClick={onClose}
-                disabled={isUploading}
-                className="flex-1 py-3 bg-[var(--highlight-bg)] text-[var(--text-color)] font-medium rounded-xl hover:opacity-80 transition-opacity cursor-pointer"
-              >
-                Отмена
-              </button>
-              <button
-                type="submit"
-                disabled={isUploading || !file || !title}
-                className="flex-1 py-3 bg-[var(--accent-color)] text-white font-medium rounded-xl flex items-center justify-center hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer"
-              >
-                {isUploading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Создать'}
-              </button>
-            </div>
-          </form>
+          </div>
         ) : (
-          <form onSubmit={handleJoinSubmit} className="flex flex-col gap-4 text-left">
+          <div className="flex flex-col gap-4">
             <div>
-              <label className="block text-sm font-medium text-[var(--text-muted)] mb-1">Код поездки</label>
-              <input 
-                type="text" 
+              <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2">
+                Код поездки (6 символов)
+              </label>
+              <input
+                type="text"
                 value={joinCode}
-                onChange={e => setJoinCode(e.target.value)}
+                onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                 required
                 minLength={6}
                 maxLength={6}
-                placeholder="Например: 0UB621"
+                placeholder="Например: TGVIFD"
                 autoCapitalize="characters"
                 autoCorrect="off"
                 spellCheck="false"
                 enterKeyHint="done"
-                className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl px-4 py-2.5 text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)] uppercase"
+                className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl px-4 py-3 text-[var(--text-color)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-color)] uppercase font-mono tracking-widest text-center text-lg transition-colors"
               />
             </div>
-            
-            <div className="flex gap-3 mt-4">
-              <button
-                type="button"
-                onClick={onClose}
-                disabled={isUploading}
-                className="flex-1 py-3 bg-[var(--highlight-bg)] text-[var(--text-color)] font-medium rounded-xl hover:opacity-80 transition-opacity cursor-pointer"
-              >
-                Отмена
-              </button>
-              <button
-                type="submit"
-                disabled={isUploading || !joinCode}
-                className="flex-1 py-3 bg-[var(--accent-color)] text-white font-medium rounded-xl flex items-center justify-center hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer"
-              >
-                {isUploading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Подключиться'}
-              </button>
+
+            <div className="p-4 bg-[var(--highlight-bg)] border border-[var(--border-color)] rounded-2xl text-xs text-[var(--text-muted)] leading-relaxed">
+              Код поездки вам может передать автор или попутчик через кнопку «Поделиться». После подключения путеводитель появится в вашей библиотеке со всеми совместными заметками.
             </div>
-          </form>
+          </div>
         )}
-      </motion.div>
-    </div>
+      </div>
+    </Modal>
   );
 };

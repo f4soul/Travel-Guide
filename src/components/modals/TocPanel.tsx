@@ -410,7 +410,7 @@ export const TocPanel = () => {
             className={`shrink-0 w-full rounded-xl border transition-all duration-200 overflow-hidden bg-[var(--surface-color)] ${
               isCurrentChapter
                 ? 'border-[var(--accent-color)]/60 ring-1 ring-[var(--accent-color)]/25 shadow-xs'
-                : 'border-[var(--border-color)] hover:border-[var(--text-muted)]'
+                : 'border-[var(--border-color)] hover:border-[var(--border-hover)]'
             }`}
           >
             {/* Top Chapter Card / Trigger */}

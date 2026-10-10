@@ -1,4 +1,6 @@
-import { Moon, Sun, LogOut, Copy, ChevronDown, ChevronRight, Library, Share2, FileEdit } from 'lucide-react';
+import { Moon, Sun, LogOut, Copy, ChevronDown, Library, Share2, FileEdit } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { popoverTop, selectList } from '../../lib/motionPresets';
 import { CompassLoader } from '../common/CompassLoader';
 import { useAppStore } from '../../store/useAppStore';
 import { useUiStore } from '../../store/useUiStore';
@@ -114,6 +116,7 @@ export const TopNav = () => {
     if (tripCode) {
       copyToClipboard(tripCode, 'Код скопирован: ' + tripCode);
       setShowMobileMenu(false);
+      setShowFontSizeMenu(false);
     }
   };
 
@@ -263,20 +266,36 @@ export const TopNav = () => {
               Aa
             </button>
 
-            {showFontSizeMenu && (
-              <div className="absolute right-0 top-full mt-2 w-[180px] bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl shadow-[0_4px_20px_rgba(0,0,0,0.15)] py-2 flex flex-col z-[1000]">
-                {FONT_SIZE_OPTIONS.map(opt => (
-                  <button
-                    key={opt.size}
-                    onClick={() => setFontSize(opt.size)}
-                    className="px-5 py-3 text-left w-full bg-transparent border-none cursor-pointer transition-colors flex items-center justify-between text-[16px] text-[var(--text-color)] hover:bg-[var(--highlight-bg)]"
+            <AnimatePresence>
+              {showFontSizeMenu && (
+                <div className="absolute right-0 top-full mt-2 z-40 pointer-events-none">
+                  <motion.div
+                    {...popoverTop}
+                    className="pointer-events-auto isolate transform-gpu will-change-[transform,opacity] w-52 p-1.5 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl shadow-xl flex flex-col gap-0.5"
+                    onClick={(e) => e.stopPropagation()}
                   >
-                    {opt.label}
-                    {fontSize === opt.size && <span className="w-2 h-2 rounded-full bg-[var(--accent-color)]" />}
-                  </button>
-                ))}
-              </div>
-            )}
+                    <div className="px-3 py-1.5 text-xs font-semibold text-[var(--text-muted)] border-b border-[var(--border-color)]/60 mb-0.5 flex items-center justify-between">
+                      <span>Размер текста</span>
+                      <span className="font-mono text-[11px] text-[var(--accent-color)]">{fontSize}</span>
+                    </div>
+                    {FONT_SIZE_OPTIONS.map(opt => (
+                      <button
+                        key={opt.size}
+                        type="button"
+                        onClick={() => setFontSize(opt.size)}
+                        className="w-full text-left px-3 py-2 text-xs md:text-sm rounded-xl flex items-center justify-between hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="font-serif font-semibold text-xs text-[var(--text-muted)] w-4 text-center">Aa</span>
+                          <span>{opt.label}</span>
+                        </div>
+                        {fontSize === opt.size && <span className="w-2 h-2 rounded-full bg-[var(--accent-color)]" />}
+                      </button>
+                    ))}
+                  </motion.div>
+                </div>
+              )}
+            </AnimatePresence>
           </div>
 
           <button 
@@ -302,137 +321,187 @@ export const TopNav = () => {
           </button>
         </div>
 
-        {/* Mobile Trip Dropdown Menu */}
+        {/* Backdrop for closing mobile dropdown */}
         {showMobileMenu && (
           <div 
-            ref={mobileMenuRef}
-            className="fixed right-4 top-[56px] w-[240px] bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl shadow-[0_4px_20px_rgba(0,0,0,0.15)] py-2 flex flex-col z-[1001] md:hidden"
-          >
-            {/* --- GROUP 1: Core Navigation & Content --- */}
-            {libraryCode && (
-              <button 
-                className="flex items-center gap-3 w-full text-left px-4 py-3 bg-transparent border-none cursor-pointer text-[var(--text-color)] hover:bg-[var(--highlight-bg)] text-[15px]"
-                onClick={() => {
-                  setShowMobileMenu(false);
-                  setShowLibrary(true);
-                }}
-              >
-                <Library className="w-[18px] h-[18px] text-[var(--text-muted)]" />
-                <span>Библиотека</span>
-              </button>
-            )}
-            {isTripAdmin && (
-              <button 
-                className="flex items-center gap-3 w-full text-left px-4 py-3 bg-transparent border-none cursor-pointer text-[var(--text-color)] hover:bg-[var(--highlight-bg)] text-[15px]"
-                onClick={() => {
-                  setShowMobileMenu(false);
-                  setShowUpdateModal(true);
-                }}
-              >
-                <FileEdit className="w-[18px] h-[18px] text-[var(--text-muted)]" />
-                <span>Обновить гайд</span>
-              </button>
-            )}
-
-            <div className="h-px bg-[var(--border-color)] my-1" />
-
-            {/* --- GROUP 2: View / Appearance --- */}
-            <div className="relative" ref={mobileFontMenuRef}>
-              <button 
-                type="button"
-                className="flex items-center justify-between w-full text-left px-4 py-3 bg-transparent border-none cursor-pointer text-[var(--text-color)] hover:bg-[var(--highlight-bg)] text-[15px]"
-                onClick={() => {
-                  setShowFontSizeMenu(prev => !prev);
-                }}
-              >
-                <div className="flex items-center gap-3">
-                  <span className="font-semibold text-[16px] w-[18px] text-center font-serif text-[var(--text-muted)]">Aa</span>
-                  <span>Размер текста</span>
-                </div>
-                <ChevronRight className={`w-4 h-4 text-[var(--text-muted)] transition-transform duration-200 ${showFontSizeMenu ? 'rotate-90' : ''}`} />
-              </button>
-
-              {showFontSizeMenu && (
-                <div className="absolute right-2 top-full mt-1 w-[190px] bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl shadow-[0_6px_24px_rgba(0,0,0,0.18)] py-2 flex flex-col z-[1005]">
-                  {FONT_SIZE_OPTIONS.map(opt => (
-                    <button
-                      key={opt.size}
-                      type="button"
-                      onClick={() => setFontSize(opt.size)}
-                      className="px-4 py-2.5 text-left w-full bg-transparent border-none cursor-pointer transition-colors flex items-center justify-between text-[14px] text-[var(--text-color)] hover:bg-[var(--highlight-bg)]"
-                    >
-                      <span>{opt.label}</span>
-                      {fontSize === opt.size && <span className="w-2 h-2 rounded-full bg-[var(--accent-color)]" />}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-            <button 
-              className="flex items-center gap-3 w-full text-left px-4 py-3 bg-transparent border-none cursor-pointer text-[var(--text-color)] hover:bg-[var(--highlight-bg)] text-[15px]"
-              onClick={() => {
-                toggleTheme();
-              }}
-            >
-              {theme === 'light' ? <Moon className="w-[18px] h-[18px] text-[var(--text-muted)]" /> : <Sun className="w-[18px] h-[18px] text-[var(--text-muted)]" />}
-              <span>{theme === 'light' ? 'Темная тема' : 'Светлая тема'}</span>
-            </button>
-
-            <div className="h-px bg-[var(--border-color)] my-1" />
-
-            {/* --- GROUP 3: Sharing --- */}
-            <button 
-              className="flex items-center gap-3 w-full text-left px-4 py-3 bg-transparent border-none cursor-pointer text-[var(--text-color)] hover:bg-[var(--highlight-bg)] text-[15px]"
-              onClick={() => {
-                setShowMobileMenu(false);
-                handleShareTrip();
-              }}
-            >
-              <Share2 className="w-[18px] h-[18px] text-[var(--text-muted)]" />
-              <span>Поделиться</span>
-            </button>
-            <button 
-              className="flex items-center gap-3 w-full text-left px-4 py-3 bg-transparent border-none cursor-pointer text-[var(--text-color)] hover:bg-[var(--highlight-bg)] text-[15px]"
-              onClick={() => {
-                handleCopyTripCode();
-              }}
-            >
-              <Copy className="w-[18px] h-[18px] text-[var(--text-muted)]" />
-              <span>Код поездки</span>
-            </button>
-            {libraryCode && (
-              <button 
-                className="flex items-center gap-3 w-full text-left px-4 py-3 bg-transparent border-none cursor-pointer text-[var(--text-color)] hover:bg-[var(--highlight-bg)] text-[15px]"
-                onClick={() => {
-                  copyToClipboard(libraryCode, 'Код библиотеки скопирован: ' + libraryCode);
-                  setShowMobileMenu(false);
-                }}
-              >
-                <Copy className="w-[18px] h-[18px] text-[var(--text-muted)]" />
-                <span>Код библиотеки</span>
-              </button>
-            )}
-
-            <div className="h-px bg-[var(--border-color)] my-1" />
-
-            {/* --- GROUP 4: Exit --- */}
-            <button 
-              className="flex items-center gap-3 w-full text-left px-4 py-3 bg-transparent border-none cursor-pointer text-[var(--text-muted)] hover:bg-[var(--highlight-bg)] text-[15px]"
-              onClick={() => {
-                setShowMobileMenu(false);
-                logout();
-              }}
-            >
-              <LogOut className="w-[18px] h-[18px]" />
-              <span>Выйти</span>
-            </button>
-          </div>
+            className="fixed inset-0 z-[1000] cursor-default md:hidden" 
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowMobileMenu(false);
+              setShowFontSizeMenu(false);
+            }} 
+          />
         )}
+
+        {/* 1. Outer container (positioning layer): pointer-events-none, no CSS transitions */}
+        <div className="fixed right-3.5 top-[54px] z-[1001] pointer-events-none md:hidden">
+          <AnimatePresence>
+            {showMobileMenu && (
+              // 2. Inner container (animation layer): pointer-events-auto, subpixel-antialiased, spring physics (anchored top)
+              <motion.div 
+                ref={mobileMenuRef}
+                initial={{ opacity: 0, y: -16 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -12, transition: { duration: 0.18, ease: "easeInOut" } }}
+                transition={{ type: "spring", stiffness: 450, damping: 32, mass: 0.8 }}
+                className="pointer-events-auto isolate subpixel-antialiased [backface-visibility:hidden] w-64 p-1.5 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl shadow-xl flex flex-col gap-0.5"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {/* --- GROUP 1: Core Navigation & Content --- */}
+                {libraryCode && (
+                  <button 
+                    type="button"
+                    className="w-full text-left px-3 py-2.5 text-xs sm:text-sm rounded-xl flex items-center gap-2.5 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium"
+                    onClick={() => {
+                      setShowMobileMenu(false);
+                      setShowFontSizeMenu(false);
+                      setShowLibrary(true);
+                    }}
+                  >
+                    <Library className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                    <span>Библиотека</span>
+                  </button>
+                )}
+                {isTripAdmin && (
+                  <button 
+                    type="button"
+                    className="w-full text-left px-3 py-2.5 text-xs sm:text-sm rounded-xl flex items-center gap-2.5 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium"
+                    onClick={() => {
+                      setShowMobileMenu(false);
+                      setShowFontSizeMenu(false);
+                      setShowUpdateModal(true);
+                    }}
+                  >
+                    <FileEdit className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                    <span>Обновить гайд</span>
+                  </button>
+                )}
+
+                {(libraryCode || isTripAdmin) && (
+                  <div className="my-1 h-px bg-[var(--border-color)]/60" />
+                )}
+
+                {/* --- GROUP 2: View / Appearance --- */}
+                <div ref={mobileFontMenuRef} className="relative flex flex-col">
+                  <button 
+                    type="button"
+                    className="w-full text-left px-3 py-2.5 text-xs sm:text-sm rounded-xl flex items-center justify-between hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium"
+                    onClick={() => {
+                      setShowFontSizeMenu(prev => !prev);
+                    }}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span className="font-semibold text-sm w-4 text-center font-serif text-[var(--text-muted)]">Aa</span>
+                      <span>Размер текста</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[var(--text-muted)]">
+                      <span className="text-xs">{FONT_SIZE_OPTIONS.find(o => o.size === fontSize)?.label || fontSize}</span>
+                      <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${showFontSizeMenu ? 'rotate-180' : ''}`} />
+                    </div>
+                  </button>
+
+                  <AnimatePresence initial={false}>
+                    {showFontSizeMenu && (
+                      <motion.div 
+                        {...selectList}
+                        className="absolute left-1 right-1 top-full mt-1 z-20 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl shadow-lg p-1 flex flex-col gap-0.5"
+                      >
+                        {FONT_SIZE_OPTIONS.map(opt => (
+                          <button
+                            key={opt.size}
+                            type="button"
+                            onClick={() => setFontSize(opt.size)}
+                            className="w-full text-left px-3 py-2 text-xs rounded-xl flex items-center justify-between hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium"
+                          >
+                            <div className="flex items-center gap-2">
+                              <span className="font-serif font-semibold text-xs text-[var(--text-muted)] w-4 text-center">Aa</span>
+                              <span>{opt.label}</span>
+                            </div>
+                            {fontSize === opt.size && <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-color)]" />}
+                          </button>
+                        ))}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+
+                <button 
+                  type="button"
+                  className="w-full text-left px-3 py-2.5 text-xs sm:text-sm rounded-xl flex items-center gap-2.5 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium"
+                  onClick={() => {
+                    toggleTheme();
+                  }}
+                >
+                  {theme === 'light' ? <Moon className="w-4 h-4 text-[var(--text-muted)] shrink-0" /> : <Sun className="w-4 h-4 text-[var(--text-muted)] shrink-0" />}
+                  <span>{theme === 'light' ? 'Темная тема' : 'Светлая тема'}</span>
+                </button>
+
+                <div className="my-1 h-px bg-[var(--border-color)]/60" />
+
+                {/* --- GROUP 3: Sharing --- */}
+                <button 
+                  type="button"
+                  className="w-full text-left px-3 py-2.5 text-xs sm:text-sm rounded-xl flex items-center gap-2.5 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium"
+                  onClick={() => {
+                    setShowMobileMenu(false);
+                    setShowFontSizeMenu(false);
+                    handleShareTrip();
+                  }}
+                >
+                  <Share2 className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                  <span>Поделиться</span>
+                </button>
+                <button 
+                  type="button"
+                  className="w-full text-left px-3 py-2.5 text-xs sm:text-sm rounded-xl flex items-center gap-2.5 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium"
+                  onClick={() => {
+                    handleCopyTripCode();
+                  }}
+                >
+                  <Copy className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                  <span>Код поездки</span>
+                </button>
+                {libraryCode && (
+                  <button 
+                    type="button"
+                    className="w-full text-left px-3 py-2.5 text-xs sm:text-sm rounded-xl flex items-center gap-2.5 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium"
+                    onClick={() => {
+                      copyToClipboard(libraryCode, 'Код библиотеки скопирован: ' + libraryCode);
+                      setShowMobileMenu(false);
+                      setShowFontSizeMenu(false);
+                    }}
+                  >
+                    <Copy className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                    <span>Код библиотеки</span>
+                  </button>
+                )}
+
+                <div className="my-1 h-px bg-[var(--border-color)]/60" />
+
+                {/* --- GROUP 4: Exit --- */}
+                <button 
+                  type="button"
+                  className="w-full text-left px-3 py-2.5 text-xs sm:text-sm rounded-xl flex items-center gap-2.5 hover:bg-red-500/10 text-red-500 hover:text-red-600 transition-colors cursor-pointer border-none font-medium"
+                  onClick={() => {
+                    setShowMobileMenu(false);
+                    setShowFontSizeMenu(false);
+                    logout();
+                  }}
+                >
+                  <LogOut className="w-4 h-4 text-red-500 shrink-0" />
+                  <span>Выйти</span>
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
       </header>
       
-      {showUpdateModal && tripCode && (
-        <UpdateGuideModal tripCode={tripCode} onClose={() => setShowUpdateModal(false)} />
-      )}
+      <UpdateGuideModal 
+        isOpen={showUpdateModal && !!tripCode} 
+        tripCode={tripCode || ''} 
+        onClose={() => setShowUpdateModal(false)} 
+      />
       
       {/* Reading Progress Bar */}
       <ReadingProgress />

@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { MapPin, Settings, X, Smartphone, Info } from 'lucide-react';
 import { useGeolocationPermission } from '../../hooks/useGeolocationPermission';
 import { showToast } from '../../lib/toast';
+import { popoverBottom, backdropFade } from '../../lib/motionPresets';
 
 const STORAGE_KEY = 'geo_permission_prompt_dismissed';
 const GRANTED_KEY = 'geo_permission_granted';
@@ -122,19 +123,14 @@ export const GeolocationPermissionPrompt = () => {
       <div className="fixed inset-0 z-[300] flex items-end justify-center p-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))] pointer-events-none">
         {/* Backdrop */}
         <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0, transition: { duration: 0.18 } }}
+          {...backdropFade}
           className="fixed inset-0 bg-black/20 backdrop-blur-sm pointer-events-auto"
           onClick={handleDismiss}
         />
 
         {/* 2. Inner container (animation layer): pointer-events-auto, transform-gpu, spring physics */}
         <motion.div
-          initial={{ opacity: 0, y: 24, scale: 0.95 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 16, scale: 0.95, transition: { duration: 0.18, ease: "easeInOut" } }}
-          transition={{ type: "spring", stiffness: 450, damping: 32, mass: 0.8 }}
+          {...popoverBottom}
           className="pointer-events-auto transform-gpu will-change-[transform,opacity] relative w-full max-w-sm bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl shadow-2xl overflow-hidden z-10"
         >
           {/* Close button */}

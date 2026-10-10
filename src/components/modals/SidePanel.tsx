@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { X, ChevronLeft, BookOpen, Clock } from 'lucide-react';
+import { SegmentedTabs } from '../ui/SegmentedTabs';
 import { useUiStore } from '../../store/useUiStore';
 import { useDataStore } from '../../store/useDataStore';
 import { useIsDesktop } from '../../hooks/useIsDesktop';
@@ -116,12 +117,16 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
 
       {/* Panel Container */}
       <div ref={panelRef} className={`side-panel ${isOpen ? 'is-open' : ''} ${isMap ? 'is-map' : ''}`}>
+        {/* Mobile Pull-bar indicator */}
+        {!isMap && (
+          <div className="w-10 h-1 bg-[var(--border-color)] rounded-full mx-auto mt-2 mb-1 md:hidden shrink-0" />
+        )}
         
         <div 
           className={`flex items-center justify-between px-4 md:px-5 border-b border-[var(--border-color)] bg-[var(--bg-color)] shrink-0 ${
             isMap 
               ? 'pt-[env(safe-area-inset-top,0px)] h-[calc(var(--header-height)+env(safe-area-inset-top,0px))] md:pt-0 md:h-[56px] rounded-none' 
-              : 'h-[var(--header-height)] md:h-[56px] rounded-t-[20px] md:rounded-none'
+              : 'py-1.5 md:h-[56px] md:py-0'
           }`}
           style={{ touchAction: 'none' }}
           onTouchMove={(e) => {
@@ -133,32 +138,16 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
           <div className="flex items-center min-w-0 flex-1 mr-2 overflow-hidden">
             {isDesktop && activePanel === 'notes' && !activeNoteSection ? (
               <div className="flex items-center justify-between w-full min-w-0">
-                <div className="inline-flex p-0.5 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-lg gap-0.5 text-xs shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setNotesSortOrder('guide')}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs transition-all cursor-pointer border-none ${
-                      notesSortOrder === 'guide'
-                        ? 'bg-[var(--bg-color)] text-[var(--accent-color)] font-semibold shadow-xs'
-                        : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-color)] font-medium'
-                    }`}
-                  >
-                    <BookOpen className="w-3.5 h-3.5" />
-                    <span>По гиду</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setNotesSortOrder('recent')}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs transition-all cursor-pointer border-none ${
-                      notesSortOrder === 'recent'
-                        ? 'bg-[var(--bg-color)] text-[var(--accent-color)] font-semibold shadow-xs'
-                        : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-color)] font-medium'
-                    }`}
-                  >
-                    <Clock className="w-3.5 h-3.5" />
-                    <span>Недавние</span>
-                  </button>
-                </div>
+                <SegmentedTabs
+                  size="sm"
+                  fullWidth={false}
+                  value={notesSortOrder}
+                  onChange={setNotesSortOrder}
+                  options={[
+                    { value: 'guide', label: 'По гиду', icon: <BookOpen className="w-3.5 h-3.5" /> },
+                    { value: 'recent', label: 'Недавние', icon: <Clock className="w-3.5 h-3.5" /> },
+                  ]}
+                />
 
                 <span className="text-[11px] text-[var(--text-muted)] font-medium whitespace-nowrap ml-2">
                   {pluralizeRu(notesSectionsCount, 'раздел', 'раздела', 'разделов')}
@@ -189,13 +178,13 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
                     }`} 
                   />
                 </div>
-                <h2 className="text-[17px] md:text-[15px] font-bold m-0 leading-none truncate flex items-center gap-2">
+                <h2 className="text-lg md:text-[15px] font-bold m-0 leading-none truncate flex items-center gap-2">
                   <span>Заметки</span>
                 </h2>
               </button>
             ) : (
               /* Other Panels: Toc, Bookmarks, Search, Map, Weather */
-              <h2 className="text-[17px] md:text-[15px] font-bold m-0 text-[var(--text-color)] leading-none truncate flex items-center gap-2">
+              <h2 className="text-lg md:text-[15px] font-bold m-0 text-[var(--text-color)] leading-none truncate flex items-center gap-2">
                 <span>{displayTitle}</span>
                 {isDesktop && activePanel === 'bookmarks' && bookmarksCount > 0 && (
                   <span className="text-[12px] font-normal text-[var(--text-muted)]">· {bookmarksCount}</span>
@@ -206,7 +195,7 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
           <button 
             onClick={() => closePanel()}
             aria-label="Закрыть панель"
-            className="w-9 h-9 p-0 flex items-center justify-center rounded-full hover:bg-[var(--surface-color)] active:scale-95 text-[var(--text-muted)] hover:text-[var(--text-color)] transition-all border-none bg-transparent cursor-pointer shrink-0"
+            className="p-2 -mr-2 text-[var(--text-muted)] hover:text-[var(--text-color)] hover:bg-[var(--highlight-bg)] rounded-xl transition-colors border-none bg-transparent cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>

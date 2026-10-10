@@ -14,6 +14,7 @@ import { groupNotesByResolvedSection, resolveNoteSection, normalizeTitle, format
 import { ReassignSectionModal } from './ReassignSectionModal';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { ImageLightbox } from '../common/ImageLightbox';
+import { SegmentedTabs } from '../ui/SegmentedTabs';
 
 const ruPluralRules = new Intl.PluralRules('ru-RU');
 
@@ -557,32 +558,16 @@ export const NotesPanel = () => {
           <>
             {/* Segmented Control Header (Mobile only; on desktop integrated into SidePanel header) */}
             <div className="px-4 pt-3 pb-2 flex md:hidden items-center justify-between gap-2 shrink-0 border-b border-[var(--border-color)]/40 bg-[var(--bg-color)]">
-              <div className="inline-flex p-1 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl gap-1 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setSortOrder('guide')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all cursor-pointer border-none ${
-                    sortOrder === 'guide'
-                      ? 'bg-[var(--bg-color)] text-[var(--accent-color)] font-semibold shadow-xs'
-                      : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-color)] font-medium'
-                  }`}
-                >
-                  <BookOpen className="w-3.5 h-3.5" />
-                  <span>По гиду</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSortOrder('recent')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all cursor-pointer border-none ${
-                    sortOrder === 'recent'
-                      ? 'bg-[var(--bg-color)] text-[var(--accent-color)] font-semibold shadow-xs'
-                      : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-color)] font-medium'
-                  }`}
-                >
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>Недавние</span>
-                </button>
-              </div>
+              <SegmentedTabs
+                size="sm"
+                fullWidth={false}
+                value={sortOrder}
+                onChange={setSortOrder}
+                options={[
+                  { value: 'guide', label: 'По гиду', icon: <BookOpen className="w-3.5 h-3.5" /> },
+                  { value: 'recent', label: 'Недавние', icon: <Clock className="w-3.5 h-3.5" /> },
+                ]}
+              />
 
               <span className="text-[11px] text-[var(--text-muted)] font-medium whitespace-nowrap">
                 {pluralizeRu(filteredSections.length, 'раздел', 'раздела', 'разделов')}
@@ -618,7 +603,7 @@ export const NotesPanel = () => {
                           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium shrink-0 transition-colors duration-150 ease-out cursor-pointer border select-none ${
                             isSelected
                               ? 'bg-[var(--accent-color)] text-white border-[var(--accent-color)]'
-                              : 'bg-[var(--surface-color)] text-[var(--text-color)] border-[var(--border-color)] hover:border-[var(--text-muted)] hover:bg-[var(--bg-color)]'
+                              : 'bg-[var(--surface-color)] text-[var(--text-color)] border-[var(--border-color)] hover:border-[var(--border-hover)] hover:bg-[var(--bg-color)]'
                           }`}
                         >
                           <span className="whitespace-nowrap max-w-[170px] sm:max-w-[210px] truncate">{cat.name}</span>
@@ -669,7 +654,7 @@ export const NotesPanel = () => {
                     className={`shrink-0 bg-[var(--surface-color)] border rounded-xl transition-all duration-200 cursor-pointer flex flex-col group ${
                       data.isOrphan 
                         ? 'border-amber-500/40 hover:border-amber-500/70 bg-amber-500/[0.02]' 
-                        : 'border-[var(--border-color)] hover:border-[var(--text-muted)]'
+                        : 'border-[var(--border-color)] hover:border-[var(--border-hover)]'
                     }`}
                     onClick={() => openNoteThread({ 
                       id: data.sectionId, 

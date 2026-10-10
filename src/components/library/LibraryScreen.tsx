@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { popoverTop } from '../../lib/motionPresets';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useAppStore } from '../../store/useAppStore';
 import { useUiStore } from '../../store/useUiStore';
@@ -239,10 +240,7 @@ export const LibraryScreen = () => {
                     {openMenuId === trip.tripCode && (
                       // 2. Inner container (animation layer): pointer-events-auto, transform-gpu, spring physics (anchored top)
                       <motion.div
-                        initial={{ opacity: 0, y: -16, scale: 0.95 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: -12, scale: 0.95, transition: { duration: 0.18, ease: "easeInOut" } }}
-                        transition={{ type: "spring", stiffness: 450, damping: 32, mass: 0.8 }}
+                        {...popoverTop}
                         className="pointer-events-auto isolate transform-gpu will-change-[transform,opacity] w-52 p-1.5 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl shadow-xl flex flex-col gap-0.5"
                         onClick={(e) => e.stopPropagation()}
                       >
@@ -360,20 +358,13 @@ export const LibraryScreen = () => {
         onConfirm={confirmDelete}
       />
 
-      <AnimatePresence>
-        {isAdding && (
-          <AddTripModal onClose={() => setIsAdding(false)} />
-        )}
-      </AnimatePresence>
+      <AddTripModal isOpen={isAdding} onClose={() => setIsAdding(false)} />
       
-      <AnimatePresence>
-        {tripToUpdate && (
-          <UpdateGuideModal 
-            tripCode={tripToUpdate} 
-            onClose={() => setTripToUpdate(null)} 
-          />
-        )}
-      </AnimatePresence>
+      <UpdateGuideModal 
+        isOpen={!!tripToUpdate}
+        tripCode={tripToUpdate || ''} 
+        onClose={() => setTripToUpdate(null)} 
+      />
     </div>
   );
 };

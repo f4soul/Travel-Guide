@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Search, MapPin, Loader2, X } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { selectList } from '../../lib/motionPresets';
 
 interface OSMSearchBoxProps {
   onPlaceSelect: (location: { lat: number; lng: number; name?: string }) => void;
@@ -85,37 +87,42 @@ export function OSMSearchBox({ onPlaceSelect }: OSMSearchBoxProps) {
         )}
       </div>
 
-      {isFocused && results.length > 0 && (
-        <div className="absolute top-full left-0 right-0 mt-2 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl shadow-xl overflow-hidden max-h-[60vh] overflow-y-auto">
-          {results.map((place, idx) => (
-            <button
-              key={idx}
-              onClick={() => {
-                setQuery(place.display_name.split(',')[0]);
-                setIsFocused(false);
-                onPlaceSelect({
-                  lat: parseFloat(place.lat),
-                  lng: parseFloat(place.lon),
-                  name: place.display_name.split(',')[0]
-                });
-              }}
-              className="w-full text-left px-4 py-3 hover:bg-[var(--highlight-bg)] border-b border-[var(--border-color)] last:border-0 flex items-start gap-3 transition-colors active:bg-[var(--border-color)]"
-            >
-              <div className="mt-0.5 shrink-0 w-8 h-8 rounded-full bg-[var(--highlight-bg)] flex items-center justify-center text-[var(--text-muted)]">
-                <MapPin className="w-4 h-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-[15px] font-medium text-[var(--text-color)] truncate">
-                  {place.display_name.split(',')[0]}
+      <AnimatePresence>
+        {isFocused && results.length > 0 && (
+          <motion.div
+            {...selectList}
+            className="absolute top-full left-0 right-0 mt-2 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl shadow-xl overflow-hidden max-h-[60vh] overflow-y-auto"
+          >
+            {results.map((place, idx) => (
+              <button
+                key={idx}
+                onClick={() => {
+                  setQuery(place.display_name.split(',')[0]);
+                  setIsFocused(false);
+                  onPlaceSelect({
+                    lat: parseFloat(place.lat),
+                    lng: parseFloat(place.lon),
+                    name: place.display_name.split(',')[0]
+                  });
+                }}
+                className="w-full text-left px-4 py-3 hover:bg-[var(--highlight-bg)] border-b border-[var(--border-color)] last:border-0 flex items-start gap-3 transition-colors active:bg-[var(--border-color)]"
+              >
+                <div className="mt-0.5 shrink-0 w-8 h-8 rounded-full bg-[var(--highlight-bg)] flex items-center justify-center text-[var(--text-muted)]">
+                  <MapPin className="w-4 h-4" />
                 </div>
-                <div className="text-[13px] text-[var(--text-muted)] truncate">
-                  {place.display_name}
+                <div className="min-w-0 flex-1">
+                  <div className="text-[15px] font-medium text-[var(--text-color)] truncate">
+                    {place.display_name.split(',')[0]}
+                  </div>
+                  <div className="text-[13px] text-[var(--text-muted)] truncate">
+                    {place.display_name}
+                  </div>
                 </div>
-              </div>
-            </button>
-          ))}
-        </div>
-      )}
+              </button>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

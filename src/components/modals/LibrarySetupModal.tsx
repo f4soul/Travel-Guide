@@ -1,6 +1,4 @@
-import { useScrollLock } from "../../hooks/useScrollLock";
 import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
 import { Library, Loader2, Compass, ArrowRight, User, Users, AlertCircle } from 'lucide-react';
 import { CompassLoader } from '../common/CompassLoader';
 import { doc, getDoc, setDoc, collection, getDocs } from 'firebase/firestore';
@@ -9,6 +7,7 @@ import { useAppStore, registerAuthor } from '../../store/useAppStore';
 import { useLibraryStore, TripMeta } from '../../store/useLibraryStore';
 import { AddTripModal } from '../library/AddTripModal';
 import { showToast } from '../../lib/toast';
+import { Modal } from '../ui/Modal';
 
 const generateLibraryCode = () => {
   // Unambiguous Base32 character set (excludes easily confused 0/O, 1/I/L)
@@ -22,8 +21,6 @@ interface LibrarySetupModalProps {
 }
 
 export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupModalProps) => {
-  useScrollLock(true);
-  
   // Steps: 'join_trip' | 'initial' | 'sync' | 'new' | 'add_trip'
   const [step, setStep] = useState<'join_trip' | 'initial' | 'sync' | 'new' | 'add_trip'>(() => {
     return pendingJoinCode ? 'join_trip' : 'initial';
@@ -274,27 +271,19 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
     return <AddTripModal onClose={onDismiss} />;
   }
 
-  return (
-    // 1. Positioning layer: fixed, z-[500], coordinates, pointer-events-none, zero CSS transitions
-    <div className="fixed inset-0 z-[500] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] pointer-events-none">
-      {/* Backdrop */}
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: 0.2, ease: 'easeOut' }}
-        className="fixed inset-0 bg-black/60 backdrop-blur-sm pointer-events-auto"
-      />
+  const onClose = onDismiss;
+  const isOpen = true;
 
-      {/* 2. Inner container (animation layer): pointer-events-auto, transform-gpu, spring physics */}
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 16 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 16, transition: { duration: 0.15, ease: 'easeIn' } }}
-        transition={{ type: 'spring', damping: 25, stiffness: 350 }}
-        className="pointer-events-auto transform-gpu will-change-[transform,opacity] bg-[var(--surface-color)] p-6 md:p-8 rounded-3xl w-full max-w-md shadow-2xl relative border border-[var(--border-color)] max-h-[85vh] overflow-y-auto min-h-0 flex flex-col z-10"
-      >
-        
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      maxWidth="md"
+      animateHeight
+      showHandle
+      showCloseButton={false}
+      bodyClassName="sm:p-8"
+    >
         {/* --- STEP: JOIN TRIP VIA INVITE LINK --- */}
         {step === 'join_trip' && (
           <div className="flex flex-col">
@@ -559,8 +548,6 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
             </form>
           </div>
         )}
-
-      </motion.div>
-    </div>
+    </Modal>
   );
 };
