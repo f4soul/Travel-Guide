@@ -7,7 +7,7 @@ import { useAppStore } from '../../store/useAppStore';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import { useIsDesktop } from '../../hooks/useIsDesktop';
 import { vibrate } from '../../lib/haptics';
-import { Trash2, Pencil, ChevronRight, MessageSquare, Paperclip, Loader2, X, MapPin, Map as MapIcon, BookOpen, Clock, AlertTriangle, Link2 } from 'lucide-react';
+import { Trash2, Pencil, ChevronRight, MessageSquare, Paperclip, Loader2, X, MapPin, Map as MapIcon, BookOpen, Clock, AlertTriangle, Link2, Maximize2, Minimize2 } from 'lucide-react';
 import { showToast } from '../../lib/toast';
 import { scrollToAndHighlight, escapeAttrValue } from '../../lib/scroll';
 import { groupNotesByResolvedSection, resolveNoteSection, normalizeTitle, formatCategoryLabel } from '../../lib/sectionMatcher';
@@ -15,6 +15,7 @@ import { ReassignSectionModal } from './ReassignSectionModal';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { ImageLightbox } from '../common/ImageLightbox';
 import { SegmentedTabs } from '../ui/SegmentedTabs';
+import { sheetExpandOverlay } from '../../lib/motionPresets';
 
 const ruPluralRules = new Intl.PluralRules('ru-RU');
 
@@ -69,6 +70,7 @@ export const NotesPanel = () => {
 
   const [inputText, setInputText] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [isInputExpanded, setIsInputExpanded] = useState(false);
   
   // Attachments State
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -81,10 +83,26 @@ export const NotesPanel = () => {
         setInputText('');
         setPendingAttachments([]);
         setEditingId(null);
+        setIsInputExpanded(false);
       }, 300);
       return () => clearTimeout(timer);
     }
   }, [activeNoteSection]);
+
+  // Handle escape key to collapse expanded input
+  useEffect(() => {
+    if (!isInputExpanded) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (e.defaultPrevented) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setIsInputExpanded(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isInputExpanded]);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const [noteToDelete, setNoteToDelete] = useState<Note | null>(null);
   const [reassignTarget, setReassignTarget] = useState<{ notes: Note[]; title: string } | null>(null);
@@ -154,6 +172,7 @@ export const NotesPanel = () => {
     setInputText('');
     setPendingAttachments([]);
     setCurrentLocation(null);
+    setIsInputExpanded(false);
     if (currentEditId) {
       setEditingId(null);
     }
@@ -177,7 +196,10 @@ export const NotesPanel = () => {
       console.warn("Failed to submit note", err);
       showToast("Не удалось сохранить заметку");
       setInputText(textToSubmit);
-      if (currentEditId) setEditingId(currentEditId);
+      if (currentEditId) {
+        setEditingId(currentEditId);
+        setIsInputExpanded(true);
+      }
       if (locationToSubmit) setCurrentLocation(locationToSubmit);
     }
   };
@@ -185,6 +207,9 @@ export const NotesPanel = () => {
   const handleEdit = (note: Note) => {
     setEditingId(note.id);
     setInputText(note.text || '');
+    if ((note.text || '').length > 150) {
+      setIsInputExpanded(true);
+    }
     if (note.attachments) {
       setPendingAttachments(note.attachments.map(att => ({
         file: new File([], att.name, { type: att.type }),
@@ -201,6 +226,7 @@ export const NotesPanel = () => {
     setEditingId(null);
     setInputText('');
     setPendingAttachments([]);
+    setIsInputExpanded(false);
   };
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -976,14 +1002,45 @@ export const NotesPanel = () => {
             )}
           </div>
 
-          {/* Input Form matching Legacy behavior & uniform button height */}
-          <form onSubmit={handleSubmit} className="shrink-0 p-3 sm:p-4 pb-[calc(12px+env(safe-area-inset-bottom,0px))] sm:pb-[calc(16px+env(safe-area-inset-bottom,0px))] bg-[var(--bg-color)] border-t border-[var(--border-color)] flex flex-col gap-2.5">
+          {/* Compact Input Form in document flow */}
+          <form 
+            onSubmit={handleSubmit} 
+            className="shrink-0 p-3 sm:p-4 pb-[calc(12px+env(safe-area-inset-bottom,0px))] sm:pb-[calc(16px+env(safe-area-inset-bottom,0px))] bg-[var(--bg-color)] border-t border-[var(--border-color)] flex flex-col gap-2.5"
+          >
+            {/* Top row when editing in compact mode */}
+            {editingId && (
+              <div className="flex justify-between items-center text-xs text-[var(--accent-color)] font-medium px-1">
+                <div className="flex items-center gap-1.5">
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Редактирование заметки</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      vibrate(8);
+                      setIsInputExpanded(true);
+                    }}
+                    title="Развернуть поле на весь экран"
+                    aria-label="Развернуть поле на весь экран"
+                    className="w-7 h-7 flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent-color)] hover:bg-[var(--highlight-bg)] rounded-lg transition-colors border-none bg-transparent cursor-pointer"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button type="button" onClick={handleCancelEdit} className="underline hover:opacity-80 border-none bg-transparent cursor-pointer p-0 text-[11px] text-[var(--text-muted)]">
+                    Отмена
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Attachments preview list in compact mode */}
             {(pendingAttachments.length > 0 || currentLocation) && (
               <div className="flex flex-col gap-2">
                 {currentLocation && (
                   <div className="flex items-center gap-2 p-[6px] bg-[var(--surface-color)] border border-[var(--accent-color)] rounded-lg">
-                    <div className="w-[40px] h-[40px] bg-[var(--accent-color)]/10 rounded-md flex items-center justify-center shrink-0">
-                      <MapPin className="w-5 h-5 text-[var(--accent-color)]" />
+                    <div className="w-[36px] h-[36px] bg-[var(--accent-color)]/10 rounded-md flex items-center justify-center shrink-0">
+                      <MapPin className="w-4 h-4 text-[var(--accent-color)]" />
                     </div>
                     <div className="flex flex-col flex-1 min-w-0">
                       <span className="text-xs text-[var(--text-color)] truncate font-medium" title={currentLocation.name || "Моя геопозиция"}>{currentLocation.name || "Моя геопозиция"}</span>
@@ -1005,12 +1062,12 @@ export const NotesPanel = () => {
                         src={att.previewUrl} 
                         alt="preview" 
                         draggable={false}
-                        className="w-[40px] h-[40px] object-cover rounded-md shrink-0 pointer-events-none select-none"
+                        className="w-[36px] h-[36px] object-cover rounded-md shrink-0 pointer-events-none select-none"
                         style={{ WebkitTouchCallout: 'none', userSelect: 'none' }}
                       />
                     ) : (
-                      <div className="w-[40px] h-[40px] bg-[var(--bg-color)] rounded-md flex items-center justify-center shrink-0">
-                        <Paperclip className="w-5 h-5 text-[var(--text-muted)]" />
+                      <div className="w-[36px] h-[36px] bg-[var(--bg-color)] rounded-md flex items-center justify-center shrink-0">
+                        <Paperclip className="w-4 h-4 text-[var(--text-muted)]" />
                       </div>
                     )}
                     <div className="flex flex-col flex-1 min-w-0">
@@ -1035,31 +1092,45 @@ export const NotesPanel = () => {
               </div>
             )}
 
-            {editingId && (
-              <div className="flex justify-between items-center text-xs text-[var(--accent-color)] font-medium px-1">
-                <span>Редактирование заметки</span>
-                <button type="button" onClick={handleCancelEdit} className="underline hover:opacity-80 border-none bg-transparent cursor-pointer p-0">
-                  Отмена
+            {/* Compact Textarea with Maximize icon button */}
+            <div className="relative">
+              <textarea
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                placeholder={editingId ? "Текст заметки..." : "Новая заметка..."}
+                autoCapitalize="sentences"
+                autoComplete="off"
+                autoCorrect="on"
+                className="w-full bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-3 pr-9 text-sm text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)] resize-none font-inherit leading-relaxed transition-colors"
+                rows={2}
+                onFocus={() => {
+                  if (typeof window !== 'undefined' && !isDesktop) {
+                    setTimeout(() => window.scrollTo(0, 0), 50);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) handleSubmit(e);
+                }}
+              />
+
+              {!editingId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    vibrate(8);
+                    setIsInputExpanded(true);
+                  }}
+                  title="Развернуть поле на весь экран"
+                  aria-label="Развернуть поле на весь экран"
+                  className="absolute top-2.5 right-2.5 w-7 h-7 flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent-color)] hover:bg-[var(--highlight-bg)] rounded-lg transition-colors border-none bg-transparent cursor-pointer"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
                 </button>
-              </div>
-            )}
+              )}
+            </div>
 
-            <textarea
-              value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
-              placeholder="Новая заметка..."
-              autoCapitalize="sentences"
-              autoComplete="off"
-              autoCorrect="on"
-              className="w-full bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-3 text-sm text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)] resize-none font-inherit leading-relaxed transition-colors"
-              rows={2}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) handleSubmit(e);
-              }}
-            />
-
-            {/* Bottom Form Actions Row — Uniform height (h-9) with guaranteed gap and balanced paddings */}
-            <div className="flex items-center justify-between gap-3 pt-0.5">
+            {/* Bottom Actions Row in compact mode */}
+            <div className="flex items-center justify-between gap-3 pt-0.5 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"
@@ -1140,6 +1211,231 @@ export const NotesPanel = () => {
               </button>
             </div>
           </form>
+
+          {/* Smooth Dedicated Expanded Fullscreen Editor Overlay */}
+          <AnimatePresence>
+            {isInputExpanded && (
+              <motion.form 
+                key="expanded-editor-overlay"
+                {...sheetExpandOverlay}
+                onSubmit={handleSubmit} 
+                className="absolute inset-0 z-30 p-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))] bg-[var(--bg-color)] flex flex-col"
+              >
+                {/* Header bar: Icon-only Minimize button, plenty of breathing room */}
+                <div className="flex items-center justify-between pb-3 border-b border-[var(--border-color)]/60 shrink-0">
+                  <div className="flex items-center gap-2 min-w-0 mr-2">
+                    {editingId ? (
+                      <span className="text-sm font-semibold text-[var(--accent-color)] flex items-center gap-1.5 truncate">
+                        <Pencil className="w-4 h-4 shrink-0" />
+                        <span className="truncate">Редактирование заметки</span>
+                      </span>
+                    ) : (
+                      <span className="text-sm font-semibold text-[var(--text-color)] flex items-center gap-1.5 truncate">
+                        <MessageSquare className="w-4 h-4 shrink-0 text-[var(--accent-color)]" />
+                        <span className="truncate">Новая заметка</span>
+                      </span>
+                    )}
+                    {displaySection?.title && (
+                      <span className="text-xs text-[var(--text-muted)] truncate hidden sm:inline" title={displaySection.title}>
+                        · {displaySection.title}
+                      </span>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      vibrate(8);
+                      setIsInputExpanded(false);
+                    }}
+                    title="Свернуть поле ввода (Esc)"
+                    aria-label="Свернуть поле ввода"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors cursor-pointer border-none bg-transparent shrink-0"
+                  >
+                    <Minimize2 className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Sub-header service row: Symbol count cleanly positioned on the right above the textarea */}
+                <div className="flex items-center justify-between pt-2 pb-1 text-xs shrink-0">
+                  <span className="text-[11px] text-[var(--text-muted)] truncate">
+                    {editingId ? 'Режим редактирования' : 'Текст заметки'}
+                  </span>
+                  {inputText.length > 0 && (
+                    <span className="text-[11px] text-[var(--text-muted)] font-medium whitespace-nowrap ml-2">
+                      {pluralizeRu(inputText.length, 'символ', 'символа', 'символов')}
+                    </span>
+                  )}
+                </div>
+
+                {/* Fullscreen Expanded Textarea */}
+                <div className="flex-1 min-h-0 flex flex-col my-1">
+                  <textarea
+                    value={inputText}
+                    onChange={(e) => setInputText(e.target.value)}
+                    placeholder={editingId ? "Текст заметки..." : "Новая заметка..."}
+                    autoCapitalize="sentences"
+                    autoComplete="off"
+                    autoCorrect="on"
+                    autoFocus
+                    className="flex-1 min-h-0 w-full bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-3.5 text-sm md:text-base text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)] resize-none font-inherit leading-relaxed transition-colors panel-content-scroll"
+                    onFocus={() => {
+                      if (typeof window !== 'undefined' && !isDesktop) {
+                        setTimeout(() => window.scrollTo(0, 0), 50);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) handleSubmit(e);
+                    }}
+                  />
+                </div>
+
+                {/* Attachments preview list in expanded mode */}
+                {(pendingAttachments.length > 0 || currentLocation) && (
+                  <div className="flex flex-col gap-2 my-2 max-h-32 overflow-y-auto panel-content-scroll shrink-0">
+                    {currentLocation && (
+                      <div className="flex items-center gap-2 p-[6px] bg-[var(--surface-color)] border border-[var(--accent-color)] rounded-lg">
+                        <div className="w-[36px] h-[36px] bg-[var(--accent-color)]/10 rounded-md flex items-center justify-center shrink-0">
+                          <MapPin className="w-4 h-4 text-[var(--accent-color)]" />
+                        </div>
+                        <div className="flex flex-col flex-1 min-w-0">
+                          <span className="text-xs text-[var(--text-color)] truncate font-medium" title={currentLocation.name || "Моя геопозиция"}>{currentLocation.name || "Моя геопозиция"}</span>
+                          <span className="text-[10px] text-[var(--text-muted)]">Прикреплено</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setCurrentLocation(null)}
+                          className="w-6 h-6 flex items-center justify-center text-[var(--text-muted)] hover:text-red-400 transition-colors border-none bg-transparent cursor-pointer shrink-0"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+                    {pendingAttachments.map((att, idx) => (
+                      <div key={idx} className="flex items-center gap-2 p-[6px] bg-[var(--surface-color)] border border-[var(--border-color)] rounded-lg select-none">
+                        {att.previewUrl ? (
+                          <img 
+                            src={att.previewUrl} 
+                            alt="preview" 
+                            draggable={false}
+                            className="w-[36px] h-[36px] object-cover rounded-md shrink-0 pointer-events-none select-none"
+                            style={{ WebkitTouchCallout: 'none', userSelect: 'none' }}
+                          />
+                        ) : (
+                          <div className="w-[36px] h-[36px] bg-[var(--bg-color)] rounded-md flex items-center justify-center shrink-0">
+                            <Paperclip className="w-4 h-4 text-[var(--text-muted)]" />
+                          </div>
+                        )}
+                        <div className="flex flex-col flex-1 min-w-0">
+                          <span className="text-xs text-[var(--text-color)] truncate">{att.file.name}</span>
+                          <span className="text-[10px] text-[var(--text-muted)]">
+                            {att.uploading ? 'Загрузка...' : 'Готово'}
+                          </span>
+                        </div>
+                        {att.uploading ? (
+                          <Loader2 className="w-4 h-4 animate-spin text-[var(--accent-color)] shrink-0 mx-1" />
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => removePendingAttachment(idx)}
+                            className="w-6 h-6 flex items-center justify-center text-[var(--text-muted)] hover:text-red-400 transition-colors border-none bg-transparent cursor-pointer shrink-0"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Bottom Actions Row in expanded mode */}
+                <div className="flex items-center justify-between gap-3 pt-2 shrink-0 border-t border-[var(--border-color)]/50">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      title="Прикрепить файл"
+                      className="h-9 px-3 bg-transparent border border-dashed border-[var(--border-color)] rounded-lg text-[13px] font-medium text-[var(--text-color)] hover:border-[var(--accent-color)] hover:text-[var(--accent-color)] transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 shrink-0"
+                    >
+                      <Paperclip className="w-4 h-4 text-[var(--text-muted)]" />
+                      <span className="hidden sm:inline">Файл</span>
+                    </button>
+                    
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setShowLocationMenu(!showLocationMenu)}
+                        disabled={isFetchingLocation || currentLocation !== null}
+                        title="Прикрепить локацию"
+                        className={`h-9 px-3 bg-transparent border border-dashed border-[var(--border-color)] rounded-lg text-[13px] font-medium transition-colors inline-flex items-center justify-center gap-1.5 shrink-0 ${
+                          isFetchingLocation || currentLocation !== null
+                            ? 'text-[var(--text-muted)] opacity-50 cursor-not-allowed'
+                            : 'text-[var(--text-color)] hover:border-[var(--accent-color)] hover:text-[var(--accent-color)] cursor-pointer'
+                        }`}
+                      >
+                        {isFetchingLocation ? (
+                          <Loader2 className="w-4 h-4 animate-spin text-[var(--accent-color)]" />
+                        ) : (
+                          <MapPin className="w-4 h-4 text-[var(--text-muted)]" />
+                        )}
+                        <span className="hidden sm:inline">Локация</span>
+                      </button>
+                      
+                      {showLocationMenu && (
+                        <>
+                          <div className="fixed inset-0 z-40" onClick={() => setShowLocationMenu(false)} />
+                          <div className="absolute bottom-full left-0 mb-2 w-48 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl shadow-lg z-50 overflow-hidden flex flex-col py-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowLocationMenu(false);
+                                handleAttachLocation();
+                              }}
+                              className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors text-left"
+                            >
+                              <MapPin className="w-4 h-4 text-[var(--text-muted)]" />
+                              <span>Я здесь</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => { 
+                                setShowLocationMenu(false);
+                                setIsSelectingLocation(true); 
+                                setActivePanel('map'); 
+                              }}
+                              className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors text-left"
+                            >
+                              <MapIcon className="w-4 h-4 text-[var(--text-muted)]" />
+                              <span>Выбрать на карте</span>
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {editingId && (
+                      <button
+                        type="button"
+                        onClick={handleCancelEdit}
+                        className="h-9 px-3 bg-transparent border border-[var(--border-color)] text-[var(--text-color)] hover:bg-[var(--highlight-bg)] font-medium text-[13px] rounded-lg transition-colors cursor-pointer"
+                      >
+                        Отмена
+                      </button>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={(!inputText.trim() && pendingAttachments.length === 0) || pendingAttachments.some(a => a.uploading)}
+                      className="h-9 px-4 bg-[var(--accent-color)] text-white font-medium text-[13px] rounded-lg hover:opacity-90 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer border-none inline-flex items-center justify-center shrink-0"
+                    >
+                      {editingId ? 'Сохранить' : 'Отправить'}
+                    </button>
+                  </div>
+                </div>
+              </motion.form>
+            )}
+          </AnimatePresence>
           </motion.div>
         )}
       </AnimatePresence>

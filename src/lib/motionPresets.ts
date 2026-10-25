@@ -11,3 +11,14 @@ export const popoverBottom: Preset = { initial: { opacity: 0, y: 24, scale: 0.95
 export const selectList: Preset = { initial: { opacity: 0, scale: 0.95, y: -5 }, animate: { opacity: 1, scale: 1, y: 0 }, exit: { opacity: 0, scale: 0.95, y: -5 }, transition: { duration: 0.15 } };
 
 export const segmentedSpring: Transition = { type: 'spring', bounce: 0.15, duration: 0.5 };
+
+export const sheetExpandOverlay: Preset = { 
+  initial: { opacity: 0, y: 36 }, 
+  animate: { opacity: 1, y: 0 }, 
+  exit: { 
+    opacity: 0, 
+    y: 28, 
+    transition: { type: 'spring', stiffness: 340, damping: 28, mass: 0.8 } 
+  }, 
+  transition: { type: 'spring', stiffness: 350, damping: 28, mass: 0.8 } 
+};

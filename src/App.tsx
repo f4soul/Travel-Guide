@@ -58,11 +58,10 @@ const PANEL_TITLES: Record<NonNullable<PanelType>, string> = {
   weather: "Погода",
 };
 
-const generateTripCode = () => {
-  // Unambiguous Base32 character set (excludes easily confused 0/O, 1/I/L)
-  const characters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  return Array.from({ length: 6 }, () => characters[Math.floor(Math.random() * characters.length)]).join('');
-};
+import { generateSecureCode, isTripUnlocked } from './lib/security';
+import { TripPinModal } from './components/modals/TripPinModal';
+
+const generateTripCode = () => generateSecureCode(6);
 
 function App() {
   useMobileGestures();
@@ -83,6 +82,7 @@ function App() {
     updateVvHeight();
     if (window.visualViewport) {
       window.visualViewport.addEventListener('resize', updateVvHeight);
+      window.visualViewport.addEventListener('scroll', updateVvHeight);
     } else {
       window.addEventListener('resize', updateVvHeight);
     }
@@ -90,6 +90,7 @@ function App() {
     return () => {
       if (window.visualViewport) {
         window.visualViewport.removeEventListener('resize', updateVvHeight);
+        window.visualViewport.removeEventListener('scroll', updateVvHeight);
       } else {
         window.removeEventListener('resize', updateVvHeight);
       }
@@ -271,6 +272,26 @@ function App() {
     }
   }, [pendingJoinCode]);
 
+  const [pendingPinInvite, setPendingPinInvite] = useState<{ code: string; meta: any } | null>(null);
+
+  const executeJoin = useCallback(async (code: string, meta: any) => {
+    if (!libraryCode) return;
+    await addTripToLibrary(libraryCode, code, meta);
+    useAppStore.getState().setTripCode(code);
+    useUiStore.getState().setShowLibrary(false);
+    useUiStore.getState().setActivePanel(null);
+    if (userName && (userUid || auth.currentUser?.uid)) {
+      await registerAuthor(userName, code);
+    }
+    setPendingJoinCode(null);
+    try {
+      localStorage.removeItem('nomadic_pending_join');
+    } catch {}
+    import('./lib/toast').then(({ showToast }) => {
+      showToast(`Вы успешно присоединились к поездке «${meta.title || code}»`);
+    });
+  }, [libraryCode, addTripToLibrary, userName, userUid]);
+
   useEffect(() => {
     if (pendingJoinCode && isAuthReady && libraryCode) {
       const doJoin = async () => {
@@ -279,24 +300,37 @@ function App() {
           const meta = await fetchTripMeta(code);
           
           if (meta) {
-            await addTripToLibrary(libraryCode, code, meta);
-            useAppStore.getState().setTripCode(code);
-            useUiStore.getState().setShowLibrary(false);
-            useUiStore.getState().setActivePanel(null);
-            if (userName && (userUid || auth.currentUser?.uid)) {
-              await registerAuthor(userName, code);
+            const currentUid = userUid || auth.currentUser?.uid;
+            const isOwner = meta.ownerUid && meta.ownerUid === currentUid;
+
+            if (meta.isLocked && !isOwner) {
+              import('./lib/toast').then(({ showToast }) => {
+                showToast('Создатель закрыл доступ к этой поездке для новых участников');
+              });
+              setPendingJoinCode(null);
+              try {
+                localStorage.removeItem('nomadic_pending_join');
+              } catch {}
+              return;
             }
-            import('./lib/toast').then(({ showToast }) => {
-              showToast(`Вы успешно присоединились к поездке «${meta.title || code}»`);
-            });
+
+            if ((meta.hasPin || meta.pinHash) && !isOwner && !isTripUnlocked(code)) {
+              setPendingPinInvite({ code, meta });
+              return;
+            }
+
+            await executeJoin(code, meta);
           } else {
             import('./lib/toast').then(({ showToast }) => {
               showToast(`Поездка с кодом ${code} не найдена`);
             });
+            setPendingJoinCode(null);
+            try {
+              localStorage.removeItem('nomadic_pending_join');
+            } catch {}
           }
         } catch (e) {
           console.error("Error joining trip:", e);
-        } finally {
           setPendingJoinCode(null);
           try {
             localStorage.removeItem('nomadic_pending_join');
@@ -305,7 +339,7 @@ function App() {
       };
       doJoin();
     }
-  }, [pendingJoinCode, isAuthReady, libraryCode, fetchTripMeta, addTripToLibrary, userName, userUid]);
+  }, [pendingJoinCode, isAuthReady, libraryCode, fetchTripMeta, executeJoin, userUid]);
 
   const needsMigration = !!(userName && tripCode && !libraryCode);
 
@@ -864,6 +898,28 @@ function App() {
             <AnimatePresence>
               {tripCode && !userName && isAuthReady && <UserNamePromptModal />}
             </AnimatePresence>
+            
+            {pendingPinInvite && (
+              <TripPinModal
+                isOpen={!!pendingPinInvite}
+                tripCode={pendingPinInvite.code}
+                tripTitle={pendingPinInvite.meta.title}
+                storedPinHash={pendingPinInvite.meta.pinHash || ''}
+                onSuccess={() => {
+                  const invite = pendingPinInvite;
+                  setPendingPinInvite(null);
+                  executeJoin(invite.code, invite.meta);
+                }}
+                onCancel={() => {
+                  setPendingPinInvite(null);
+                  setPendingJoinCode(null);
+                  try {
+                    localStorage.removeItem('nomadic_pending_join');
+                  } catch {}
+                }}
+              />
+            )}
+
             <InstallBanner />
           </div>
         )}

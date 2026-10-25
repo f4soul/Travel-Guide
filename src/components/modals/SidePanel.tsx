@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X, ChevronLeft, BookOpen, Clock } from 'lucide-react';
 import { SegmentedTabs } from '../ui/SegmentedTabs';
 import { useUiStore } from '../../store/useUiStore';
@@ -83,6 +83,82 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
     };
   }, [isOpen, closePanel, isDesktop]);
 
+  const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
+  const [viewportHeight, setViewportHeight] = useState<number | null>(null);
+  const [isInputFocused, setIsInputFocused] = useState(false);
+  const initialViewportHeightRef = useRef<number>(typeof window !== 'undefined' ? window.innerHeight : 0);
+
+  // Track focused inputs inside the panel (critical for iOS PWA where visualViewport doesn't always diff window.innerHeight)
+  useEffect(() => {
+    const el = panelRef.current;
+    if (!el) return;
+
+    const handleFocusIn = (e: FocusEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      const tag = target.tagName;
+      const type = (target as HTMLInputElement).type;
+      if (tag === 'TEXTAREA' || (tag === 'INPUT' && type !== 'file' && type !== 'checkbox')) {
+        setIsInputFocused(true);
+      }
+    };
+
+    const handleFocusOut = () => {
+      setTimeout(() => {
+        const active = document.activeElement as HTMLElement | null;
+        const tag = active?.tagName;
+        const type = (active as HTMLInputElement)?.type;
+        if (active && (tag === 'TEXTAREA' || (tag === 'INPUT' && type !== 'file' && type !== 'checkbox'))) {
+          setIsInputFocused(true);
+        } else {
+          setIsInputFocused(false);
+        }
+      }, 50);
+    };
+
+    el.addEventListener('focusin', handleFocusIn);
+    el.addEventListener('focusout', handleFocusOut);
+    return () => {
+      el.removeEventListener('focusin', handleFocusIn);
+      el.removeEventListener('focusout', handleFocusOut);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.visualViewport) return;
+
+    const onViewportChange = () => {
+      if (!window.visualViewport) return;
+      const vvHeight = window.visualViewport.height;
+      setViewportHeight(vvHeight);
+
+      if (!isDesktop) {
+        if (!isInputFocused && window.innerHeight > initialViewportHeightRef.current) {
+          initialViewportHeightRef.current = window.innerHeight;
+        }
+
+        const isHeightReduced = initialViewportHeightRef.current - vvHeight > 120;
+        const isKb = isHeightReduced || (isInputFocused && initialViewportHeightRef.current - vvHeight > 60);
+
+        setIsKeyboardOpen(isKb);
+
+        if (isKb && isOpen) {
+          window.scrollTo(0, 0);
+        }
+      } else {
+        setIsKeyboardOpen(false);
+      }
+    };
+
+    onViewportChange();
+    window.visualViewport.addEventListener('resize', onViewportChange);
+    window.visualViewport.addEventListener('scroll', onViewportChange);
+    return () => {
+      window.visualViewport?.removeEventListener('resize', onViewportChange);
+      window.visualViewport?.removeEventListener('scroll', onViewportChange);
+    };
+  }, [isDesktop, isOpen, isInputFocused]);
+
   useEffect(() => {
     if (!isOpen) return;
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -115,11 +191,24 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
         onClick={() => closePanel()}
       />
 
-      {/* Panel Container */}
-      <div ref={panelRef} className={`side-panel ${isOpen ? 'is-open' : ''} ${isMap ? 'is-map' : ''}`}>
+      {/* Panel Container — dynamically glued to visible viewport on mobile when keyboard opens */}
+      <div 
+        ref={panelRef} 
+        className={`side-panel ${isOpen ? 'is-open' : ''} ${isMap ? 'is-map' : ''} ${isKeyboardOpen ? 'keyboard-open' : ''}`}
+        style={
+          !isDesktop && isKeyboardOpen && viewportHeight
+            ? {
+                top: 0,
+                bottom: 'auto',
+                height: `${viewportHeight}px`,
+                transform: 'translate3d(0, 0, 0)',
+              }
+            : undefined
+        }
+      >
         {/* Mobile Pull-bar indicator */}
         {!isMap && (
-          <div className="w-10 h-1 bg-[var(--border-color)] rounded-full mx-auto mt-2 mb-1 md:hidden shrink-0" />
+          <div className="mobile-pull-bar w-10 h-1 bg-[var(--border-color)] rounded-full mx-auto mt-2 mb-1 md:hidden shrink-0" />
         )}
         
         <div 

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useState, useRef, useCallback, memo, useMem
 import { useUiStore, HeaderItem } from '../../store/useUiStore';
 import { useDataStore } from '../../store/useDataStore';
 import { useIsDesktop } from '../../hooks/useIsDesktop';
+import { vibrate } from '../../lib/haptics';
 
 export interface MarkerPosition extends HeaderItem {
   percentage: number;
@@ -80,6 +81,10 @@ export const MiniMap = () => {
 
   const minimapRef = useRef<HTMLDivElement>(null);
   const hideTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pointerStartYRef = useRef<number | null>(null);
+  const pointerStartXRef = useRef<number | null>(null);
+  const isPointerDownRef = useRef(false);
+  const isTouchDeviceRef = useRef(false);
 
   /**
    * UNIT-LEVEL EVENT FLOW 1: Geometry Recalculation
@@ -255,15 +260,44 @@ export const MiniMap = () => {
   );
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.currentTarget.setPointerCapture(e.pointerId);
-    setIsDragging(true);
-    handlePointerEvent(e.clientY, true);
+    isPointerDownRef.current = true;
+    pointerStartYRef.current = e.clientY;
+    pointerStartXRef.current = e.clientX;
+    isTouchDeviceRef.current = e.pointerType !== 'mouse';
+
+    // Desktop mouse interaction responds immediately
+    if (e.pointerType === 'mouse') {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {}
+      setIsDragging(true);
+      handlePointerEvent(e.clientY, true);
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isPointerDownRef.current && !isDragging) {
+      // For touch/pen: strictly require a vertical swipe gesture (not a single tap or accidental touch)
+      if (isTouchDeviceRef.current) {
+        const deltaY = Math.abs(e.clientY - (pointerStartYRef.current ?? e.clientY));
+        const deltaX = Math.abs(e.clientX - (pointerStartXRef.current ?? e.clientX));
+        
+        // Threshold: at least 16px vertical drag and predominantly vertical movement (deltaY > deltaX * 1.2)
+        if (deltaY >= 16 && deltaY > deltaX * 1.2) {
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {}
+          setIsDragging(true);
+          vibrate(10);
+          handlePointerEvent(e.clientY, true);
+        }
+        return;
+      }
+    }
+
     if (isDragging) {
       handlePointerEvent(e.clientY, true);
-    } else if (isHovered) {
+    } else if (isHovered && !isTouchDeviceRef.current) {
       if (!minimapRef.current) return;
       const rect = minimapRef.current.getBoundingClientRect();
       let closestMarker: MarkerPosition | null = null;
@@ -289,7 +323,12 @@ export const MiniMap = () => {
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (isDragging) {
+    const wasDragging = isDragging;
+    isPointerDownRef.current = false;
+    pointerStartYRef.current = null;
+    pointerStartXRef.current = null;
+
+    if (wasDragging) {
       try {
         e.currentTarget.releasePointerCapture(e.pointerId);
       } catch {
@@ -300,6 +339,8 @@ export const MiniMap = () => {
         setHoveredHeader(null);
       }
     }
+    // Note: if user touched and released WITHOUT swiping past threshold (single tap),
+    // wasDragging is false. We do NOT navigate or scroll, preventing accidental jumps!
   };
 
   const { documentHeight, viewportHeight, scrollTop, markerPositions } = geometry;

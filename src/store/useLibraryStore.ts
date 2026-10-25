@@ -13,6 +13,10 @@ export interface TripMeta {
   createdAt?: number;
   author?: string;
   authorId?: string | null;
+  ownerUid?: string | null;
+  isLocked?: boolean;
+  hasPin?: boolean;
+  pinHash?: string | null;
 }
 
 export interface LibraryTrip {
@@ -30,6 +34,7 @@ interface LibraryState {
   prefetchGuideContent: (tripCode: string) => Promise<string | null>;
   fetchTripMeta: (tripCode: string) => Promise<TripMeta | null>;
   addTripToLibrary: (libraryCode: string, tripCode: string, meta: TripMeta) => Promise<void>;
+  updateTripMeta: (tripCode: string, updates: Partial<TripMeta>) => Promise<void>;
   removeTripFromLibrary: (libraryCode: string, tripCode: string) => Promise<void>;
   subscribeToLibrary: (libraryCode: string) => () => void;
 }
@@ -183,6 +188,37 @@ export const useLibraryStore = create<LibraryState>()(
       // Also update the trip's own meta/info with these fields
       const infoRef = doc(db, 'trips', tripCode, 'meta', 'info');
       await setDoc(infoRef, meta, { merge: true });
+    },
+
+    updateTripMeta: async (tripCode: string, updates: Partial<TripMeta>) => {
+      const state = useAppStore.getState();
+      const libraryCode = state.libraryCode;
+      
+      const infoRef = doc(db, 'trips', tripCode, 'meta', 'info');
+      await setDoc(infoRef, updates, { merge: true });
+
+      if (libraryCode) {
+        const libraryTripRef = doc(db, 'libraries', libraryCode, 'trips', tripCode);
+        const existing = await getDoc(libraryTripRef);
+        if (existing.exists()) {
+          const currentData = existing.data();
+          await setDoc(libraryTripRef, {
+            ...currentData,
+            meta: {
+              ...(currentData.meta || {}),
+              ...updates
+            }
+          }, { merge: true });
+        }
+      }
+
+      set((s) => ({
+        libraryTrips: s.libraryTrips.map((t) => 
+          t.tripCode === tripCode 
+            ? { ...t, meta: { ...t.meta, ...updates } }
+            : t
+        )
+      }));
     },
 
     removeTripFromLibrary: async (libraryCode: string, tripCode: string) => {

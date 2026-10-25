@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Library, Loader2, Compass, ArrowRight, User, Users, AlertCircle } from 'lucide-react';
+import { Library, Loader2, Compass, ArrowRight, User, Users, AlertCircle, Lock, KeyRound } from 'lucide-react';
 import { CompassLoader } from '../common/CompassLoader';
 import { doc, getDoc, setDoc, collection, getDocs } from 'firebase/firestore';
 import { auth, db, signInAnonymously } from '../../lib/firebase';
@@ -8,12 +8,9 @@ import { useLibraryStore, TripMeta } from '../../store/useLibraryStore';
 import { AddTripModal } from '../library/AddTripModal';
 import { showToast } from '../../lib/toast';
 import { Modal } from '../ui/Modal';
+import { generateSecureCode, verifyTripPin, markTripUnlocked } from '../../lib/security';
 
-const generateLibraryCode = () => {
-  // Unambiguous Base32 character set (excludes easily confused 0/O, 1/I/L)
-  const characters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  return Array.from({ length: 6 }, () => characters[Math.floor(Math.random() * characters.length)]).join('');
-};
+const generateLibraryCode = () => generateSecureCode(6);
 
 interface LibrarySetupModalProps {
   onDismiss: () => void;
@@ -33,11 +30,13 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
   // Form State
   const [inputLibraryCode, setInputLibraryCode] = useState('');
   const [inputUserName, setInputUserName] = useState('');
+  const [inputPin, setInputPin] = useState('');
 
   // Trip Invite State
   const [pendingTripMeta, setPendingTripMeta] = useState<TripMeta | null>(null);
   const [isCheckingTrip, setIsCheckingTrip] = useState<boolean>(!!pendingJoinCode);
   const [tripNotFound, setTripNotFound] = useState(false);
+  const [isTripLocked, setIsTripLocked] = useState(false);
 
   // Store actions
   const { setLibraryCode, setUserName, setTripCode, userUid, setUserUid } = useAppStore();
@@ -58,6 +57,9 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
         const meta = await fetchTripMeta(code);
         if (!isMounted) return;
         if (meta) {
+          if (meta.isLocked) {
+            setIsTripLocked(true);
+          }
           setPendingTripMeta(meta);
         } else {
           setTripNotFound(true);
@@ -88,6 +90,27 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
     try {
       const code = pendingJoinCode.toUpperCase();
       const meta = pendingTripMeta || await fetchTripMeta(code) || {};
+
+      if (meta.isLocked) {
+        setError('Создатель закрыл доступ к этой поездке для новых участников.');
+        setIsLoading(false);
+        return;
+      }
+
+      if (meta.hasPin || meta.pinHash) {
+        if (!inputPin.trim()) {
+          setError('Поездка защищена PIN-кодом. Пожалуйста, введите его.');
+          setIsLoading(false);
+          return;
+        }
+        const isValid = await verifyTripPin(inputPin.trim(), code, meta.pinHash || '');
+        if (!isValid) {
+          setError('Неверный PIN-код поездки.');
+          setIsLoading(false);
+          return;
+        }
+        markTripUnlocked(code);
+      }
 
       // Ensure anonymous auth is resolved before creating library
       let currentUid = userUid || auth.currentUser?.uid;
@@ -315,6 +338,28 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
                   Продолжить без неё
                 </button>
               </div>
+            ) : isTripLocked ? (
+              <div className="flex flex-col items-center text-center py-4">
+                <div className="w-16 h-16 bg-amber-500/10 text-amber-500 rounded-2xl flex items-center justify-center mb-4">
+                  <Lock className="w-8 h-8" />
+                </div>
+                <h2 className="text-xl font-bold text-[var(--text-color)] mb-2">Поездка закрыта</h2>
+                <p className="text-sm text-[var(--text-muted)] mb-6 leading-relaxed">
+                  Создатель ограничил доступ к поездке <strong className="font-mono text-[var(--text-color)]">{pendingJoinCode}</strong> для новых участников.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      localStorage.removeItem('nomadic_pending_join');
+                    } catch {}
+                    setStep('initial');
+                  }}
+                  className="w-full py-3.5 px-4 bg-[var(--accent-color)] text-white font-medium rounded-xl hover:opacity-90 transition-opacity cursor-pointer border-none"
+                >
+                  Продолжить без неё
+                </button>
+              </div>
             ) : (
               <div className="flex flex-col">
                 <div className="w-16 h-16 bg-[var(--highlight-bg)] rounded-2xl flex items-center justify-center mb-5 self-center">
@@ -364,10 +409,29 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
                     </div>
                   </div>
 
+                  {(pendingTripMeta?.hasPin || pendingTripMeta?.pinHash) && (
+                    <div>
+                      <label className="block text-sm font-medium text-[var(--text-muted)] mb-1.5 flex items-center gap-1.5">
+                        <KeyRound className="w-4 h-4 text-[var(--accent-color)]" />
+                        <span>PIN-код поездки</span>
+                      </label>
+                      <input 
+                        type="password" 
+                        inputMode="numeric"
+                        maxLength={8}
+                        value={inputPin}
+                        onChange={e => setInputPin(e.target.value)}
+                        required
+                        placeholder="••••"
+                        className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl px-4 py-3 text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)] font-mono tracking-widest text-center text-lg"
+                      />
+                    </div>
+                  )}
+
                   <div className="flex flex-col gap-2.5 mt-2">
                     <button
                       type="submit"
-                      disabled={isLoading || !inputUserName.trim()}
+                      disabled={Boolean(isLoading || !inputUserName.trim() || ((pendingTripMeta?.hasPin || pendingTripMeta?.pinHash) && inputPin.trim().length < 4))}
                       className="w-full py-3.5 bg-[var(--accent-color)] text-white font-semibold rounded-xl flex items-center justify-center hover:opacity-90 active:scale-[0.99] transition-all disabled:opacity-50 cursor-pointer border-none shadow-md"
                     >
                       {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Присоединиться к поездке'}

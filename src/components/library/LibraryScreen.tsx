@@ -4,8 +4,9 @@ import { popoverTop } from '../../lib/motionPresets';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useAppStore } from '../../store/useAppStore';
 import { useUiStore } from '../../store/useUiStore';
-import { Plus, Compass, Trash2, FileEdit, MoreHorizontal, Download, ArrowLeft, Share2 } from 'lucide-react';
+import { Plus, Compass, Trash2, FileEdit, MoreHorizontal, Download, ArrowLeft, Share2, Shield, Lock, KeyRound } from 'lucide-react';
 import { UpdateGuideModal } from '../modals/UpdateGuideModal';
+import { TripSecurityModal } from '../modals/TripSecurityModal';
 
 import { AddTripModal } from './AddTripModal';
 import { LibraryTrip } from '../../store/useLibraryStore';
@@ -21,6 +22,7 @@ export const LibraryScreen = () => {
   const [isAdding, setIsAdding] = useState(false);
   const [tripToDelete, setTripToDelete] = useState<LibraryTrip | null>(null);
   const [tripToUpdate, setTripToUpdate] = useState<string | null>(null);
+  const [tripToSecure, setTripToSecure] = useState<LibraryTrip | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
   useScrollLock(!!tripToDelete || (showLibrary && !!tripCode));
@@ -210,7 +212,19 @@ export const LibraryScreen = () => {
                   style={{ backgroundColor: trip.meta.accentColor || 'var(--accent-color)' }}
                 />
               <div className="mt-2 mb-4 pr-12">
-                <h3 className="text-xl font-bold text-[var(--text-color)] mb-1 truncate">{trip.meta.title || 'Новая поездка'}</h3>
+                <div className="flex items-center gap-1.5 mb-1">
+                  <h3 className="text-xl font-bold text-[var(--text-color)] truncate">{trip.meta.title || 'Новая поездка'}</h3>
+                  {trip.meta.isLocked && (
+                    <span title="Поездка закрыта для новых участников" className="text-amber-500 shrink-0">
+                      <Lock className="w-4 h-4" />
+                    </span>
+                  )}
+                  {trip.meta.hasPin && (
+                    <span title="Защищено PIN-кодом" className="text-emerald-500 shrink-0">
+                      <KeyRound className="w-4 h-4" />
+                    </span>
+                  )}
+                </div>
                 {trip.meta.subtitle && (
                   <p className="text-sm text-[var(--text-muted)] truncate">{trip.meta.subtitle}</p>
                 )}
@@ -279,6 +293,18 @@ export const LibraryScreen = () => {
                         >
                           <FileEdit className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
                           <span>Обновить гайд</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenMenuId(null);
+                            setTripToSecure(trip);
+                          }}
+                          className="w-full text-left px-3 py-2 text-xs md:text-sm rounded-xl flex items-center gap-2.5 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium"
+                        >
+                          <Shield className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                          <span>Безопасность</span>
                         </button>
 
                         <div className="my-1 h-px bg-[var(--border-color)]/60" />
@@ -365,6 +391,15 @@ export const LibraryScreen = () => {
         tripCode={tripToUpdate || ''} 
         onClose={() => setTripToUpdate(null)} 
       />
+
+      {tripToSecure && (
+        <TripSecurityModal
+          isOpen={!!tripToSecure}
+          tripCode={tripToSecure.tripCode}
+          tripMeta={tripToSecure.meta}
+          onClose={() => setTripToSecure(null)}
+        />
+      )}
     </div>
   );
 };

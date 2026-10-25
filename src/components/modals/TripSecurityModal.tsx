@@ -360,16 +360,16 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
                       type="password"
                       inputMode="numeric"
                       maxLength={8}
-                      placeholder="Задайте PIN (4+ цифры)"
+                      placeholder="PIN (4-8 цифр)"
                       value={pinInput}
                       onChange={(e) => setPinInput(e.target.value)}
-                      className="min-w-0 flex-1 bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl px-3 sm:px-3.5 py-2 text-xs sm:text-sm text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)] font-mono tracking-widest placeholder:font-sans placeholder:tracking-normal placeholder:text-xs"
+                      className="min-w-0 flex-1 h-9 sm:h-10 bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl px-3 sm:px-3.5 text-xs sm:text-sm text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)] font-mono tracking-widest placeholder:font-sans placeholder:tracking-normal placeholder:text-xs"
                     />
                     <button
                       type="button"
                       onClick={handleSavePin}
                       disabled={isSaving || pinInput.trim().length < 4}
-                      className="shrink-0 whitespace-nowrap px-3.5 sm:px-4 py-2 bg-[var(--accent-color)] text-white text-xs sm:text-sm font-medium rounded-xl hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer border-none shadow-xs flex items-center justify-center min-h-[38px]"
+                      className="shrink-0 h-9 sm:h-10 px-3 sm:px-4 bg-[var(--accent-color)] text-white text-xs sm:text-sm font-medium rounded-xl hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer border-none shadow-xs flex items-center justify-center whitespace-nowrap"
                     >
                       {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Установить'}
                     </button>

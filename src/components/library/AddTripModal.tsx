@@ -1,17 +1,22 @@
-import React, { useState, useRef } from 'react';
-import { Loader2, Upload, FileText, Compass } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import { Loader2, Upload, FileText, Compass, KeyRound, Clock } from 'lucide-react';
 import { useAppStore, registerAuthor } from '../../store/useAppStore';
-import { useLibraryStore } from '../../store/useLibraryStore';
+import { useLibraryStore, TripMeta } from '../../store/useLibraryStore';
 import { useUiStore } from '../../store/useUiStore';
 import { showToast } from '../../lib/toast';
 import { Modal } from '../ui/Modal';
 import { SegmentedTabs } from '../ui/SegmentedTabs';
-
-const generateTripCode = () => {
-  // Unambiguous Base32 character set (excludes easily confused 0/O, 1/I/L)
-  const characters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  return Array.from({ length: 6 }, () => characters[Math.floor(Math.random() * characters.length)]).join('');
-};
+import { TripPinModal } from '../modals/TripPinModal';
+import { auth } from '../../lib/firebase';
+import {
+  generateSecureCode,
+  hashTripPin,
+  isTripUnlocked,
+  markTripUnlocked,
+  getRateLimitCooldown,
+  recordFailedAttempt,
+  clearRateLimit,
+} from '../../lib/security';
 
 interface AddTripModalProps {
   isOpen?: boolean;
@@ -29,6 +34,26 @@ export const AddTripModal: React.FC<AddTripModalProps> = ({
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [joinCode, setJoinCode] = useState('');
+  const [newTripPin, setNewTripPin] = useState('');
+
+  // Rate-limiting for brute force prevention
+  const [cooldown, setCooldown] = useState(() => getRateLimitCooldown('join_trip'));
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const interval = setInterval(() => {
+      setCooldown((prev) => {
+        if (prev <= 1) {
+          clearInterval(interval);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [cooldown]);
+
+  // Protected trip PIN prompt
+  const [pinRequiredTrip, setPinRequiredTrip] = useState<{ code: string; meta: TripMeta } | null>(null);
 
   const { libraryCode, userName, userUid, setTripCode } = useAppStore();
   const [isUploading, setIsUploading] = useState(false);
@@ -75,6 +100,22 @@ export const AddTripModal: React.FC<AddTripModalProps> = ({
     }
   };
 
+  const proceedJoin = async (code: string, meta: TripMeta) => {
+    if (!libraryCode) return;
+    clearRateLimit('join_trip');
+    await addTripToLibrary(libraryCode, code, meta);
+
+    // Register author right away to get permissions for own notes
+    if (userName && (userUid || auth.currentUser?.uid)) {
+      await registerAuthor(userName, code);
+    }
+
+    setTripCode(code);
+    useUiStore.getState().setShowLibrary(false);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    onClose();
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (activeTab === 'create') {
@@ -83,17 +124,32 @@ export const AddTripModal: React.FC<AddTripModalProps> = ({
 
       try {
         const text = await file.text();
-        const newCode = generateTripCode();
-        const meta = {
+        const newCode = generateSecureCode(6);
+        const currentUid = userUid || auth.currentUser?.uid || null;
+
+        let pinHash: string | null = null;
+        if (newTripPin.trim() && newTripPin.trim().length >= 4) {
+          pinHash = await hashTripPin(newTripPin.trim(), newCode);
+        }
+
+        const meta: TripMeta = {
           title: title.trim(),
           subtitle: subtitle.trim(),
           accentColor: accentColors.light,
           accentColorDark: accentColors.dark,
           author: userName || 'Unknown',
-          authorId: userUid
+          authorId: currentUid,
+          ownerUid: currentUid,
+          isLocked: false,
+          hasPin: !!pinHash,
+          pinHash: pinHash,
+          createdAt: Date.now()
         };
+
         await uploadGuideContent(newCode, text);
         await addTripToLibrary(libraryCode, newCode, meta);
+        markTripUnlocked(newCode);
+
         setTripCode(newCode);
         useUiStore.getState().setShowLibrary(false);
         window.scrollTo({ top: 0, behavior: 'instant' });
@@ -105,6 +161,10 @@ export const AddTripModal: React.FC<AddTripModalProps> = ({
         setIsUploading(false);
       }
     } else {
+      if (cooldown > 0) {
+        showToast(`Слишком много попыток. Подождите ${cooldown} сек.`);
+        return;
+      }
       if (!joinCode.trim() || !libraryCode) return;
       const code = joinCode.trim().toUpperCase();
       setIsUploading(true);
@@ -112,22 +172,33 @@ export const AddTripModal: React.FC<AddTripModalProps> = ({
       try {
         const meta = await fetchTripMeta(code);
         if (!meta) {
-          showToast('Поездка с таким кодом не найдена.');
+          const waitSec = recordFailedAttempt('join_trip', 3, 30);
+          if (waitSec > 0) setCooldown(waitSec);
+          showToast(waitSec > 0 ? 'Слишком много попыток. Подождите 30 сек.' : 'Поездка с таким кодом не найдена.');
           setIsUploading(false);
           return;
         }
 
-        await addTripToLibrary(libraryCode, code, meta);
+        const currentUid = userUid || auth.currentUser?.uid;
+        const isOwner = meta.ownerUid && meta.ownerUid === currentUid;
 
-        // Register author right away to get permissions for own notes
-        if (userName && userUid) {
-          await registerAuthor(userName, code);
+        // Check if trip is locked by owner
+        if (meta.isLocked && !isOwner) {
+          const waitSec = recordFailedAttempt('join_trip', 3, 30);
+          if (waitSec > 0) setCooldown(waitSec);
+          showToast('Поездка закрыта создателем для новых участников.');
+          setIsUploading(false);
+          return;
         }
 
-        setTripCode(code);
-        useUiStore.getState().setShowLibrary(false);
-        window.scrollTo({ top: 0, behavior: 'instant' });
-        onClose();
+        // Check if trip is protected by PIN
+        if ((meta.hasPin || meta.pinHash) && !isOwner && !isTripUnlocked(code)) {
+          setPinRequiredTrip({ code, meta });
+          setIsUploading(false);
+          return;
+        }
+
+        await proceedJoin(code, meta);
       } catch (e) {
         console.warn(e);
         showToast('Ошибка подключения к поездке.');
@@ -140,7 +211,7 @@ export const AddTripModal: React.FC<AddTripModalProps> = ({
   const isSubmitDisabled =
     isUploading ||
     (activeTab === 'create' && (!file || !title.trim())) ||
-    (activeTab === 'join' && joinCode.trim().length !== 6);
+    (activeTab === 'join' && (joinCode.trim().length !== 6 || cooldown > 0));
 
   const footerActions = (
     <>
@@ -172,7 +243,8 @@ export const AddTripModal: React.FC<AddTripModalProps> = ({
   );
 
   return (
-    <Modal
+    <>
+      <Modal
       isOpen={isOpen}
       onClose={onClose}
       preventBackdropClose={isUploading}
@@ -315,9 +387,36 @@ export const AddTripModal: React.FC<AddTripModalProps> = ({
                 ))}
               </div>
             </div>
+
+            {/* Optional PIN Protection */}
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2 flex items-center gap-1.5">
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>Защитить PIN-кодом (опционально)</span>
+              </label>
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={8}
+                value={newTripPin}
+                onChange={(e) => setNewTripPin(e.target.value)}
+                placeholder="4–8 цифр для приватного доступа"
+                className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl px-4 py-3 text-[var(--text-color)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-color)] font-mono tracking-widest text-sm transition-colors"
+              />
+              <p className="text-[11px] text-[var(--text-muted)] mt-1.5 leading-normal">
+                Если задать PIN, попутчикам потребуется ввести его один раз для присоединения.
+              </p>
+            </div>
           </div>
         ) : (
           <div className="flex flex-col gap-4">
+            {cooldown > 0 && (
+              <div className="p-3 bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 rounded-xl text-xs flex items-center gap-2">
+                <Clock className="w-4 h-4 shrink-0" />
+                <span>Слишком много попыток. Повторный ввод доступен через {cooldown} сек.</span>
+              </div>
+            )}
+
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2">
                 Код поездки (6 символов)
@@ -327,14 +426,15 @@ export const AddTripModal: React.FC<AddTripModalProps> = ({
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                 required
+                disabled={cooldown > 0}
                 minLength={6}
                 maxLength={6}
-                placeholder="Например: TGVIFD"
+                placeholder="Например: ABC123"
                 autoCapitalize="characters"
                 autoCorrect="off"
                 spellCheck="false"
                 enterKeyHint="done"
-                className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl px-4 py-3 text-[var(--text-color)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-color)] uppercase font-mono tracking-widest text-center text-lg transition-colors"
+                className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl px-4 py-3 text-[var(--text-color)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-color)] uppercase font-mono tracking-widest text-center text-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               />
             </div>
 
@@ -345,5 +445,21 @@ export const AddTripModal: React.FC<AddTripModalProps> = ({
         )}
       </div>
     </Modal>
+
+    {pinRequiredTrip && (
+      <TripPinModal
+        isOpen={!!pinRequiredTrip}
+        tripCode={pinRequiredTrip.code}
+        tripTitle={pinRequiredTrip.meta.title}
+        storedPinHash={pinRequiredTrip.meta.pinHash || ''}
+        onSuccess={() => {
+          const t = pinRequiredTrip;
+          setPinRequiredTrip(null);
+          proceedJoin(t.code, t.meta);
+        }}
+        onCancel={() => setPinRequiredTrip(null)}
+      />
+    )}
+  </>
   );
 };
