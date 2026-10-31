@@ -215,7 +215,7 @@ export function extractTripInfo(markdown: string): TripInfo {
     }
   }
 
-  // 2. Извлечение подзаголовка (первая строка-цитата после H1, начинающаяся с "> ")
+  // 2. Извлечение подзаголовка (первая строка-цитата после H1, начинающаяся с "> ", исключая предупреждения и сноски о питании)
   let subtitle: string | null = null;
   const startIndex = h1Index >= 0 ? h1Index + 1 : 0;
 
@@ -224,7 +224,9 @@ export function extractTripInfo(markdown: string): TripInfo {
     const quoteMatch = line.match(/^\s*>\s*(.+)$/);
     if (quoteMatch) {
       const cleaned = cleanMarkdownFormatting(quoteMatch[1]);
-      if (cleaned.length > 0) {
+      // Игнорируем технические дисклеймеры, предупреждения и особенности питания
+      const isNotice = /^(?:⚠️|внимание|важно|особенност|предупреждение|питани|диет)/i.test(cleaned);
+      if (cleaned.length > 0 && !isNotice) {
         subtitle = cleaned;
         break;
       }
@@ -292,24 +294,18 @@ export function extractTripInfo(markdown: string): TripInfo {
 }
 
 /**
- * Вычисляет статус обратного отсчёта или текущего дня поездки.
- * 
- * @param info - Метаданные о поездке с датами dateFrom / dateTo
- * @param now - Текущая дата (по умолчанию new Date())
- * @returns Статус ('upcoming' | 'active' | 'past' | 'unknown') и отформатированный лейбл
+ * Определяет фазу поездки относительно текущей даты.
+ * Единственный источник истины для статусов (карточки, секции библиотеки).
+ *
+ * @param info - Метаданные о поездке (могут быть null, если гайд ещё не распарсен)
+ * @param now  - Текущая дата
+ * @returns 'upcoming' | 'active' | 'past' | 'unknown' (unknown = даты не распознаны)
  */
-export function getTripCountdown(
-  info: TripInfo,
+export function getTripPhase(
+  info: TripInfo | null,
   now: Date = new Date()
-): TripCountdownResult {
-  if (!info.dateFrom || !info.dateTo) {
-    return {
-      label: '',
-      state: 'unknown',
-    };
-  }
-
-  const MS_PER_DAY = 24 * 60 * 60 * 1000;
+): TripCountdownState {
+  if (!info?.dateFrom || !info?.dateTo) return 'unknown';
 
   // Приводим даты к началу календарного дня для корректного подсчёта
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -324,22 +320,50 @@ export function getTripCountdown(
     info.dateTo.getDate()
   ).getTime();
 
+  if (today < fromDay) return 'upcoming';
+  if (today <= toDay) return 'active';
+  return 'past';
+}
+
+export function getTripCountdown(
+  info: TripInfo,
+  now: Date = new Date()
+): TripCountdownResult {
+  const state = getTripPhase(info, now);
+
+  if (state === 'unknown') {
+    return { label: '', state };
+  }
+
+  const MS_PER_DAY = 24 * 60 * 60 * 1000;
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const fromDay = new Date(
+    info.dateFrom!.getFullYear(),
+    info.dateFrom!.getMonth(),
+    info.dateFrom!.getDate()
+  ).getTime();
+  const toDay = new Date(
+    info.dateTo!.getFullYear(),
+    info.dateTo!.getMonth(),
+    info.dateTo!.getDate()
+  ).getTime();
+
   // До поездки: "До вылета: N дней/дня/день"
-  if (today < fromDay) {
+  if (state === 'upcoming') {
     const daysLeft = Math.round((fromDay - today) / MS_PER_DAY);
     return {
       label: `До вылета: ${daysLeft} ${getDaysDeclension(daysLeft)}`,
-      state: 'upcoming',
+      state,
     };
   }
 
   // Поездка идёт: "День X из Y"
-  if (today <= toDay) {
+  if (state === 'active') {
     const dayX = Math.round((today - fromDay) / MS_PER_DAY) + 1;
     const totalY = Math.round((toDay - fromDay) / MS_PER_DAY) + 1;
     return {
       label: `День ${dayX} из ${totalY}`,
-      state: 'active',
+      state,
     };
   }
 
@@ -349,3 +373,158 @@ export function getTripCountdown(
     state: 'past',
   };
 }
+
+
+// ——— In-memory + localStorage кэш разобранных путеводителей ———
+// Единственный кэш на всё приложение. Синхронный fallback в localStorage
+// позволяет LibraryScreen в 1-м кадре анимации сразу знать фазу, даты и маршрут
+// поездки без ожидания чтения полного Markdown из IndexedDB.
+// Инвалидируется после «Обновить гайд» (UpdateGuideModal).
+const tripInfoCache = new Map<string, TripInfo>();
+const offlineReadyCache = new Map<string, boolean>();
+const STORAGE_PREFIX = 'nomadic_trip_info_v1_';
+
+export function getCachedTripInfo(tripCode: string): TripInfo | null {
+  if (!tripCode) return null;
+  const inMem = tripInfoCache.get(tripCode);
+  if (inMem) return inMem;
+
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem(`${STORAGE_PREFIX}${tripCode}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const restored: TripInfo = {
+          title: parsed.title ?? null,
+          route: Array.isArray(parsed.route) ? parsed.route : null,
+          dateFrom: parsed.dateFrom ? new Date(parsed.dateFrom) : null,
+          dateTo: parsed.dateTo ? new Date(parsed.dateTo) : null,
+          subtitle: parsed.subtitle ?? null,
+        };
+        tripInfoCache.set(tripCode, restored);
+        return restored;
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }
+  return null;
+}
+
+export function cacheTripInfo(tripCode: string, info: TripInfo): void {
+  if (!tripCode) return;
+  tripInfoCache.set(tripCode, info);
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(
+        `${STORAGE_PREFIX}${tripCode}`,
+        JSON.stringify({
+          title: info.title,
+          route: info.route,
+          dateFrom: info.dateFrom ? info.dateFrom.toISOString() : null,
+          dateTo: info.dateTo ? info.dateTo.toISOString() : null,
+          subtitle: info.subtitle,
+        })
+      );
+    } catch {
+      // Ignore quota errors
+    }
+  }
+}
+
+export function invalidateTripInfo(tripCode: string): void {
+  if (!tripCode) return;
+  tripInfoCache.delete(tripCode);
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.removeItem(`${STORAGE_PREFIX}${tripCode}`);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+}
+
+export function getCachedOfflineReady(tripCode: string): boolean {
+  return offlineReadyCache.get(tripCode) ?? false;
+}
+
+export function setCachedOfflineReady(tripCode: string, ready: boolean): void {
+  if (!tripCode) return;
+  offlineReadyCache.set(tripCode, ready);
+}
+
+
+// ——— Форматирование диапазона дат поездки ———
+
+const MONTHS_RU_SHORT = [
+  'янв', 'фев', 'мар', 'апр', 'мая', 'июн',
+  'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'
+];
+
+/**
+ * Форматирует диапазон дат для карточки: "10–24 окт 2026",
+ * с переносом месяца/года при пересечении границы.
+ */
+export function formatTripDates(from: Date, to: Date): string {
+  const d1 = from.getDate();
+  const m1 = MONTHS_RU_SHORT[from.getMonth()];
+  const y1 = from.getFullYear();
+  const d2 = to.getDate();
+  const m2 = MONTHS_RU_SHORT[to.getMonth()];
+  const y2 = to.getFullYear();
+
+  if (d1 === d2 && from.getMonth() === to.getMonth() && y1 === y2) {
+    return `${d1} ${m1} ${y1}`;
+  }
+  if (from.getMonth() === to.getMonth() && y1 === y2) {
+    return `${d1}–${d2} ${m1} ${y1}`;
+  }
+  if (y1 === y2) {
+    return `${d1} ${m1} – ${d2} ${m2} ${y1}`;
+  }
+  return `${d1} ${m1} ${y1} – ${d2} ${m2} ${y2}`;
+}
+
+/**
+ * Вычисляет общую длительность поездки в днях (включительно).
+ */
+export function getTripDurationDays(info: TripInfo | null): number | null {
+  if (!info?.dateFrom || !info?.dateTo) return null;
+  const MS_PER_DAY = 24 * 60 * 60 * 1000;
+  const fromDay = new Date(
+    info.dateFrom.getFullYear(),
+    info.dateFrom.getMonth(),
+    info.dateFrom.getDate()
+  ).getTime();
+  const toDay = new Date(
+    info.dateTo.getFullYear(),
+    info.dateTo.getMonth(),
+    info.dateTo.getDate()
+  ).getTime();
+  const diff = Math.round((toDay - fromDay) / MS_PER_DAY) + 1;
+  return diff >= 1 ? diff : null;
+}
+
+/**
+ * Форматирует длительность поездки: "15 дней" или "15 дн." (short).
+ */
+export function formatTripDuration(days: number, short = false): string {
+  if (short) return `${days} дн.`;
+  return `${days} ${getDaysDeclension(days)}`;
+}
+
+/**
+ * Склонение количества точек маршрута: "4 точки маршрута" или "4 точки" (short).
+ */
+export function formatRoutePointsCount(count: number, short = false): string {
+  const abs = Math.abs(count);
+  const mod10 = abs % 10;
+  const mod100 = abs % 100;
+  let word = 'точек';
+  if (mod100 < 11 || mod100 > 19) {
+    if (mod10 === 1) word = 'точка';
+    else if (mod10 >= 2 && mod10 <= 4) word = 'точки';
+  }
+  return short ? `${count} ${word}` : `${count} ${word} маршрута`;
+}
+

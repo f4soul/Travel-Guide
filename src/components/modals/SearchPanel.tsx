@@ -173,8 +173,9 @@ export const SearchPanel = () => {
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <div className="w-full p-4 pb-2 shrink-0">
+      <div className="w-full px-3.5 sm:px-4 pt-3 pb-2.5 shrink-0">
         <div className="relative">
+          <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none opacity-75" />
           <input 
             ref={inputRef}
             type="search" 
@@ -193,15 +194,15 @@ export const SearchPanel = () => {
                 }, 50);
               }
             }}
-            placeholder="Поиск по путеводителю..." 
-            className="w-full bg-[var(--surface-color)] border border-[var(--border-color)] rounded-lg pl-4 pr-10 py-3 text-[16px] text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)] focus:shadow-[0_0_0_1px_var(--accent-color)] transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]"
+            placeholder="Поиск по путеводителю…" 
+            className="w-full h-[42px] bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl pl-9 pr-9 text-sm text-[var(--text-color)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-color)] focus:shadow-[0_0_0_1px_var(--accent-color)] transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]"
             autoFocus
           />
           {query && (
             <button 
               type="button"
               onClick={() => setQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--text-muted)] hover:text-[var(--text-color)] rounded-full border-none bg-transparent flex items-center justify-center cursor-pointer transition-colors"
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[var(--text-muted)] hover:text-[var(--text-color)] rounded-full border-none bg-transparent flex items-center justify-center cursor-pointer transition-colors"
               title="Очистить поиск"
               aria-label="Очистить поиск"
             >
@@ -211,7 +212,7 @@ export const SearchPanel = () => {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto panel-content-scroll px-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))]">
+      <div className="flex-1 overflow-y-auto panel-content-scroll px-3.5 sm:px-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))]">
         {query.trim().length > 0 && query.trim().length < 2 ? (
           <div className="text-center py-10 text-[var(--text-muted)] flex flex-col items-center">
             <p className="text-sm font-medium">Введите минимум 2 символа для поиска</p>
@@ -223,9 +224,9 @@ export const SearchPanel = () => {
             <p className="text-sm opacity-75 mt-1">Попробуйте изменить запрос</p>
           </div>
         ) : (
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-2.5">
             {results.length > 0 && (
-              <p className="text-xs text-[var(--text-muted)] mb-1 px-1">
+              <p className="text-xs text-[var(--text-muted)] mb-0.5 px-1">
                 Найдено совпадений: {results.length}
               </p>
             )}
@@ -233,7 +234,7 @@ export const SearchPanel = () => {
               <div 
                 key={result.id}
                 onClick={() => handleScrollToResult(result.element, result.snippetHtml)}
-                className="bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl p-3.5 cursor-pointer hover:border-[var(--accent-color)] hover:shadow-sm transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] group flex flex-col gap-1.5"
+                className="bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-3.5 cursor-pointer hover:border-[var(--border-hover)] hover:shadow-2xs transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] group flex flex-col gap-1.5"
               >
                 {result.headingContext && (
                   <span className="text-[11px] font-semibold text-[var(--accent-color)] uppercase tracking-wider truncate">

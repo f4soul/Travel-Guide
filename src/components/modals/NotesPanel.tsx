@@ -4,7 +4,6 @@ import { useDataStore, Note, Attachment } from '../../store/useDataStore';
 import { useUiStore } from '../../store/useUiStore';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useAppStore } from '../../store/useAppStore';
-import { useScrollLock } from '../../hooks/useScrollLock';
 import { useIsDesktop } from '../../hooks/useIsDesktop';
 import { vibrate } from '../../lib/haptics';
 import { Trash2, Pencil, ChevronRight, MessageSquare, Paperclip, Loader2, X, MapPin, Map as MapIcon, BookOpen, Clock, AlertTriangle, Link2, Maximize2, Minimize2 } from 'lucide-react';
@@ -15,7 +14,7 @@ import { ReassignSectionModal } from './ReassignSectionModal';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { ImageLightbox } from '../common/ImageLightbox';
 import { SegmentedTabs } from '../ui/SegmentedTabs';
-import { sheetExpandOverlay } from '../../lib/motionPresets';
+import { sheetExpandOverlay, noteMessageItem, popoverBottom } from '../../lib/motionPresets';
 
 const ruPluralRules = new Intl.PluralRules('ru-RU');
 
@@ -106,46 +105,6 @@ export const NotesPanel = () => {
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const [noteToDelete, setNoteToDelete] = useState<Note | null>(null);
   const [reassignTarget, setReassignTarget] = useState<{ notes: Note[]; title: string } | null>(null);
-  useScrollLock(!!lightboxImage || !!noteToDelete || !!reassignTarget);
-
-  useEffect(() => {
-    if (!lightboxImage) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        setLightboxImage(null);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [lightboxImage]);
-
-  useEffect(() => {
-    if (!noteToDelete) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        setNoteToDelete(null);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [noteToDelete]);
-
-  useEffect(() => {
-    if (!reassignTarget) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        setReassignTarget(null);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [reassignTarget]);
   const [currentLocation, setCurrentLocation] = useState<{lat: number, lng: number, name?: string} | null>(null);
   useEffect(() => {
     if (pendingNoteLocation) {
@@ -879,10 +838,8 @@ export const NotesPanel = () => {
                     <motion.div 
                       key={note.id} 
                       layout="position"
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.15 } }}
-                      className="flex gap-3 items-start w-full"
+                      {...noteMessageItem}
+                      className="flex gap-3 items-start w-full transform-gpu will-change-[transform,opacity]"
                     >
                       {/* Avatar Circle */}
                     <div 
@@ -1169,36 +1126,41 @@ export const NotesPanel = () => {
                     <span className="hidden sm:inline">Локация</span>
                   </button>
                   
-                  {showLocationMenu && (
-                    <>
-                      <div className="fixed inset-0 z-40" onClick={() => setShowLocationMenu(false)} />
-                      <div className="absolute bottom-full left-0 mb-2 w-48 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl shadow-lg z-50 overflow-hidden flex flex-col py-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowLocationMenu(false);
-                            handleAttachLocation();
-                          }}
-                          className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors text-left"
+                  <AnimatePresence>
+                    {showLocationMenu && (
+                      <>
+                        <div className="fixed inset-0 z-40" onClick={() => setShowLocationMenu(false)} />
+                        <motion.div
+                          {...popoverBottom}
+                          className="absolute bottom-full left-0 mb-2 w-48 transform-gpu will-change-[transform,opacity] bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl shadow-lg z-50 overflow-hidden flex flex-col py-1"
                         >
-                          <MapPin className="w-4 h-4 text-[var(--text-muted)]" />
-                          <span>Я здесь</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => { 
-                            setShowLocationMenu(false);
-                            setIsSelectingLocation(true); 
-                            setActivePanel('map'); 
-                          }}
-                          className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors text-left"
-                        >
-                          <MapIcon className="w-4 h-4 text-[var(--text-muted)]" />
-                          <span>Выбрать на карте</span>
-                        </button>
-                      </div>
-                    </>
-                  )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowLocationMenu(false);
+                              handleAttachLocation();
+                            }}
+                            className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors text-left"
+                          >
+                            <MapPin className="w-4 h-4 text-[var(--text-muted)]" />
+                            <span>Я здесь</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => { 
+                              setShowLocationMenu(false);
+                              setIsSelectingLocation(true); 
+                              setActivePanel('map'); 
+                            }}
+                            className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors text-left"
+                          >
+                            <MapIcon className="w-4 h-4 text-[var(--text-muted)]" />
+                            <span>Выбрать на карте</span>
+                          </button>
+                        </motion.div>
+                      </>
+                    )}
+                  </AnimatePresence>
                 </div>
               </div>
 
@@ -1219,7 +1181,7 @@ export const NotesPanel = () => {
                 key="expanded-editor-overlay"
                 {...sheetExpandOverlay}
                 onSubmit={handleSubmit} 
-                className="absolute inset-0 z-30 p-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))] bg-[var(--bg-color)] flex flex-col"
+                className="absolute inset-0 z-30 p-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))] bg-[var(--bg-color)] flex flex-col transform-gpu will-change-[transform,opacity]"
               >
                 {/* Header bar: Icon-only Minimize button, plenty of breathing room */}
                 <div className="flex items-center justify-between pb-3 border-b border-[var(--border-color)]/60 shrink-0">
@@ -1381,36 +1343,41 @@ export const NotesPanel = () => {
                         <span className="hidden sm:inline">Локация</span>
                       </button>
                       
-                      {showLocationMenu && (
-                        <>
-                          <div className="fixed inset-0 z-40" onClick={() => setShowLocationMenu(false)} />
-                          <div className="absolute bottom-full left-0 mb-2 w-48 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl shadow-lg z-50 overflow-hidden flex flex-col py-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setShowLocationMenu(false);
-                                handleAttachLocation();
-                              }}
-                              className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors text-left"
+                      <AnimatePresence>
+                        {showLocationMenu && (
+                          <>
+                            <div className="fixed inset-0 z-40" onClick={() => setShowLocationMenu(false)} />
+                            <motion.div
+                              {...popoverBottom}
+                              className="absolute bottom-full left-0 mb-2 w-48 transform-gpu will-change-[transform,opacity] bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl shadow-lg z-50 overflow-hidden flex flex-col py-1"
                             >
-                              <MapPin className="w-4 h-4 text-[var(--text-muted)]" />
-                              <span>Я здесь</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => { 
-                                setShowLocationMenu(false);
-                                setIsSelectingLocation(true); 
-                                setActivePanel('map'); 
-                              }}
-                              className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors text-left"
-                            >
-                              <MapIcon className="w-4 h-4 text-[var(--text-muted)]" />
-                              <span>Выбрать на карте</span>
-                            </button>
-                          </div>
-                        </>
-                      )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowLocationMenu(false);
+                                  handleAttachLocation();
+                                }}
+                                className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors text-left"
+                              >
+                                <MapPin className="w-4 h-4 text-[var(--text-muted)]" />
+                                <span>Я здесь</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => { 
+                                  setShowLocationMenu(false);
+                                  setIsSelectingLocation(true); 
+                                  setActivePanel('map'); 
+                                }}
+                                className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors text-left"
+                              >
+                                <MapIcon className="w-4 h-4 text-[var(--text-muted)]" />
+                                <span>Выбрать на карте</span>
+                              </button>
+                            </motion.div>
+                          </>
+                        )}
+                      </AnimatePresence>
                     </div>
                   </div>
 
@@ -1441,13 +1408,12 @@ export const NotesPanel = () => {
       </AnimatePresence>
 
       {/* Lightbox for images */}
-      {lightboxImage && (
-        <ImageLightbox
-          src={lightboxImage}
-          alt="Фото из заметки"
-          onClose={() => setLightboxImage(null)}
-        />
-      )}
+      <ImageLightbox
+        isOpen={!!lightboxImage}
+        src={lightboxImage || ''}
+        alt="Фото из заметки"
+        onClose={() => setLightboxImage(null)}
+      />
 
       {/* Delete Confirmation Modal */}
       <ConfirmDialog
@@ -1456,15 +1422,14 @@ export const NotesPanel = () => {
         description={
           noteToDelete?.text || (noteToDelete?.attachments?.length ? 'Заметка с прикрепленными файлами' : 'Заметка будет удалена безвозвратно.')
         }
-        confirmLabel="Удалить"
-        cancelLabel="Отмена"
-        isDestructive={true}
+        confirmText="Удалить"
+        cancelText="Отмена"
+        variant="danger"
         onClose={() => setNoteToDelete(null)}
         onConfirm={async () => {
           if (!noteToDelete) return;
           vibrate([10, 30, 10]);
           const id = noteToDelete.id;
-          setNoteToDelete(null);
           try {
             await deleteNote(id);
             showToast("Заметка удалена");

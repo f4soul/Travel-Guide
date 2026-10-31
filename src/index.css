@@ -60,26 +60,55 @@
     scrollbar-width: none;
     -ms-overflow-style: none;
     background-color: var(--bg-color);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
 
   body {
     margin: 0;
     padding: 0;
     font-family: var(--font-main);
+    font-optical-sizing: auto;
+    font-synthesis: none;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     background-color: var(--bg-color);
     color: var(--text-color);
     line-height: 1.6;
     overflow-x: hidden;
     width: 100%;
     position: relative;
+    /* На стандартных 1x экранах в светлой теме сохраняем субпиксельное сглаживание (ClearType) для максимальной резкости */
+    -webkit-font-smoothing: subpixel-antialiased;
+    -moz-osx-font-smoothing: auto;
+    text-rendering: optimizeLegibility;
     transition: background-color 200ms var(--easing-standard), color 200ms var(--easing-standard);
   }
+
+  /* В тёмной теме и на экранах высокой плотности (Retina / HiDPI >= 2x) включаем grayscale-антиалиасинг против ореолов */
+  [data-theme="dark"] body,
+  .dark body {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  @media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi) {
+    body {
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+  }
+
+  .font-serif {
+    font-optical-sizing: auto;
+  }
+
   body.disable-transitions * {
     transition: none !important;
   }
 
   input, button, textarea, select {
     font-family: var(--font-main);
+    font-optical-sizing: auto;
   }
 
   ::-webkit-scrollbar {
@@ -115,7 +144,7 @@
     margin-top: 0.5em;
     margin-bottom: 0.75em;
     position: relative;
-    padding-right: 92px; /* Space for actions and minimap clearance */
+    padding-right: 64px; /* Compact space for lightweight borderless actions */
     color: var(--text-color);
     hyphens: none;
     -webkit-hyphens: none;
@@ -163,6 +192,7 @@
     line-height: 1.4;
     margin-top: 1.25em;
     margin-bottom: 0.5em;
+    padding-right: 16px;
   }
   .markdown-body p, .markdown-body ul, .markdown-body ol { 
     margin-bottom: 1.25em; 
@@ -283,65 +313,67 @@
     margin-bottom: 1.5em;
   }
 
-  /* Header Actions (Bookmark/Note buttons inside content) */
+  /* Header Actions (Lightweight Bookmark/Note buttons inside content) */
   .header-actions {
       position: absolute;
-      right: 18px;
+      right: 8px;
       top: 50%;
       transform: translateY(-50%);
       display: flex;
-      gap: 8px;
+      align-items: center;
+      gap: 2px;
       z-index: 10;
   }
   .markdown-body h1 .header-actions {
-      top: calc(50% - 8px); /* adjust for padding-bottom: 16px */
+      top: calc(50% - 6px); /* adjust for padding-bottom: 12px */
   }
   .action-btn {
       position: relative;
-      background: var(--bg-color);
-      border: 1px solid var(--border-color);
+      background: transparent;
+      border: 1px solid transparent;
       border-radius: 8px;
-      width: 36px;
-      height: 36px;
+      width: 30px;
+      height: 30px;
       display: flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
       color: var(--text-muted);
+      opacity: 0.55;
       transition: all 200ms var(--easing-standard);
-      box-shadow: 0 1px 2px rgba(0,0,0,0.05);
       flex-shrink: 0;
   }
   .action-btn:active { transform: scale(0.92); }
-  .action-btn:hover { border-color: var(--accent-color); color: var(--accent-color); }
+  .action-btn:hover { background: var(--highlight-bg); color: var(--accent-color); opacity: 1; }
   /* Intentional exception from --easing-standard: spring physics for bookmark save feedback */
+  .btn-bookmark.active-bookmark { opacity: 1; }
   .btn-bookmark.active-bookmark svg { transform: scale(1.1); transition: transform 200ms cubic-bezier(0.175, 0.885, 0.32, 1.275); }
   .action-btn.active-bookmark svg { fill: var(--accent-gold); color: var(--accent-gold); }
-  .action-btn.active-note { border-color: var(--accent-color); background: var(--highlight-bg); color: var(--accent-color); }
+  .action-btn.active-note { opacity: 1; background: var(--highlight-bg); color: var(--accent-color); }
   .action-btn.active-note svg { stroke: var(--accent-color); }
   .note-count-badge {
       position: absolute;
-      top: -8px;
-      right: -8px;
+      top: -4px;
+      right: -4px;
       background: var(--accent-color);
       color: #ffffff;
       font-family: var(--font-main);
       font-style: normal;
-      font-size: 12px;
+      font-size: 10px;
       font-weight: 700;
-      height: 22px;
-      min-width: 22px;
-      padding: 0 6px;
-      border-radius: 11px;
+      height: 18px;
+      min-width: 18px;
+      padding: 0 4px;
+      border-radius: 9px;
       display: flex;
       align-items: center;
       justify-content: center;
       line-height: 0;
       border: 2px solid var(--bg-color);
       box-sizing: border-box;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+      box-shadow: 0 1px 2px rgba(0,0,0,0.12);
   }
-  .action-btn svg { width: 18px; height: 18px; }
+  .action-btn svg { width: 17px; height: 17px; }
 
   /* Search Highlight Flash Animation */
   @keyframes searchFlash {
@@ -369,9 +401,19 @@
     border-radius: 32px 32px 0 0;
     box-shadow: 0 -5px 25px rgba(0, 0, 0, 0.15);
     transform: translate3d(0, 100%, 0);
-    transition: transform 300ms var(--easing-standard);
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 300ms var(--easing-standard), visibility 0s linear 300ms;
   }
-  .side-panel.is-open { transform: translate3d(0, 0, 0); }
+  .side-panel.is-open {
+    transform: translate3d(0, 0, 0);
+    visibility: visible;
+    pointer-events: auto;
+    transition: transform 300ms var(--easing-standard), visibility 0s linear 0s;
+  }
+  .side-panel.is-dragging {
+    transition: none !important;
+  }
 
   @media (max-width: 767px) {
     .side-panel.keyboard-open {
@@ -400,31 +442,39 @@
     }
   }
 
-  /* Minimap (Mobile-first: narrow 14px rail with pan-y touch-action so taps don't jump) */
+  /* Minimap */
   .minimap {
       position: fixed;
       top: calc(var(--header-height) + 8px);
       bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 8px);
       right: 0;
-      width: 14px;
+      width: 30px;
       z-index: 85;
       cursor: pointer;
       border-radius: 4px;
       opacity: 0;
+      pointer-events: none;
       background-color: transparent;
       user-select: none;
       -webkit-user-select: none;
-      touch-action: pan-y;
+      touch-action: none;
       transition: opacity 200ms var(--easing-standard);
   }
   .minimap.visible {
-      opacity: 0.7;
+      opacity: 1;
+  }
+  /* Невидимая рельса (opacity:0 после авто-скрытия) не должна ловить тач/клики:
+     без этого прозрачная полоса вдоль правого края перехватывает касания при чтении
+     и дёргает скролл документа (touch-action: none остаётся активным). */
+  .minimap.visible,
+  .minimap.active {
+      pointer-events: auto;
   }
   
   .minimap-track {
       position: absolute;
       right: 2px;
-      width: 4px;
+      width: 6px;
       top: 0;
       bottom: 0;
       border-radius: 4px;
@@ -436,7 +486,7 @@
       background: var(--border-color);
   }
   .minimap.active .minimap-track {
-      width: 6px;
+      width: 12px;
       right: 2px;
       opacity: 1;
       background: var(--surface-color);
@@ -516,6 +566,7 @@
       visibility: visible;
   }
 
+
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
       scroll-behavior: auto !important;
@@ -525,18 +576,26 @@
     }
   }
 
-  /* Custom scrollbar for panels */
-  .panel-content-scroll {
-      scrollbar-width: thin;
-      scrollbar-color: var(--text-muted) transparent;
-  }
+  /* Custom scrollbar for panels (sleek track without OS arrow buttons) */
   .panel-content-scroll::-webkit-scrollbar {
-      width: 6px;
+      width: 4px;
+      height: 4px;
       display: block;
   }
+  .panel-content-scroll::-webkit-scrollbar-track {
+      background: transparent;
+  }
   .panel-content-scroll::-webkit-scrollbar-thumb {
-      background: var(--text-muted);
-      border-radius: 3px;
+      background: color-mix(in srgb, var(--text-muted) 32%, transparent);
+      border-radius: 9999px;
+  }
+  .panel-content-scroll:hover::-webkit-scrollbar-thumb {
+      background: color-mix(in srgb, var(--text-muted) 55%, transparent);
+  }
+  .panel-content-scroll::-webkit-scrollbar-button {
+      display: none;
+      width: 0;
+      height: 0;
   }
 
   
@@ -556,11 +615,12 @@
   /* --- Consolidated Mobile Overrides --- */
   @media (max-width: 480px) {
     .header-actions {
-      gap: 6px;
+      right: 4px;
+      gap: 2px;
     }
     .action-btn {
-      width: 32px;
-      height: 32px;
+      width: 28px;
+      height: 28px;
     }
     .action-btn svg {
       width: 16px;
@@ -595,46 +655,64 @@
       border-right: 1px solid var(--border-color);
       box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
       transform: translate3d(-100%, 0, 0);
-      transition: transform 350ms cubic-bezier(0.16, 1, 0.3, 1);
+      visibility: hidden;
+      pointer-events: none;
+      transition: transform 350ms cubic-bezier(0.16, 1, 0.3, 1), width 300ms cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 350ms;
     }
     .side-panel.is-open {
       transform: translate3d(0, 0, 0);
+      visibility: visible;
+      pointer-events: auto;
+      transition: transform 350ms cubic-bezier(0.16, 1, 0.3, 1), width 300ms cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 0s;
+    }
+    .side-panel.is-map.is-map-expanded {
+      width: min(600px, calc(100vw - var(--sidebar-width, 100px) - 24px));
     }
 
     .minimap {
-      width: 30px;
-      touch-action: none;
-      opacity: 0;
+      /* Хит-зона шире визуала: сам трек/риски остаются 12px у правого края */
+      width: 20px;
+      bottom: 76px;
+      opacity: 0.6;
+      background: transparent;
+      border: none;
+      box-shadow: none;
     }
     .minimap.visible {
+      opacity: 0.6;
+    }
+    .minimap:hover, .minimap.active {
+      width: 20px;
       opacity: 1;
+      background: transparent;
+      box-shadow: none;
+      border: none;
+    }
+    .minimap-marker {
+      left: 0;
+      width: 100%;
     }
     .minimap-track {
       position: absolute;
-      right: 2px;
-      width: 6px;
-      top: 0;
-      bottom: 0;
-      border-radius: 4px;
-      opacity: 0.6;
-      background: var(--border-color);
+      top: 0; left: auto; right: 0; bottom: 0;
+      width: 12px;
+      border-radius: inherit;
+      background: transparent;
+      opacity: 1;
+      border: none;
+      box-shadow: none;
     }
     .minimap.active .minimap-track {
       width: 12px;
-      right: 2px;
+      right: 0;
+      background: transparent;
+      border: none;
+      box-shadow: none;
       opacity: 1;
-      background: var(--surface-color);
-      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-      border: 1px solid var(--border-color);
     }
-    .minimap-marker {
-      position: absolute;
-      left: 20%;
-      width: 60%;
-    }
-    .minimap.active .minimap-marker {
-      left: 10%;
-      width: 80%;
+    .minimap:hover .minimap-viewport, .minimap.active .minimap-viewport {
+      background: var(--accent-color);
+      opacity: 0.3;
     }
   }
 
@@ -677,8 +755,26 @@
   }
 
   @media (min-width: 1024px) {
+    .guide-main-content {
+      transition: padding-left 300ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
     .guide-main-content.panel-open {
       padding-left: calc(var(--sidebar-width, 100px) + var(--side-panel-width, 360px));
+    }
+    .guide-main-content.panel-open.map-expanded {
+      padding-left: calc(var(--sidebar-width, 100px) + min(600px, 48vw));
+    }
+    .side-panel.is-map.is-map-expanded {
+      width: min(600px, 48vw);
+    }
+  }
+
+  @media (min-width: 1400px) {
+    .guide-main-content.panel-open.map-expanded {
+      padding-left: calc(var(--sidebar-width, 100px) + min(680px, 48vw));
+    }
+    .side-panel.is-map.is-map-expanded {
+      width: min(680px, 48vw);
     }
   }
 }
@@ -757,32 +853,45 @@
 /* Mobile Modal Scroll Lock */
 body.mobile-modal-open {
   overscroll-behavior: none;
-  touch-action: none;
   -webkit-overflow-scrolling: auto;
 }
 .side-panel {
   overscroll-behavior: none;
-  touch-action: pan-y;
+  touch-action: pan-x pan-y;
 }
 .panel-content-scroll {
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  touch-action: pan-y;
+  touch-action: pan-x pan-y;
 }
 
-/* Google Maps & Leaflet: Keep attributions and logos flush at the bottom edge of the map container */
+/* Google Maps & Leaflet: Respect mobile safe-area-inset-bottom and keep bottom labels clean */
 .leaflet-bottom {
-  bottom: 0 !important;
+  bottom: env(safe-area-inset-bottom, 0px) !important;
 }
 
 .gm-style-cc {
-  margin-bottom: 0 !important;
+  margin-bottom: env(safe-area-inset-bottom, 0px) !important;
+  opacity: 0.55;
+  transition: opacity 150ms ease;
+}
+.gm-style-cc:hover {
+  opacity: 0.85;
+}
+/* Hide redundant Terms of Use and Report Error links to declutter narrow mobile/sidebar maps */
+.gm-style-cc a[href*="help.google.com"],
+.gm-style-cc a[href*="maps.google.com/help"],
+.gm-style-cc a[href*="intl"][href*="terms"],
+.gm-style .gmnoprint[style*="z-index: 1000001"] {
+  display: none !important;
 }
 .gm-style a[href^="https://maps.google.com/maps"],
 .gm-style a[href^="https://www.google.com/maps"],
 .gm-style > div:nth-child(2) > a {
   display: block !important;
   transform: none !important;
+  margin-bottom: env(safe-area-inset-bottom, 0px) !important;
+  opacity: 0.7;
 }
 
 /* Hide native clear buttons on search inputs —
@@ -834,4 +943,19 @@ input[type="search"]::-ms-reveal {
   transform-origin: 50% 50%;
   animation: compassClickPhysics 1.6s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
   will-change: transform;
+}
+
+/* =============================================================
+   Библиотека «Паспорт 2.0»: поездной акцент как токен темы.
+   Карточка задаёт --trip-accent / --trip-accent-dark инлайном;
+   --ta/--tad резолвятся по теме: в светлой — светлая пара,
+   в тёмной — осветлённая (иначе #c1440e гаснет на тёмном фоне).
+   ============================================================= */
+.lib-accent {
+  --ta: var(--trip-accent, var(--accent-color));
+  --tad: var(--trip-accent, var(--accent-color));
+}
+.dark .lib-accent {
+  --ta: var(--trip-accent-dark, var(--accent-color));
+  --tad: var(--trip-accent-dark, var(--accent-color));
 }

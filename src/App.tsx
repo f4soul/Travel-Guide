@@ -48,6 +48,8 @@ import { useIsDesktop } from './hooks/useIsDesktop';
 import { useLayoutScrollAnchor } from './hooks/useLayoutScrollAnchor';
 
 import { motion, AnimatePresence } from 'framer-motion';
+import { backdropFade, bannerTop, screenOverlay, panelSectionFade } from './lib/motionPresets';
+import { extractTripInfo, getCachedTripInfo, cacheTripInfo, setCachedOfflineReady } from './lib/tripInfo';
 
 const PANEL_TITLES: Record<NonNullable<PanelType>, string> = {
   toc: 'Оглавление',
@@ -100,6 +102,7 @@ function App() {
   const { isAuthReady, setAuthReady, setUserUid, libraryCode, setLibraryCode, tripCode, userName, userUid, guideRefreshTrigger } = useAppStore();
   const activePanel = useUiStore((s) => s.activePanel);
   const activeNoteSection = useUiStore((s) => s.activeNoteSection);
+  const isMapExpanded = useUiStore((s) => s.isMapExpanded);
   const showLibrary = useUiStore((s) => s.showLibrary);
   const setShowLibrary = useUiStore((s) => s.setShowLibrary);
   const [hasMapBeenOpened, setHasMapBeenOpened] = useState(false);
@@ -659,13 +662,17 @@ function App() {
     const loadContent = async () => {
       setGuideLoadError(false);
 
-      // 1. Fast path: load cached guide if available (offline-first)
+        // 1. Fast path: load cached guide if available (offline-first)
       let cached: string | null = null;
       try {
         cached = await getCachedGuide(tripCode);
         if (!isCancelled && cached) {
           setGuideContent(cached);
           setIsLoadingGuide(false);
+          setCachedOfflineReady(tripCode, true);
+          if (!getCachedTripInfo(tripCode)) {
+            cacheTripInfo(tripCode, extractTripInfo(cached));
+          }
         } else if (!isCancelled) {
           setIsLoadingGuide(true);
         }
@@ -684,6 +691,8 @@ function App() {
           }
           setGuideContent(remoteContent);
           await setCachedGuide(tripCode, remoteContent);
+          setCachedOfflineReady(tripCode, true);
+          cacheTripInfo(tripCode, extractTripInfo(remoteContent));
         } else if (!cached) {
           throw new Error('Guide content not found in database');
         }
@@ -704,6 +713,21 @@ function App() {
       isCancelled = true;
     };
   }, [isAuthReady, tripCode, fetchGuideContent, guideRefreshTrigger]);
+
+  // Фоновый прогрев кэша метаданных поездок (tripInfoCache), чтобы первый переход
+  // в «Библиотеку» рендерил карточки сразу в целевых секциях без перескока.
+  useEffect(() => {
+    if (libraryTrips.length === 0) return;
+    libraryTrips.forEach((t) => {
+      const code = t.tripCode;
+      getCachedGuide(code).then((md) => {
+        setCachedOfflineReady(code, !!md);
+        if (md && !getCachedTripInfo(code)) {
+          cacheTripInfo(code, extractTripInfo(md));
+        }
+      }).catch(() => {});
+    });
+  }, [libraryTrips]);
 
   // Prefetch dynamic chunks: immediately prefetch the library chunk, and defer heavier panels
   useEffect(() => {
@@ -726,11 +750,8 @@ function App() {
         {!isAuthReady ? (
           <motion.div 
             key="loader"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="min-h-[100dvh] flex flex-col items-center justify-center bg-[var(--bg-color)] text-[var(--text-color)] p-6 z-10"
+            {...backdropFade}
+            className="min-h-[100dvh] flex flex-col items-center justify-center bg-[var(--bg-color)] text-[var(--text-color)] p-6 z-10 transform-gpu will-change-[transform,opacity]"
           >
             <CompassLoader size="lg" className="mb-4" />
             <p className="text-[var(--text-muted)] font-medium">Синхронизация…</p>
@@ -738,11 +759,8 @@ function App() {
         ) : libraryCode && !tripCode ? (
           <motion.div
             key="library-standalone"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="min-h-[100dvh] bg-[var(--bg-color)] z-10"
+            {...backdropFade}
+            className="min-h-[100dvh] bg-[var(--bg-color)] z-10 transform-gpu"
           >
             <ErrorBoundary>
               <Suspense fallback={<div className="min-h-[100dvh] flex items-center justify-center bg-[var(--bg-color)]"><CompassLoader size="lg" /></div>}>
@@ -764,16 +782,26 @@ function App() {
                 <SidePanel title={activePanel ? PANEL_TITLES[activePanel] : ''}>
                   <ErrorBoundary>
                     <Suspense fallback={<div className="flex-1 flex items-center justify-center bg-[var(--bg-color)] h-full"><CompassLoader size="md" /></div>}>
-                      {displayPanel === 'toc' && <TocPanel />}
-                      {displayPanel === 'search' && <SearchPanel />}
-                      {displayPanel === 'bookmarks' && <BookmarksPanel />}
-                      {displayPanel === "notes" && <NotesPanel />}
+                      <AnimatePresence mode="wait" initial={false}>
+                        {displayPanel && displayPanel !== 'map' && (
+                          <motion.div
+                            key={displayPanel}
+                            {...panelSectionFade}
+                            className="flex-1 flex flex-col min-h-0 overflow-hidden"
+                          >
+                            {displayPanel === 'toc' && <TocPanel />}
+                            {displayPanel === 'search' && <SearchPanel />}
+                            {displayPanel === 'bookmarks' && <BookmarksPanel />}
+                            {displayPanel === 'notes' && <NotesPanel />}
+                            {displayPanel === 'weather' && <WeatherPanel />}
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
                       {hasMapBeenOpened && (
                         <div style={{ display: displayPanel === "map" ? 'flex' : 'none', flex: 1, minHeight: 0 }}>
                           <MapPanel />
                         </div>
                       )}
-                      {displayPanel === "weather" && <WeatherPanel />}
                     </Suspense>
                   </ErrorBoundary>
                 </SidePanel>
@@ -781,7 +809,7 @@ function App() {
             )}
             <main 
               style={{ paddingTop: tripCode ? 'var(--header-height)' : 0 }} 
-              className={tripCode ? `guide-main-content ${activePanel !== null ? 'panel-open' : ''}` : 'w-full max-w-full relative'}
+              className={tripCode ? `guide-main-content ${activePanel !== null ? 'panel-open' : ''} ${activePanel === 'map' && isMapExpanded ? 'map-expanded' : ''}` : 'w-full max-w-full relative'}
             >
               {/* Floating Update Notification (two-level spring architecture) */}
               <div className="fixed top-[calc(4.75rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-[350] pointer-events-none flex justify-center w-full max-w-md sm:max-w-lg px-3 sm:px-4">
@@ -789,10 +817,7 @@ function App() {
                   {updateAvailable && (
                     <motion.div
                       layout="position"
-                      initial={{ opacity: 0, y: -24, scale: 0.95 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: -16, scale: 0.95, transition: { duration: 0.18, ease: "easeInOut" } }}
-                      transition={{ type: "spring", stiffness: 450, damping: 32, mass: 0.8 }}
+                      {...bannerTop}
                       className="pointer-events-auto isolate transform-gpu will-change-[transform,opacity] bg-[var(--surface-color)] border border-[var(--accent-color)]/40 text-[var(--text-color)] px-3 sm:px-4 py-2.5 sm:py-3 rounded-2xl shadow-xl flex items-center justify-between gap-2 sm:gap-4 w-full"
                     >
                       <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0">
@@ -858,11 +883,8 @@ function App() {
               {showLibrary && tripCode && (
                 <motion.div
                   key="library-overlay"
-                  initial={{ opacity: 0, y: 14 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: 14 }}
-                  transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                  className="fixed inset-0 z-[250] bg-[var(--bg-color)] overflow-y-auto"
+                  {...screenOverlay}
+                  className="fixed inset-0 z-[250] bg-[var(--bg-color)] overflow-y-auto transform-gpu"
                 >
                   <ErrorBoundary>
                     <Suspense fallback={<div className="min-h-screen bg-[var(--bg-color)]" />}>

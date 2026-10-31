@@ -31,7 +31,9 @@ interface UiState {
   headers: HeaderItem[];
   activeSectionId: string | null;
   minimapRightOffset: number;
+  isMobileScrubbing: boolean;
   isSelectingLocation: boolean;
+  isMapExpanded: boolean;
   pendingNoteLocation: { lat: number, lng: number, name?: string } | null;
   notesSortOrder: 'guide' | 'recent';
   notesSectionsCount: number;
@@ -46,7 +48,10 @@ interface UiState {
   setHeaders: (headers: HeaderItem[]) => void;
   setActiveSectionId: (id: string | null) => void;
   setMinimapRightOffset: (offset: number) => void;
+  setIsMobileScrubbing: (val: boolean) => void;
   setIsSelectingLocation: (val: boolean) => void;
+  setIsMapExpanded: (val: boolean) => void;
+  toggleMapExpanded: () => void;
   setPendingNoteLocation: (location: { lat: number, lng: number, name?: string } | null) => void;
 }
 
@@ -57,12 +62,14 @@ export const useUiStore = create<UiState>((set) => ({
   headers: [],
   activeSectionId: null,
   minimapRightOffset: 24,
+  isMobileScrubbing: false,
   isSelectingLocation: false,
+  isMapExpanded: false,
   pendingNoteLocation: null,
   notesSortOrder: 'guide',
   notesSectionsCount: 0,
   setShowLibrary: (show) => set({ showLibrary: show }),
-  setActivePanel: (panel) => set({ activePanel: panel }),
+  setActivePanel: (panel: PanelType) => set({ activePanel: panel }),
   setActiveNoteSection: (section) => set({ activeNoteSection: section }),
   setNotesSortOrder: (order) => set({ notesSortOrder: order }),
   setNotesSectionsCount: (count) => set({ notesSectionsCount: count }),
@@ -88,7 +95,10 @@ export const useUiStore = create<UiState>((set) => ({
   setHeaders: (headers) => set({ headers }),
   setActiveSectionId: (id) => set({ activeSectionId: id }),
   setMinimapRightOffset: (offset) => set({ minimapRightOffset: offset }),
+  setIsMobileScrubbing: (val) => set({ isMobileScrubbing: val }),
   setIsSelectingLocation: (val) => set({ isSelectingLocation: val }),
+  setIsMapExpanded: (val) => set({ isMapExpanded: val }),
+  toggleMapExpanded: () => set((s) => ({ isMapExpanded: !s.isMapExpanded })),
   setPendingNoteLocation: (location) => set({ pendingNoteLocation: location }),
 }));
 

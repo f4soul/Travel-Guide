@@ -23,7 +23,7 @@ export const UserNamePromptModal: React.FC = () => {
     <button
       type="submit"
       disabled={!name.trim() || loading}
-      className="w-full py-3 bg-[var(--accent-color)] text-white font-medium rounded-xl flex items-center justify-center gap-2 hover:opacity-90 active:scale-95 disabled:opacity-50 transition-all cursor-pointer border-none shadow-sm"
+      className="w-full h-[42px] px-5 bg-[var(--accent-color)] text-white font-semibold rounded-xl flex items-center justify-center gap-2 hover:opacity-90 active:scale-95 disabled:opacity-50 transition-[opacity,transform] cursor-pointer border-none shadow-sm text-sm"
     >
       {loading ? (
         <>
@@ -52,12 +52,12 @@ export const UserNamePromptModal: React.FC = () => {
       footer={footerActions}
       onSubmit={handleSubmit}
     >
-      <div className="flex flex-col gap-4">
-        <p className="text-sm text-[var(--text-muted)] leading-relaxed">
+      <div className="flex flex-col gap-3.5">
+        <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed">
           Вы зашли с нового устройства. Введите ваше имя, чтобы привязать авторство заметок и комфортно работать вместе с попутчиками.
         </p>
         <div>
-          <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2">
+          <label className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
             Ваше имя
           </label>
           <input
@@ -70,7 +70,7 @@ export const UserNamePromptModal: React.FC = () => {
             autoCapitalize="words"
             autoComplete="name"
             enterKeyHint="done"
-            className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl px-4 py-3 text-[var(--text-color)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-color)] transition-colors"
+            className="w-full h-[42px] bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl px-3.5 text-sm text-[var(--text-color)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-color)] transition-colors box-border"
           />
         </div>
       </div>

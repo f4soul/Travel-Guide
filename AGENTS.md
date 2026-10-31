@@ -1,119 +1,100 @@
 # Инструкции для ИИ-агентов (AGENTS.md)
 
-Обязательное руководство для моделей и разработчиков перед внесением изменений.
+Обязательное руководство для моделей и разработчиков перед внесением изменений (строгий лимит размера файла: ≤ 14 КБ).
 
 ## О проекте
 **"Nomadic"** — PWA-платформа для самостоятельных путешественников с совместным чтением путеводителей (Markdown), созданием заметок и закладок в реальном времени.
 
 **Стек технологий:**
 - **React 19** + **Vite** + **TypeScript**
-- **Framer Motion** (`framer-motion`) — физические пружинные анимации, плавающие элементы, модальные оверлеи.
-- **Tailwind CSS** (v4) с нативными CSS-переменными для динамической темы (светлая/тёмная).
+- **Framer Motion** (`framer-motion`) — пружинные анимации, плавающие элементы, модальные оверлеи.
+- **Tailwind CSS** (v4) с CSS-переменными для динамической темы (светлая/тёмная).
 - **Zustand** — стейт-менеджмент (`useAppStore`, `useDataStore`, `useUiStore`, `useLibraryStore`).
-- **Firebase** (Firestore + Anonymous Auth) — база данных и авторизация.
+- **Firebase** (Firestore + Anonymous Auth) — БД и авторизация.
 - **Marked + DOMPurify + html-react-parser** — безопасный рендеринг Markdown (`trips/{tripCode}/guideContent`).
-- **Vite PWA Plugin** — офлайн-режим и манифест.
-- **lucide-react** — иконки.
+- **Vite PWA Plugin** — офлайн-режим и манифест; **lucide-react** — иконки.
 
 ---
 
-## Архитектура UI-компонентов и модальных окон
+## Архитектура UI и модальных окон (Monolithic Spring Pattern)
 
-### 1. Базовый модал (`src/components/ui/Modal.tsx`)
-Все диалоги и шторки строятся на базе унифицированного компонента `Modal`:
-- **Мобильные (< 640px):** Нижняя шторка с drag-to-dismiss (`drag="y"`, `dragElastic`, drag handle) и безопасной зоной `safe-area-inset-bottom`.
-- **Десктоп (≥ 640px):** Центрированная карточка с плавной пружиной.
-- **Анимация высоты (`animateHeight`):**
-  - Панель анимирует высоту через `layout`.
-  - Все прямые дети панели (ручка, заголовок, скролл-контент, футер) обязаны иметь `layout={childLayout}` (где `childLayout = animateHeight ? ('position' as const) : undefined`), предотвращая искажения текста при трансформациях.
-- **Фокус и доступность:** Фокус по умолчанию (`initialFocusRef`) устанавливается на безопасный элемент (например, кнопку отмены), а не на деструктивное действие.
+Все модальные окна (`Modal.tsx`), диалоги (`ConfirmDialog.tsx`), системные промпты (`GeolocationPermissionPrompt.tsx`) и лайтбоксы (`ImageLightbox.tsx`) следуют **Monolithic Spring Pattern**:
 
-### 2. Подтверждения опасных действий (`ConfirmDialog.tsx`)
-- Диалог строится через `createPortal` на `document.body`.
-- `AnimatePresence` располагается снаружи условного рендеринга `{isOpen && ...}`.
-- Фокус строго на кнопке «Отмена».
-- Закрытие по `Escape` перехватывается на фазе capture (`window.addEventListener('keydown', h, true)` с `stopPropagation()`), чтобы не закрывать фоновые панели.
-- `useScrollLock(isOpen)` блокирует фоновый скролл.
+### 1. Движок доступности (`@headlessui/react` + `framer-motion`)
+- Все модалки строятся на базе `@headlessui/react` (`Dialog`, `DialogPanel`, `DialogTitle`, `Description` с `static` и `open={isOpen}`) внутри `<AnimatePresence>`.
+- **Запрещено** использовать «сырой» `createPortal` или ручные `fixed`-оверлеи без фокус-трапа, `Escape`, `useScrollLock(isOpen)` и ARIA-атрибутов.
 
-### 3. Сегмент-контролы (`src/components/ui/SegmentedTabs.tsx`)
-- Плавное переключение через Framer Motion `layoutId` и пресет `segmentedSpring`.
-- Поддержка размеров: `size="md"` (по умолчанию) и `size="sm"`.
-- Поддержка `fullWidth` (по умолчанию `true`) и компактного режима `fullWidth={false}`.
-- Поддержка опциональных иконок `icon?: ReactNode` в `options`.
+### 2. Монолитная панель, запрет `layout` и `AnimateHeight`
+- Внутри `<DialogPanel as={Fragment}>` рендерится **ровно ОДИН корневой `<motion.div>`** (`rounded-t-[2rem] sm:rounded-[2rem]`, `max-h-[90dvh] sm:max-h-[88vh]`, `overflow-hidden`, `flex flex-col`, `antialiased`). Двойные карточки запрещены.
+- **КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО** добавлять проп `layout` на корневой `<motion.div>` модальной карточки.
+- **Двустороннее плавное изменение высоты (`src/components/ui/AnimateHeight.tsx`):**
+  - Измеряет `offsetHeight` в `useLayoutEffect` и `ResizeObserver`. Первое измерение (`prev === 'auto'`) применяется мгновенно (`duration: 0`), а пружина `modalSpring` включается (`shouldAnimateRef.current = true`) только при последующих изменениях высоты.
+  - Модалки с табами (`AddTripModal`) сбрасывают активный таб синхронно во время рендера при `isOpen: false -> true`.
+  - Переключение вкладок внутри `<AnimateHeight>` использует `<AnimatePresence mode="popLayout" initial={false}>` с чистой анимацией `opacity` (`0 -> 1 -> 0`) без `scale`.
 
-### 4. Плавающие элементы и тосты (`ToastContainer.tsx`)
-- Двухуровневая изоляция: внешний контейнер `fixed pointer-events-none` (без `transition-all` / `duration-*`) + внутренний `<motion.div layout="position">` с `pointer-events-auto`, `isolate` и `transform-gpu`.
-- `<AnimatePresence mode="popLayout">` предотвращает скачки соседних тостов при удалении.
-- Плотный фон `bg-[var(--surface-color)]` предотвращает артефакты `backdrop-blur` в движках WebKit.
+### 3. Скролл и адаптивность (Mobile Bottom Sheet ↔ Desktop Centered Card)
+- На внешнем `fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4 pointer-events-none` контейнере **запрещён** `overflow-y-auto`. Скролл делегируется внутреннему блоку (`flex-1 overflow-y-auto min-h-0 overscroll-contain`).
+- На мобильных окна открываются шторкой снизу (`items-end sm:items-center`), на десктопе — по центру. Безопасные зоны iOS: `pb-[calc(env(safe-area-inset-bottom,0px)+1.25rem)]` (без футера) и `pb-[calc(env(safe-area-inset-bottom,0px)+0.875rem)] sm:pb-4` (с футером).
 
-### 5. Пресеты анимаций (`src/lib/motionPresets.ts`)
-Все параметры анимаций (пружины, переходы модалок, списков и селектов) выносятся в единый файл пресетов. Запрещен хардкод литералов анимаций внутри разрозненных компонентов.
+### 4. Пресеты анимаций (`src/lib/motionPresets.ts`) и Retina-типографика
+Все анимации централизованы в `src/lib/motionPresets.ts` (хардкод литералов запрещён):
+- **`backdropFade`:** `opacity: 0 -> 1 -> 0` (`duration: 0.2, ease: 'easeOut'`), `backdrop-blur-sm`.
+- **`modalPanel` / `screenOverlay` / `cardItem` (без дробного `scale`):** чистая трансляция `y` + `opacity` без `scale: 0.98/0.99`, что гарантирует рендеринг глифов 1:1 без скачка хинтинга.
+- **`panelSectionFade`:** кроссфейд шапки и контента `SidePanel` (`opacity: 0 -> 1`, `y: 4 -> 0`, `160ms easeOut`).
+- **`popoverTop` / `popoverBottom` / `bannerTop` / `selectList`:** пружина `stiffness: 450–500, damping: 32–35`.
+- **Retina & HiDPI Typography Standard (`index.html` + `src/index.css`):**
+  - В `index.html` подключены вариативные Google Fonts **Inter** (`wght@400..700`) и **Literata** (`opsz,wght`).
+  - На `body` заданы `font-optical-sizing: auto; font-synthesis: none; text-rendering: optimizeLegibility;`.
+  - Сглаживание адаптивно: на 1x дисплеях в светлой теме — `subpixel-antialiased` (резкий ClearType), а на `@media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi)` и в `.dark` — `-webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;`.
+  - На статичных контейнерах с текстом (`LibraryScreen`, `TripPassportCard`, `App`) запрещено постоянно удерживать `will-change-[transform,opacity]`, чтобы GPU не превращал векторный текст в размытый битмап.
 
-### 6. Боковая панель (`SidePanel.tsx`) — шапка в токенах Modal
-- **Ручка шторки** — компактная `"mt-2 mb-1"` (неотрицательный margin-bottom, чтобы ручка высотой 4px не перекрывалась фоном).
-- **Высота шапки:** мобильная шторка — `py-1.5` (~48px), десктопный док — `md:h-[56px]`. `var(--header-height)` с `env(safe-area-inset-top)` в шапке панели запрещён: шторка стартует на 15vh, не под статус-баром.
-- **Крестик и заголовок** — те же токены, что в `Modal.tsx`: `X` = `p-2 -mr-2 rounded-xl hover:bg-[var(--highlight-bg)]`; заголовок = `text-lg` на мобиле, `md:text-[15px]` в доке.
-- **Исключение** — `is-map` шапка: полный экран, safe-area сверху сохраняется.
+### 5. Диалог подтверждения (`ConfirmDialog.tsx`) и `SegmentedTabs.tsx`
+- **`ConfirmDialog.tsx`** (`z-[600]`): монолитная карточка `max-w-sm rounded-t-[2rem] sm:rounded-[2.5rem]`, центрированный бейдж `w-12 h-12 rounded-2xl mb-4 self-center` (`'danger' | 'warning' | 'info'`), кнопки `h-[42px]`, `initialFocus={cancelButtonRef}`, защита через `useSafeModalClose`.
+- **`SegmentedTabs.tsx`:** измерение через `offsetLeft`/`offsetTop`/`offsetWidth`/`offsetHeight` с `ResizeObserver`. При маунте пилюля встаёт мгновенно (`duration: 0`), пружина `segmentedSpring` включается только при смене вкладки. Для 3+ вкладок — `flex-auto`.
 
----
+### 6. Журнальная обложка путеводителя (`TripHero.tsx`) — Editorial + Expedition
+Гибрид `01 Editorial + 02 Expedition Route`:
+1. Верхняя строка шапки: крупный заголовок **Literata** слева и календарный статус по датам (`В пути`, `Скоро`, `Завершена`) справа, с мягким радиальным свечением (`--ta`, `blur-3xl`).
+2. Формула масштаба на всю ширину (`formatTripDates · N дней · M точек маршрута`).
+3. Связанный трек маршрута с узлами этапов (`01 · Старт`, `02..N`, `Финиш`), единым выравниванием по базовой линии (`items-baseline` с точками `w-2 h-2 self-center`) и соединительной линией на `sm:`.
+4. Однострочный заземлённый футер (`bg-[var(--highlight-bg)]/55`, `flex-nowrap`): время чтения `~N мин`, трек прогресса с `%` и акцентная пилюля «Продолжить с N% →».
 
-## Адаптивность и лейаут
+### 7. Рельса-навигатор (`MiniMap.tsx`)
+- В `opacity: 0` имеет `pointer-events: none`; интерактив только у `.visible` / `.active`.
+- На `< 768px` скраббинг через пилюлю `% ⇅`; на десктопе клик по маркеру вызывает `vibrate(8)` + `scrollToAndHighlight(id, 120)`.
+- Прогресс обновляется через `transform: scaleX()` с `origin-left` без `transition`.
 
-### 1. Адаптивная ширина боковой панели (`SidePanel.tsx`)
-| Тип устройства | Медиа-запрос | Ширина панели (`--side-panel-width`) | Сдвиг контента (`.panel-open`) | Поведение |
-|---|---|---|---|---|
-| **Мобильные (< 768px)** | `< 768px` | `100vw` | `0` | Нижняя шторка / оверлей снизу |
-| **Планшеты в портрете** | `768px - 1023px` | `360px` | `0` | Боковой оверлей слева |
-| **Планшеты в альбоме / iPad Pro 11"** | `1024px - 1399px` или `(pointer: coarse)` | **360px** | **460px** (`100px` навигация + `360px` панель) | **Push-лейаут** |
-| **Десктопные ПК** | `≥ 1400px` и `(hover: hover) and (pointer: fine)` | **420px** | **520px** (`100px` навигация + `420px` панель) | **Push-лейаут** |
-
-Сдвиг контента рассчитывается строго динамически через CSS-переменные:
-`padding-left: calc(var(--sidebar-width, 100px) + var(--side-panel-width, 360px));`. Хардкод отступов в Tailwind-классах запрещен.
-
-### 2. Чипы фильтрации заметок (`NotesPanel.tsx`)
-- Внутренний контейнер чипов имеет `px-4 min-w-max`, внешний скролл-контейнер — `px-0` (исключает залипание крайних чипов).
-- Поддерживается горизонтальный скролл колесом мыши (`onWheel`), свайпы (`overscroll-x-contain`, `touch-pan-x`) и тактильный отклик `vibrate(8)`.
+### 8. Боковая панель (`SidePanel.tsx`), Карта (`MapPanel.tsx`) и навигация (`BottomNav.tsx`)
+- **Ширина `SidePanel`:** `< 768px` — `100vw` (шторка снизу, для карты `.is-map` — `100dvh`); `768–1023px` — `360px` (оверлей); `1024–1399px` — `360px` (push `460px`); `≥ 1400px` — `420px` (push `520px`). В разделе «Карта» на `≥ 768px` доступна кнопка расширения (`isMapExpanded`: до `min(600px..680px, 48vw)` со сдвигом `.guide-main-content.panel-open.map-expanded`).
+- **Жест `drag-to-dismiss` (`< 768px`):** свайп вниз за `.mobile-pull-bar` и шапку смещает шторку (`translate3d`, `.is-dragging`) и при `> 72px` или `> 0.55 px/ms` закрывает панель.
+- **Кроссфейд и Карта:** шапка и контент секций сменяются через `<AnimatePresence mode="wait">` (`panelSectionFade`), а `MapPanel` остаётся смонтированным (`hasMapBeenOpened`) и включает поиск `h-[42px]`, ленту чипсов точек (`fitBounds`), кнопки `40x40px` и нативную нижнюю карточку локации (`popoverBottom`).
 
 ---
 
-## Стабильность UI и стилизация
+## Типографика, Z-Index и стандарт контролов
 
-1. **Тайловый вариант темы (Tailwind v4):**
-   В `src/index.css` сразу после `@import "tailwindcss";` задан `@custom-variant dark (&:where(.dark, .dark *));`, чтобы утилиты `dark:` следовали теме приложения, а не ОС.
-2. **Цветовой токен hover-обводки:**
-   Используется переменная `--border-hover: color-mix(in srgb, var(--accent-color) 45%, var(--border-color));` для hover-состояний интерактивных списков и карточек.
-3. **Иерархия Z-Index:**
-   - `TopNav`, `BottomNav`: `z-[100]`
-   - Оверлей `SidePanel`: `z-[210]` (мобильные)
-   - `SidePanel`: `z-[220]` (мобильные) / `z-[99]` (десктоп пуш)
-   - Тосты `ToastContainer`: `z-[350]`
-   - Модалы на базе `Modal`: `z-[500]`
-   - `ConfirmDialog` бэкдроп: `z-[9998]`, карточка: `z-[9999]`
-4. **Типографика и Safe Areas:**
-   - Основной шрифт — **Inter** (`--font-main`). Без засечек в основном интерфейсе.
-   - Учет `env(safe-area-inset-bottom)` во всех фиксированных и мобильных блоках.
-   - Виброотклик: `vibrate(8)` для табов/чипов, `vibrate([15, 50, 15])` для опасных действий.
+1. **Тема и Hover:** `@custom-variant dark (&:where(.dark, .dark *));`, `--border-hover: color-mix(in srgb, var(--accent-color) 45%, var(--border-color));`.
+2. **Иерархия Z-Index:** `TopNav`/`BottomNav` `z-[100]`, оверлей `SidePanel` `z-[210]`, `SidePanel` `z-[220]` / `z-[99]`, `LibraryScreen` overlay `z-[250]`, `ToastContainer` `z-[350]`, `Modal` `z-[500]`, `ConfirmDialog` `z-[600]`.
+3. **Шкала типографики:**
+   - **H1 Экран (`LibraryScreen`, `TopNav`):** `font-serif` (**Literata**) `font-bold tracking-tight`.
+   - **H2 Модалка (`Modal`, `ConfirmDialog`):** `text-lg sm:text-[19px] font-bold tracking-tight leading-snug text-[var(--text-color)]`.
+   - **Подзаголовок (`subtitle`):** `text-xs font-medium text-[var(--text-muted)] mt-0.5 leading-snug`.
+   - **Лейбл поля:** `text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5`.
+4. **Стандарт контролов (`h-[42px]`):** обязателен для всех инпутов, поиска, полей кода/PIN (`text-left font-mono font-semibold tracking-[0.15em] uppercase`) и кнопок в модалках (`box-border rounded-xl px-3.5 text-sm`).
 
 ---
 
-## Работа с данными (Firebase Firestore)
+## Архитектура раздела «Библиотека» и безопасность Firestore
 
-- `trips/{tripCode}/guideContent` — содержимое путеводителя (Markdown).
-- `trips/{tripCode}/notes/{noteId}` — заметки с файлами.
-- `trips/{tripCode}/bookmarks/{id}` — закладки.
-- `trips/{tripCode}/files/{fileId}` — метаданные файлов, `/chunks/{chunkId}` — фрагменты (base64).
+### 1. Мгновенная инициализация (`lib/tripInfo.ts` + `LibraryScreen.tsx`)
+- **`getTripPhase(info)`** и **`formatTripDates`** — единственные источники истины для фаз и дат.
+- **Zero-Lag Cache (`tripInfoCache` + `localStorage`):** `cacheTripInfo` сохраняет разобранные метаданные в ОЗУ и `localStorage` (`nomadic_trip_info_v1_${tripCode}`), а `App.tsx` прогревает кэш в фоне при загрузке списка поездок.
+- В `LibraryScreen.tsx` стейты `tripInfos` и `offlineReady` инициализируются **синхронно внутри `useState(() => ...)`** из `getCachedTripInfo` и `getCachedOfflineReady`, поэтому уже в **1-м кадре** карточки рендерятся в своих целевых секциях (`В пути`, `Предстоящие`, `Без дат`, `Прошедшие`) без перескока во время анимации.
 
-**Правило владения (`authorId`):**
-Любая пользовательская запись обязана содержать `authorId: auth.currentUser?.uid || null`. В `firestore.rules` чтение доступно по `tripCode`, а `update`/`delete` разрешены только автору.
+### 2. Карточка поездки (`TripPassportCard.tsx`)
+- Единый стиль с `TripHero`: статус-бейдж + индикаторы (`CloudOff`, `Lock`, `KeyRound`) сверху слева, меню `…` справа, заголовок **Literata** + формула (`даты · дн. · точки`) на всю ширину, 1-строчная связанная нить маршрута, трек прогресса с `%` и заземлённый подвал быстрых действий. Корень без `overflow-hidden` (свечение вынесено во внутренний `rounded-[inherit] overflow-hidden` слой для авто-флипа меню `…` вверх).
 
-**Ссылки и шаринг:**
-- Канонический формат: `${window.location.origin}/?join=${tripCode}`.
-- Сохранение инвайт-кода в `localStorage ('nomadic_pending_join')`.
-- Zero-wait prefetch: фоновое скачивание путеводителя в кэш IndexedDB во время онбординга.
+### 3. Данные Firestore и безопасность (`src/lib/security.ts`)
+- Пути: `trips/{tripCode}/guideContent`, `/notes/{noteId}`, `/bookmarks/{id}`, `/files/{fileId}`, `/meta/info` (`ownerUid`, `isLocked`, `hasPin`, `pinHash`).
+- Любая запись содержит `authorId: auth.currentUser?.uid || null`; изменение/удаление — только автору. Коды генерируются через `generateSecureCode(6)`.
 
-**Безопасность и доступ к поездкам (`src/lib/security.ts`):**
-- Генерация кодов: строго через `generateSecureCode(6)` (`crypto.getRandomValues`).
-- В плейсхолдерах запрещено использовать реальные коды — только нейтральные макеты `ABC123`.
-- Метаданные `trips/{tripCode}/meta/info`: фиксируют `ownerUid`, `isLocked` (закрытая поездка), `hasPin` и `pinHash`.
-- Защита от перебора кодов: клиентский rate-limiting на 3 неудачные попытки с 30-секундным cooldown.
-- Меню управления поездкой: модал `TripSecurityModal` позволяет создателю менять статус блокировки, задавать/удалять PIN, удалять участников и безопасно ротировать код.

@@ -28,6 +28,8 @@ export interface LibraryTrip {
 interface LibraryState {
   libraryTrips: LibraryTrip[];
   isLibraryLoading: boolean;
+  /** Принудительный перезапуск подписки на библиотеку (кнопка «Повторить» при медленной сети) */
+  restartLibrarySubscription: () => void;
   uploadGuideContent: (tripCode: string, markdownText: string) => Promise<void>;
   updateGuideContent: (tripCode: string, markdownText: string) => Promise<void>;
   fetchGuideContent: (tripCode: string) => Promise<string | null>;
@@ -42,6 +44,28 @@ interface LibraryState {
 let currentSubscribedLibraryCode: string | null = null;
 let unsubLibrary: (() => void) | null = null;
 const inFlightGuideFetches = new Map<string, Promise<string | null>>();
+// Получали ли мы уже непустой снапшот с сервера в текущей подписке.
+// Защита от «мигания» пустого состояния: пока сервер не прислал реальные данные,
+// пустой снапшот (лаг сети/прав) не затирает локальный персист-список.
+let hasServerSnapshot = false;
+
+/**
+ * Приводит документ снапшота к LibraryTrip с защитой от битых данных.
+ * Один документ без meta больше не роняет всю библиотеку в ErrorBoundary.
+ */
+function toSafeTrip(docData: unknown, fallbackId: string): LibraryTrip | null {
+  if (!docData || typeof docData !== 'object') return null;
+  const data = docData as Record<string, unknown>;
+  const rawMeta = data.meta;
+  const meta: TripMeta = (rawMeta && typeof rawMeta === 'object')
+    ? (rawMeta as TripMeta)
+    : {};
+  return {
+    tripCode: typeof data.tripCode === 'string' && data.tripCode ? data.tripCode : fallbackId,
+    meta,
+    addedAt: typeof data.addedAt === 'number' ? data.addedAt : 0,
+  };
+}
 
 export const useLibraryStore = create<LibraryState>()(
   persist(
@@ -224,6 +248,22 @@ export const useLibraryStore = create<LibraryState>()(
     removeTripFromLibrary: async (libraryCode: string, tripCode: string) => {
       const libraryTripRef = doc(db, 'libraries', libraryCode, 'trips', tripCode);
       await deleteDoc(libraryTripRef);
+      // Оптимистичное удаление локально: снапшот может запаздывать,
+      // а пустой ответ сервера подавляется guard-ом hasServerSnapshot.
+      set((s) => ({
+        libraryTrips: s.libraryTrips.filter((t) => t.tripCode !== tripCode)
+      }));
+    },
+
+    restartLibrarySubscription: () => {
+      const code = currentSubscribedLibraryCode;
+      if (!code) return;
+      if (unsubLibrary) {
+        unsubLibrary();
+        unsubLibrary = null;
+      }
+      currentSubscribedLibraryCode = null;
+      useLibraryStore.getState().subscribeToLibrary(code);
     },
 
     subscribeToLibrary: (libraryCode: string) => {
@@ -236,15 +276,25 @@ export const useLibraryStore = create<LibraryState>()(
         unsubLibrary = null;
       }
       currentSubscribedLibraryCode = libraryCode;
+      hasServerSnapshot = false;
 
       const q = query(collection(db, 'libraries', libraryCode, 'trips'));
       unsubLibrary = onSnapshot(q, (snapshot) => {
         const trips: LibraryTrip[] = [];
         snapshot.forEach((doc) => {
-          trips.push(doc.data() as LibraryTrip);
+          const safe = toSafeTrip(doc.data(), doc.id);
+          if (safe) trips.push(safe);
         });
         // Sort by addedAt descending
         trips.sort((a, b) => b.addedAt - a.addedAt);
+
+        // Первый пустой снапшот не должен миганием затирать локальный список:
+        // держим персист-данные, пока сервер не подтвердит реальное состояние.
+        if (trips.length === 0 && !hasServerSnapshot) {
+          set({ isLibraryLoading: false });
+          return;
+        }
+        hasServerSnapshot = true;
         set({ libraryTrips: trips, isLibraryLoading: false });
       }, (error) => {
         console.warn("Error subscribing to library:", error);

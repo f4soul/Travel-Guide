@@ -59,10 +59,10 @@ export function OSMSearchBox({ onPlaceSelect }: OSMSearchBoxProps) {
   }, []);
 
   return (
-    <div className="absolute top-4 left-1/2 -translate-x-1/2 w-[calc(100%-32px)] max-w-sm z-[1000]" ref={dropdownRef}>
-      <div className={`relative flex items-center bg-[var(--surface-color)] rounded-2xl shadow-lg border border-[var(--border-color)] overflow-hidden transition-shadow ${isFocused ? 'ring-2 ring-[var(--accent-color)]/20' : ''}`}>
-        <div className="pl-4 pr-2 text-[var(--text-muted)]">
-          {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Search className="w-5 h-5" />}
+    <div className="absolute top-3 left-3 right-3 max-w-md mx-auto z-[500] pointer-events-auto" ref={dropdownRef}>
+      <div className={`relative flex items-center h-[42px] bg-[var(--surface-color)]/95 backdrop-blur-md rounded-xl shadow-md border transition-all overflow-hidden ${isFocused ? 'border-[var(--accent-color)] ring-2 ring-[var(--accent-color)]/15' : 'border-[var(--border-color)]'}`}>
+        <div className="pl-3.5 pr-2 text-[var(--text-muted)] shrink-0 flex items-center">
+          {isLoading ? <Loader2 className="w-4 h-4 animate-spin text-[var(--accent-color)]" /> : <Search className="w-4 h-4" />}
         </div>
         <input
           type="search"
@@ -71,16 +71,18 @@ export function OSMSearchBox({ onPlaceSelect }: OSMSearchBoxProps) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onFocus={() => setIsFocused(true)}
-          placeholder="Поиск места..."
-          className="flex-1 h-12 bg-transparent text-[var(--text-color)] text-[15px] outline-none placeholder:text-[var(--text-color)]/50 w-full"
+          placeholder="Поиск места или адреса..."
+          className="flex-1 h-full bg-transparent text-[var(--text-color)] text-sm outline-none placeholder:text-[var(--text-muted)] w-full pr-2"
         />
         {query && (
           <button
+            type="button"
             onClick={() => {
               setQuery('');
               setResults([]);
             }}
-            className="p-3 text-[var(--text-muted)] hover:text-[var(--text-color)]"
+            className="px-2.5 h-full text-[var(--text-muted)] hover:text-[var(--text-color)] flex items-center justify-center cursor-pointer"
+            title="Очистить"
           >
             <X className="w-4 h-4" />
           </button>
@@ -91,11 +93,12 @@ export function OSMSearchBox({ onPlaceSelect }: OSMSearchBoxProps) {
         {isFocused && results.length > 0 && (
           <motion.div
             {...selectList}
-            className="absolute top-full left-0 right-0 mt-2 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl shadow-xl overflow-hidden max-h-[60vh] overflow-y-auto"
+            className="absolute top-full left-0 right-0 mt-1.5 transform-gpu bg-[var(--surface-color)]/98 backdrop-blur-md border border-[var(--border-color)] rounded-xl shadow-xl overflow-hidden max-h-[55vh] overflow-y-auto"
           >
             {results.map((place, idx) => (
               <button
                 key={idx}
+                type="button"
                 onClick={() => {
                   setQuery(place.display_name.split(',')[0]);
                   setIsFocused(false);
@@ -105,16 +108,16 @@ export function OSMSearchBox({ onPlaceSelect }: OSMSearchBoxProps) {
                     name: place.display_name.split(',')[0]
                   });
                 }}
-                className="w-full text-left px-4 py-3 hover:bg-[var(--highlight-bg)] border-b border-[var(--border-color)] last:border-0 flex items-start gap-3 transition-colors active:bg-[var(--border-color)]"
+                className="w-full text-left px-3.5 py-2.5 hover:bg-[var(--highlight-bg)] border-b border-[var(--border-color)]/60 last:border-0 flex items-start gap-2.5 transition-colors active:bg-[var(--border-color)] cursor-pointer"
               >
-                <div className="mt-0.5 shrink-0 w-8 h-8 rounded-full bg-[var(--highlight-bg)] flex items-center justify-center text-[var(--text-muted)]">
-                  <MapPin className="w-4 h-4" />
+                <div className="mt-0.5 shrink-0 w-7 h-7 rounded-lg bg-[var(--highlight-bg)] flex items-center justify-center text-[var(--accent-color)]">
+                  <MapPin className="w-3.5 h-3.5" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-[15px] font-medium text-[var(--text-color)] truncate">
+                  <div className="text-sm font-medium text-[var(--text-color)] truncate">
                     {place.display_name.split(',')[0]}
                   </div>
-                  <div className="text-[13px] text-[var(--text-muted)] truncate">
+                  <div className="text-xs text-[var(--text-muted)] truncate">
                     {place.display_name}
                   </div>
                 </div>

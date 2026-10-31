@@ -70,7 +70,7 @@ export const ReassignSectionModal: React.FC<ReassignSectionModalProps> = ({
         type="button"
         onClick={onClose}
         disabled={isSubmitting}
-        className="min-h-[44px] px-5 py-2.5 bg-[var(--surface-color)] text-[var(--text-color)] font-medium rounded-xl border border-[var(--border-color)] hover:bg-[var(--highlight-bg)] transition-colors cursor-pointer disabled:opacity-50 text-sm sm:text-base flex items-center justify-center"
+        className="h-[42px] px-5 bg-[var(--surface-color)] text-[var(--text-color)] font-semibold rounded-xl border border-[var(--border-color)] hover:bg-[var(--highlight-bg)] transition-colors cursor-pointer disabled:opacity-50 text-sm flex items-center justify-center"
       >
         Отмена
       </button>
@@ -78,7 +78,7 @@ export const ReassignSectionModal: React.FC<ReassignSectionModalProps> = ({
         type="button"
         disabled={!selectedHeaderId || isSubmitting}
         onClick={handleConfirm}
-        className="min-h-[44px] px-6 py-2.5 bg-[var(--accent-color)] text-white font-medium rounded-xl flex items-center justify-center gap-2 hover:opacity-90 active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-sm text-sm sm:text-base"
+        className="h-[42px] px-5 bg-[var(--accent-color)] text-white font-semibold rounded-xl flex items-center justify-center gap-2 hover:opacity-90 active:scale-95 transition-[opacity,transform] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-sm text-sm"
       >
         {isSubmitting ? 'Сохранение...' : 'Прикрепить'}
       </button>
@@ -96,7 +96,7 @@ export const ReassignSectionModal: React.FC<ReassignSectionModalProps> = ({
       icon={<BookOpen className="w-5 h-5" />}
       footer={footerActions}
     >
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3.5">
         {/* Search Box */}
         <div className="relative flex items-center">
           <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 pointer-events-none" />
@@ -105,7 +105,7 @@ export const ReassignSectionModal: React.FC<ReassignSectionModalProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Поиск по разделам путеводителя..."
-            className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl py-2.5 pl-10 pr-9 text-sm text-[var(--text-color)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-color)] transition-colors"
+            className="w-full h-[42px] bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl pl-10 pr-9 text-sm text-[var(--text-color)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-color)] transition-colors box-border"
             autoFocus
           />
           {searchQuery && (

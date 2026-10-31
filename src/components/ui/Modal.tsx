@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { Fragment } from 'react';
 import { Dialog, DialogPanel, DialogTitle } from '@headlessui/react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useScrollLock } from '../../hooks/useScrollLock';
+import { backdropFade, modalPanel } from '../../lib/motionPresets';
 
 export interface ModalProps {
   isOpen: boolean;
@@ -23,6 +24,7 @@ export interface ModalProps {
   zIndex?: string;
   headerContent?: React.ReactNode;
   onSubmit?: (e: React.FormEvent) => void;
+  /** @deprecated Используйте обертку AnimateHeight для динамического содержимого */
   animateHeight?: boolean;
 }
 
@@ -53,7 +55,6 @@ export const Modal: React.FC<ModalProps> = ({
   zIndex = 'z-[500]',
   headerContent,
   onSubmit,
-  animateHeight = false,
 }) => {
   useScrollLock(isOpen);
 
@@ -64,28 +65,23 @@ export const Modal: React.FC<ModalProps> = ({
   };
 
   const activeFooter = footer || footerContent;
-  const childLayout = animateHeight ? ('position' as const) : undefined;
 
   const content = (
     <>
-      {/* Scrollable Fields Area */}
-      <motion.div
-        layout={childLayout}
-        className={`p-6 sm:p-8 overflow-y-auto min-h-0 flex-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] ${
-          activeFooter ? '' : 'pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)] sm:pb-8'
+      {/* Внутренний контейнер со скроллом контента (скролл строго внутри карточки, никогда на внешнем flex-контейнере) */}
+      <div
+        className={`flex-1 overflow-y-auto min-h-0 px-5 py-4 sm:px-6 sm:py-5 overscroll-contain [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] ${
+          activeFooter ? '' : 'pb-[calc(env(safe-area-inset-bottom,0px)+1.25rem)] sm:pb-5'
         } ${bodyClassName}`}
       >
         {children}
-      </motion.div>
+      </div>
 
-      {/* Fixed Footer Bar with iOS Safe Area Padding and responsive mobile button placement */}
+      {/* Нижний фиксированный блок действий с учетом безопасных зон iOS */}
       {activeFooter && (
-        <motion.div
-          layout={childLayout}
-          className="shrink-0 px-5 py-3.5 sm:px-8 sm:py-5 bg-[var(--highlight-bg)] border-t border-[var(--border-color)] flex items-center justify-end gap-3 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] sm:pb-5 [&>*]:flex-1 sm:[&>*]:flex-none"
-        >
+        <div className="shrink-0 px-5 py-3.5 sm:px-6 sm:py-4 border-t border-[var(--border-color)] bg-[var(--highlight-bg)] flex items-center justify-end gap-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.875rem)] sm:pb-4 [&>*]:flex-1 sm:[&>*]:flex-none">
           {activeFooter}
-        </motion.div>
+        </div>
       )}
     </>
   );
@@ -96,70 +92,61 @@ export const Modal: React.FC<ModalProps> = ({
         <Dialog
           as="div"
           className={`relative ${zIndex}`}
-          open={true}
+          open={isOpen}
           onClose={handleDialogClose}
           initialFocus={initialFocus as React.RefObject<HTMLElement> | undefined}
           static
         >
-          {/* Backdrop (Матовая подложка с эффектом матового стекла) */}
+          {/* 1. Backdrop: подложка с мягким темным размытием и GPU-ускорением */}
           <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="fixed inset-0 bg-slate-900/30 dark:bg-black/60 backdrop-blur-sm pointer-events-auto"
+            {...backdropFade}
+            className="fixed inset-0 bg-slate-900/35 dark:bg-black/70 backdrop-blur-sm pointer-events-auto transform-gpu will-change-[transform,opacity]"
             aria-hidden="true"
           />
 
-          {/* Positioning Container: Bottom Sheet на мобилках (< sm), Center на десктопе (sm+) */}
+          {/* 2. Внешний flex-контейнер позиционирования: КАТЕГОРИЧЕСКИ БЕЗ overflow-y-auto */}
           <div className="fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4 pointer-events-none z-10">
-            <DialogPanel as="div" className="w-full flex justify-center pointer-events-none">
+            {/* 3. Монолитная панель: ровно ОДИН корневой motion.div */}
+            <DialogPanel as={Fragment}>
               <motion.div
                 data-modal-layer="true"
                 role="dialog"
                 aria-modal="true"
-                layout={animateHeight}
-                initial={{ opacity: 0, y: 48 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 36, transition: { duration: 0.16, ease: "easeIn" } }}
-                transition={{ 
-                  type: 'spring', 
-                  damping: 28, 
-                  stiffness: 350,
-                  mass: 0.8
-                }}
-                className={`pointer-events-auto w-full ${maxWidthMap[maxWidth]} bg-[var(--surface-color)] border-t sm:border border-[var(--border-color)] rounded-t-[32px] sm:rounded-[32px] shadow-2xl flex flex-col max-h-[90dvh] overflow-hidden isolate subpixel-antialiased [backface-visibility:hidden] ${className}`}
+                {...modalPanel}
+                className={`w-full ${maxWidthMap[maxWidth]} pointer-events-auto bg-[var(--surface-color)] rounded-t-[2rem] sm:rounded-[2rem] shadow-2xl overflow-hidden border-t sm:border border-[var(--border-color)] flex flex-col h-auto max-h-[90dvh] sm:max-h-[88vh] relative isolate transform-gpu will-change-[transform,opacity] antialiased [backface-visibility:hidden] ${className}`}
               >
-                {/* Pull-bar drag indicator для мобильной шторки */}
+                {/* Индикатор-ручка для мобильной нижней шторки */}
                 {showHandle && (
-                  <motion.div layout={childLayout} className="w-10 h-1 bg-[var(--border-color)] rounded-full mx-auto mt-3 mb-1 sm:hidden shrink-0" />
+                  <div className="w-10 h-1 bg-[var(--border-color)] rounded-full mx-auto mt-2.5 mb-0.5 sm:hidden shrink-0" />
                 )}
 
-                {/* Fixed Header */}
+                {/* Шапка модального окна */}
                 {headerContent ? (
                   headerContent
-                ) : (title || icon || showCloseButton) ? (
-                  <motion.div layout={childLayout} className="flex items-center justify-between px-6 py-4 sm:px-8 sm:py-5 border-b border-[var(--border-color)] shrink-0 bg-inherit">
+                ) : title || icon || showCloseButton ? (
+                  <div className="px-5 py-4 sm:px-6 sm:py-4.5 border-b border-[var(--border-color)] flex items-center justify-between shrink-0 bg-inherit">
                     <div className="flex items-center gap-3 min-w-0 pr-2">
                       {icon && (
-                        <div className="w-10 h-10 rounded-2xl bg-[var(--highlight-bg)] text-[var(--accent-color)] flex items-center justify-center shrink-0 border border-[var(--border-color)]">
+                        <div className="w-10 h-10 rounded-xl bg-[var(--highlight-bg)] border border-[var(--border-color)] flex items-center justify-center text-[var(--accent-color)] shrink-0">
                           {icon}
                         </div>
                       )}
                       <div className="min-w-0">
-                        {title && (
-                          typeof title === 'string' ? (
-                            <DialogTitle as="h2" className="text-lg sm:text-xl font-bold text-[var(--text-color)] truncate">
+                        {title &&
+                          (typeof title === 'string' ? (
+                            <DialogTitle
+                              as="h2"
+                              className="text-lg sm:text-[19px] font-bold tracking-tight leading-snug text-[var(--text-color)] truncate"
+                            >
                               {title}
                             </DialogTitle>
                           ) : (
-                            <div className="text-lg sm:text-xl font-bold text-[var(--text-color)] truncate">
+                            <div className="text-lg sm:text-[19px] font-bold tracking-tight leading-snug text-[var(--text-color)] truncate">
                               {title}
                             </div>
-                          )
-                        )}
+                          ))}
                         {subtitle && (
-                          <p className="text-xs sm:text-sm text-[var(--text-muted)] truncate mt-0.5">
+                          <p className="text-[var(--text-muted)] text-xs font-medium mt-0.5 leading-snug truncate">
                             {subtitle}
                           </p>
                         )}
@@ -168,18 +155,18 @@ export const Modal: React.FC<ModalProps> = ({
                     {showCloseButton && (
                       <button
                         type="button"
-                        onClick={onClose}
+                        onClick={handleDialogClose}
                         disabled={preventBackdropClose}
-                        className="p-2 -mr-2 text-[var(--text-muted)] hover:text-[var(--text-color)] hover:bg-[var(--highlight-bg)] rounded-xl transition-colors border-none bg-transparent cursor-pointer shrink-0 disabled:opacity-40"
+                        className="p-2 hover:bg-[var(--highlight-bg)] text-[var(--text-muted)] hover:text-[var(--text-color)] rounded-xl transition-colors active:scale-90 cursor-pointer shrink-0 -mr-2 border-none bg-transparent disabled:opacity-40"
                         aria-label="Закрыть"
                       >
                         <X className="w-5 h-5" />
                       </button>
                     )}
-                  </motion.div>
+                  </div>
                 ) : null}
 
-                {/* Form or Container */}
+                {/* Форма или контейнер со скроллом */}
                 {onSubmit ? (
                   <form onSubmit={onSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
                     {content}

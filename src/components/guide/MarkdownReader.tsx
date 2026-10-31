@@ -25,13 +25,15 @@ const HeaderActions = ({
   legacyId, 
   flatId, 
   title, 
-  parentTitle 
+  parentTitle,
+  level = 2,
 }: { 
   id: string; 
   legacyId: string; 
   flatId?: string; 
   title: string; 
   parentTitle?: string;
+  level?: number;
 }) => {
   const normTitle = normalizeTitle(title);
   const normParent = normalizeTitle(parentTitle);
@@ -78,10 +80,22 @@ const HeaderActions = ({
   const toggleBookmark = useDataStore((s) => s.toggleBookmark);
   const openNoteThread = useUiStore((s) => s.openNoteThread);
 
+  const isMinorHeader = level >= 4;
+  const hasAnyActive = isBookmarked || count > 0;
+
   return (
-    <div className="header-actions" data-panel-trigger="true">
+    <div
+      className={`header-actions ${
+        isMinorHeader && !hasAnyActive
+          ? 'hidden md:flex md:opacity-0 md:group-hover:opacity-100 transition-opacity'
+          : ''
+      }`}
+      data-panel-trigger="true"
+    >
       <button 
-        className={`action-btn btn-bookmark ${isBookmarked ? 'active-bookmark' : ''}`}
+        className={`action-btn btn-bookmark ${isBookmarked ? 'active-bookmark' : ''} ${
+          isMinorHeader && !isBookmarked ? 'hidden md:inline-flex' : ''
+        }`}
         aria-label="Закладка" 
         title="Добавить в закладки"
         onClick={(e) => { 
@@ -92,13 +106,15 @@ const HeaderActions = ({
           showToast(isBookmarked ? 'Удалено из закладок' : 'Добавлено в закладки');
         }}
       >
-        <svg className="w-5 h-5 sm:w-[18px] sm:h-[18px]" viewBox="0 0 24 24" fill={isBookmarked ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <svg className="w-[17px] h-[17px]" viewBox="0 0 24 24" fill={isBookmarked ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
         </svg>
       </button>
 
       <button 
-        className={`action-btn btn-note ${count > 0 ? 'active-note' : ''}`}
+        className={`action-btn btn-note ${count > 0 ? 'active-note' : ''} ${
+          isMinorHeader && count === 0 ? 'hidden md:inline-flex' : ''
+        }`}
         aria-label="Заметка" 
         title="Открыть заметки"
         onClick={(e) => { 
@@ -107,7 +123,7 @@ const HeaderActions = ({
           openNoteThread({ id, legacyId, flatId, title, parentTitle }); 
         }}
       >
-        <svg className="w-5 h-5 sm:w-[18px] sm:h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <svg className="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
           <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
         </svg>
@@ -267,7 +283,8 @@ export const MarkdownReader = React.memo(({ content }: MarkdownReaderProps) => {
                 legacyId={legacyId} 
                 flatId={baseSlug}
                 title={cleanTitle} 
-                parentTitle={parentTitle} 
+                parentTitle={parentTitle}
+                level={level}
               />
             </Tag>
           );

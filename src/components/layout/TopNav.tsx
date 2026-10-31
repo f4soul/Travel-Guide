@@ -158,7 +158,7 @@ export const TopNav = () => {
               <CompassLoader size={32} showTicks={true} isStatic spinOnClick />
             </button>
 
-            <h1 className="text-[19px] md:text-[20px] font-bold tracking-[-0.025em] m-0 text-[var(--text-color)] truncate">
+            <h1 className="font-serif text-[19px] md:text-[21px] font-bold tracking-tight m-0 text-[var(--text-color)] truncate">
               {activeTrip?.meta?.title || 'Nomadic'}
             </h1>
           </div>
@@ -337,14 +337,11 @@ export const TopNav = () => {
         <div className="fixed right-3.5 top-[54px] z-[1001] pointer-events-none md:hidden">
           <AnimatePresence>
             {showMobileMenu && (
-              // 2. Inner container (animation layer): pointer-events-auto, subpixel-antialiased, spring physics (anchored top)
+              // 2. Inner container (animation layer): pointer-events-auto, GPU-accelerated, spring physics (anchored top)
               <motion.div 
                 ref={mobileMenuRef}
-                initial={{ opacity: 0, y: -16 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -12, transition: { duration: 0.18, ease: "easeInOut" } }}
-                transition={{ type: "spring", stiffness: 450, damping: 32, mass: 0.8 }}
-                className="pointer-events-auto isolate subpixel-antialiased [backface-visibility:hidden] w-64 p-1.5 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl shadow-xl flex flex-col gap-0.5"
+                {...popoverTop}
+                className="pointer-events-auto isolate transform-gpu will-change-[transform,opacity] subpixel-antialiased [backface-visibility:hidden] w-64 p-1.5 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl shadow-xl flex flex-col gap-0.5"
                 onClick={(e) => e.stopPropagation()}
               >
                 {/* --- GROUP 1: Core Navigation & Content --- */}
@@ -404,7 +401,7 @@ export const TopNav = () => {
                     {showFontSizeMenu && (
                       <motion.div 
                         {...selectList}
-                        className="absolute left-1 right-1 top-full mt-1 z-20 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl shadow-lg p-1 flex flex-col gap-0.5"
+                        className="absolute left-1 right-1 top-full mt-1 z-20 transform-gpu will-change-[transform,opacity] bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl shadow-lg p-1 flex flex-col gap-0.5"
                       >
                         {FONT_SIZE_OPTIONS.map(opt => (
                           <button

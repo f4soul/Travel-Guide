@@ -3,10 +3,11 @@ import { useDataStore, isItemOwner } from '../../store/useDataStore';
 import { useUiStore } from '../../store/useUiStore';
 import { useAppStore } from '../../store/useAppStore';
 import { useIsDesktop } from '../../hooks/useIsDesktop';
-import { Trash2, Bookmark } from 'lucide-react';
+import { Trash2, Bookmark, AlertTriangle, ArrowUpRight } from 'lucide-react';
 import { showToast } from '../../lib/toast';
 import { scrollToAndHighlight } from '../../lib/scroll';
 import { resolveBookmarkSection } from '../../lib/sectionMatcher';
+import { vibrate } from '../../lib/haptics';
 
 export const BookmarksPanel = () => {
   const { bookmarks, toggleBookmark } = useDataStore();
@@ -16,6 +17,7 @@ export const BookmarksPanel = () => {
   const isDesktop = useIsDesktop();
 
   const handleScrollTo = (sectionId: string) => {
+    vibrate(8);
     if (!isDesktop) {
       setActivePanel(null);
       setTimeout(() => {
@@ -39,75 +41,128 @@ export const BookmarksPanel = () => {
   }
 
   return (
-    <ul className="list-none p-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))] m-0 h-full overflow-y-auto panel-content-scroll flex flex-col gap-3">
-      <AnimatePresence initial={false}>
+    <ul className="list-none px-3.5 sm:px-4 pt-3 pb-[calc(24px+env(safe-area-inset-bottom,0px))] m-0 h-full overflow-y-auto panel-content-scroll flex flex-col gap-2.5">
+      <AnimatePresence initial={false} mode="popLayout">
         {bookmarks.map((bookmark) => {
           const isOwner = isItemOwner(bookmark, userUid, userName);
           const resolved = resolveBookmarkSection(bookmark, headers);
           const targetId = resolved.resolvedId;
+          const displayTitle = resolved.resolvedTitle || bookmark.title;
           const authorLetter = (bookmark.authorName || 'А').charAt(0).toUpperCase();
-          const avatarColor = bookmark.authorColor || (isOwner ? userColor || 'var(--accent-gold)' : '#9ca3af');
-          
+          const avatarColor =
+            bookmark.authorColor || (isOwner ? userColor || 'var(--accent-gold)' : '#9ca3af');
+
           return (
-            <motion.li 
-              key={bookmark.id} 
-              layout
-              initial={{ opacity: 0, y: 10, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.2 } }}
+            <motion.li
+              key={bookmark.id}
+              layout="position"
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{
+                opacity: 0,
+                y: -6,
+                transition: { duration: 0.15, ease: 'easeOut' },
+              }}
+              transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.8 }}
               onClick={() => handleScrollTo(targetId)}
-              className="group bg-[var(--bg-color)] border border-[var(--border-color)] rounded-lg p-4 flex flex-col gap-2.5 cursor-pointer transition-colors duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] hover:border-[var(--accent-color)] hover:shadow-[0_2px_8px_rgba(0,0,0,0.08)] overflow-hidden"
+              className="shrink-0 group bg-[var(--surface-color)] border border-[var(--border-color)] hover:border-[var(--border-hover)] rounded-xl p-3.5 sm:p-4 flex flex-col gap-2 cursor-pointer transition-[border-color,background-color,box-shadow] duration-200 hover:shadow-2xs"
             >
-            <div className="flex justify-between items-start gap-3">
-              <div className="text-left font-semibold text-[14px] leading-tight text-[var(--text-color)] group-hover:text-[var(--accent-color)] transition-colors flex-1 flex items-start gap-3 m-0 p-0 bg-transparent border-none">
-                <div 
-                  className="w-6 h-6 rounded-full text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs"
-                  style={{ backgroundColor: avatarColor }}
-                  title={bookmark.authorName}
-                >
-                  {authorLetter}
-                </div>
-                <div className="flex-1 mt-0.5 min-w-0">
-                  <span className="block truncate">{resolved.resolvedTitle || bookmark.title}</span>
-                  {resolved.breadcrumb && (
-                    <span className="block text-[11px] font-normal text-[var(--text-muted)] mt-0.5 truncate">
+              {/* Верхняя строка: хлебные крошки раздела (если есть) + кнопка удаления */}
+              {(resolved.breadcrumb || resolved.isOrphan) && (
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  {resolved.isOrphan ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-500 min-w-0 truncate">
+                      <AlertTriangle className="w-3 h-3 shrink-0" />
+                      <span className="truncate">Раздел изменён или удалён</span>
+                    </span>
+                  ) : (
+                    <span
+                      className="text-[11px] font-medium text-[var(--text-muted)] leading-snug truncate flex-1 min-w-0"
+                      title={resolved.breadcrumb}
+                    >
                       {resolved.breadcrumb}
                     </span>
                   )}
-                  {resolved.isOrphan && (
-                    <span className="inline-flex items-center text-[11px] font-medium text-amber-500/90 mt-1">
-                      Раздел изменен или удален
-                    </span>
+
+                  {isOwner && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        vibrate(8);
+                        const sectionId = bookmark.sectionId || bookmark.id.split('_')[0];
+                        toggleBookmark(sectionId, bookmark.title);
+                        showToast('Удалено из закладок');
+                      }}
+                      className="w-7 h-7 -my-1 -mr-1 rounded-lg text-[var(--text-muted)] hover:bg-red-500/10 hover:text-red-500 transition-colors shrink-0 bg-transparent border-none flex items-center justify-center cursor-pointer relative z-10"
+                      aria-label="Удалить закладку"
+                      title="Удалить закладку"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   )}
                 </div>
-              </div>
-              
-              {isOwner && (
-                <button 
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const sectionId = bookmark.sectionId || bookmark.id.split('_')[0];
-                    toggleBookmark(sectionId, bookmark.title);
-                    showToast('Удалено из закладок');
-                  }}
-                  className="p-1 -mt-1 -mr-1 rounded-full text-[var(--text-muted)] hover:bg-[var(--highlight-bg)] hover:text-[var(--accent-color)] transition-colors shrink-0 bg-transparent border-none flex items-center justify-center cursor-pointer relative z-10"
-                  aria-label="Удалить закладку"
-                >
-                  <Trash2 className="w-[18px] h-[18px]" />
-                </button>
               )}
-            </div>
-            <div className="flex justify-between items-center text-xs text-[var(--text-muted)]">
-              <span>{bookmark.authorName}</span>
-              <span>
-                {new Date(bookmark.createdAt).toLocaleDateString('ru-RU', {
-                  day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
-                })}
-              </span>
-            </div>
-          </motion.li>
-        );
-      })}
+
+              {/* Основной заголовок закладки (до 2 строк без жёсткой обрезки в 1 строку) */}
+              <div className="flex items-start justify-between gap-2.5 min-w-0">
+                <h4
+                  className="font-bold text-[14px] sm:text-[15px] leading-snug text-[var(--text-color)] group-hover:text-[var(--accent-color)] transition-colors m-0 line-clamp-2 break-words flex-1 min-w-0"
+                  title={displayTitle}
+                >
+                  {displayTitle}
+                </h4>
+
+                {!resolved.breadcrumb && !resolved.isOrphan ? (
+                  isOwner ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        vibrate(8);
+                        const sectionId = bookmark.sectionId || bookmark.id.split('_')[0];
+                        toggleBookmark(sectionId, bookmark.title);
+                        showToast('Удалено из закладок');
+                      }}
+                      className="w-7 h-7 -mt-0.5 -mr-1 rounded-lg text-[var(--text-muted)] hover:bg-red-500/10 hover:text-red-500 transition-colors shrink-0 bg-transparent border-none flex items-center justify-center cursor-pointer relative z-10"
+                      aria-label="Удалить закладку"
+                      title="Удалить закладку"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  ) : (
+                    <ArrowUpRight className="w-4 h-4 text-[var(--text-muted)]/60 group-hover:text-[var(--accent-color)] transition-colors shrink-0 mt-0.5" />
+                  )
+                ) : null}
+              </div>
+
+              {/* Нижняя строка метаданных: Аватар + Имя автора слева, Дата/время справа */}
+              <div className="flex items-center justify-between gap-2 pt-2 mt-0.5 border-t border-[var(--border-color)]/50 text-[11px] text-[var(--text-muted)]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div
+                    className="w-5 h-5 rounded-full text-white font-bold text-[10px] flex items-center justify-center shrink-0 shadow-2xs select-none"
+                    style={{ backgroundColor: avatarColor }}
+                    title={bookmark.authorName}
+                  >
+                    {authorLetter}
+                  </div>
+                  <span className="font-medium text-[var(--text-color)]/85 truncate">
+                    {bookmark.authorName}
+                  </span>
+                </div>
+
+                <span className="tabular-nums whitespace-nowrap shrink-0">
+                  {new Date(bookmark.createdAt).toLocaleDateString('ru-RU', {
+                    day: '2-digit',
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </span>
+              </div>
+            </motion.li>
+          );
+        })}
       </AnimatePresence>
     </ul>
   );

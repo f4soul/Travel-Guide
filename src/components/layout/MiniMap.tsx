@@ -1,11 +1,15 @@
-import { useEffect, useLayoutEffect, useState, useRef, useCallback, memo, useMemo } from 'react';
+import React, { useEffect, useLayoutEffect, useState, useRef, useCallback, memo, useMemo } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { useUiStore, HeaderItem } from '../../store/useUiStore';
 import { useDataStore } from '../../store/useDataStore';
-import { useIsDesktop } from '../../hooks/useIsDesktop';
+import { useMinimapMode } from '../../hooks/useIsDesktop';
 import { vibrate } from '../../lib/haptics';
+import { scrollToAndHighlight } from '../../lib/scroll';
+import { ArrowUpDown } from 'lucide-react';
 
 export interface MarkerPosition extends HeaderItem {
   percentage: number;
+  offsetTop: number;
 }
 
 export interface MinimapGeometry {
@@ -18,11 +22,16 @@ export interface MinimapGeometry {
 interface MarkersLayerProps {
   positions: MarkerPosition[];
   bookmarks: any[];
+  onBookmarkClick?: (sectionId: string) => void;
+  onMarkerSelect?: (id: string) => void;
 }
 
-const MarkersLayer = memo(function MarkersLayer({ positions, bookmarks }: MarkersLayerProps) {
-  // Рельса: только H1–H2 (каркас) + все закладнутые секции любого уровня.
-  // Полный набор маркеров (включая H4) делает рельсу нечитаемой сплошной полосой.
+const MarkersLayer = memo(function MarkersLayer({
+  positions,
+  bookmarks,
+  onBookmarkClick,
+  onMarkerSelect,
+}: MarkersLayerProps) {
   const bookmarkedIds = useMemo(() => {
     const s = new Set<string>();
     bookmarks.forEach((b) => {
@@ -50,12 +59,225 @@ const MarkersLayer = memo(function MarkersLayer({ positions, bookmarks }: Marker
         return (
           <div
             key={marker.id}
-            className={`minimap-marker ${levelClass} ${bookmarkedClass}`}
+            className={`minimap-marker ${levelClass} ${bookmarkedClass} ${!onMarkerSelect ? 'pointer-events-none' : ''}`}
             style={{ top: `${marker.percentage}%` }}
+            title={onMarkerSelect ? (isBookmarked ? `Закладка: «${marker.title}» (нажмите для перехода)` : marker.title) : undefined}
+            onPointerDown={onMarkerSelect ? (e) => {
+              e.stopPropagation();
+              onMarkerSelect(marker.id);
+            } : undefined}
+            onClick={onBookmarkClick && isBookmarked ? (e) => {
+              e.stopPropagation();
+              onBookmarkClick(marker.id);
+            } : undefined}
           />
         );
       })}
     </div>
+  );
+});
+
+interface MobileUnifiedNavigatorProps {
+  progressFraction: number;
+  isScrolledVisible: boolean;
+  activeTitle: string | null;
+  markerPositions: MarkerPosition[];
+  bookmarks: any[];
+  onScrubStart: () => void;
+  onScrubMove: (fraction: number) => void;
+  onScrubEnd: () => void;
+}
+
+const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
+  progressFraction,
+  isScrolledVisible,
+  activeTitle,
+  markerPositions,
+  bookmarks,
+  onScrubStart,
+  onScrubMove,
+  onScrubEnd,
+}: MobileUnifiedNavigatorProps) {
+  const [isDragging, setIsDragging] = useState(false);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const usableTrackRef = useRef<HTMLDivElement>(null);
+  const pillWrapperRef = useRef<HTMLDivElement>(null);
+  const pillBoxRef = useRef<HTMLDivElement>(null);
+  const isPointerDownRef = useRef(false);
+  const grabOffsetYRef = useRef<number>(0);
+  const pillHeight = 32;
+
+  const onScrubMoveRef = useRef(onScrubMove);
+  onScrubMoveRef.current = onScrubMove;
+  const onScrubEndRef = useRef(onScrubEnd);
+  onScrubEndRef.current = onScrubEnd;
+
+  // Window-level pointer tracking during active drag so fast mouse movements on PC
+  // or releasing outside the pill/iframe never drop events or leave the pill stuck
+  useEffect(() => {
+    if (!isDragging) return;
+
+    const prevUserSelect = document.body.style.userSelect;
+    const prevCursor = document.body.style.cursor;
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'grabbing';
+
+    const finishDrag = () => {
+      if (!isPointerDownRef.current) return;
+      isPointerDownRef.current = false;
+      setIsDragging(false);
+      onScrubEndRef.current();
+    };
+
+    const handleWindowPointerMove = (e: PointerEvent) => {
+      if (!isPointerDownRef.current || !usableTrackRef.current) return;
+      // Safety for PC mouse: if primary button was released outside window/iframe, end drag immediately
+      if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) {
+        finishDrag();
+        return;
+      }
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+      const usableRect = usableTrackRef.current.getBoundingClientRect();
+      const usableH = Math.max(1, usableRect.height);
+      const relY = e.clientY - grabOffsetYRef.current - usableRect.top;
+      const frac = Math.max(0, Math.min(1, relY / usableH));
+
+      // Instant DOM update for 1:1 zero-latency cursor tracking
+      if (pillWrapperRef.current) {
+        pillWrapperRef.current.style.top = `${frac * 100}%`;
+      }
+
+      onScrubMoveRef.current(frac);
+    };
+
+    window.addEventListener('pointermove', handleWindowPointerMove, { passive: false });
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', finishDrag);
+    window.addEventListener('blur', finishDrag);
+
+    return () => {
+      document.body.style.userSelect = prevUserSelect;
+      document.body.style.cursor = prevCursor;
+      window.removeEventListener('pointermove', handleWindowPointerMove);
+      window.removeEventListener('pointerup', finishDrag);
+      window.removeEventListener('pointercancel', finishDrag);
+      window.removeEventListener('blur', finishDrag);
+    };
+  }, [isDragging]);
+
+  const clampedFraction = Math.max(0, Math.min(1, progressFraction));
+  const currentPercent = Math.min(100, Math.max(0, Math.round(clampedFraction * 100)));
+
+  // Direct grab on pill ONLY: zero jump, preserves exact finger/cursor offset from pill top,
+  // and prevents native HTML5 drag-and-drop on desktop browsers
+  const handlePillPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!usableTrackRef.current) return;
+
+    const wrapperEl = pillWrapperRef.current || e.currentTarget;
+    const wrapperRect = wrapperEl.getBoundingClientRect();
+    grabOffsetYRef.current = e.clientY - wrapperRect.top;
+
+    isPointerDownRef.current = true;
+    setIsDragging(true);
+    vibrate(8);
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {}
+
+    onScrubStart();
+  };
+
+  const isVisible = isScrolledVisible || isDragging;
+
+  return (
+    <AnimatePresence>
+      {isVisible && (
+        <motion.div
+          key="mobile-unified-nav"
+          initial={{ opacity: 0, x: 48 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: 48, transition: { duration: 0.22, ease: 'easeInOut' } }}
+          transition={{ type: 'spring', stiffness: 450, damping: 32, mass: 0.8 }}
+          className="fixed right-0 z-[85] select-none pointer-events-none w-[92px]
+            top-[calc(var(--header-height)+12px)]
+            bottom-[calc(var(--bottom-nav-height)+env(safe-area-inset-bottom,0px)+14px)]
+            md:bottom-[80px]"
+        >
+          {/* 1. Purely Visual Companion Rail Track (pointer-events-none so it NEVER steals taps from heading Note/Bookmark icons) */}
+          <div
+            ref={trackRef}
+            className={`absolute right-1 top-0 bottom-0 rounded-full transition-all duration-200 pointer-events-none ${
+              isDragging
+                ? 'w-[5px] bg-[var(--surface-color)] shadow-md border border-[var(--border-color)]'
+                : 'w-[3px] bg-[var(--border-color)]/60'
+            }`}
+          >
+            {/* Structural Chapter & Bookmark Markers (Visual indicator only on mobile) */}
+            <MarkersLayer
+              positions={markerPositions}
+              bookmarks={bookmarks}
+            />
+          </div>
+
+          {/* 2. Usable Track Container (inset by pillHeight at bottom so top: 0%..100% maps 1:1 to full rail height) */}
+          <div
+            ref={usableTrackRef}
+            style={{ top: 0, bottom: `${pillHeight}px` }}
+            className="absolute right-[10px] left-0 pointer-events-none"
+          >
+            <div
+              ref={pillWrapperRef}
+              draggable={false}
+              onDragStart={(e) => e.preventDefault()}
+              style={{
+                top: `${clampedFraction * 100}%`,
+                height: `${pillHeight}px`,
+              }}
+              className="absolute right-0 flex items-center justify-end pointer-events-auto cursor-grab active:cursor-grabbing touch-none select-none before:content-[''] before:absolute before:-inset-y-2 before:-inset-x-2"
+              onPointerDown={handlePillPointerDown}
+            >
+              <div
+                ref={pillBoxRef}
+                className={`relative h-[32px] px-2.5 rounded-full flex items-center gap-1.5 shadow-md transition-[border-color,background-color,box-shadow,transform] duration-150 backdrop-blur-md border ${
+                  isDragging
+                    ? 'bg-[var(--surface-color)] border-[var(--accent-color)] ring-2 ring-[var(--accent-color)]/40 scale-105 shadow-xl'
+                    : 'bg-[var(--surface-color)]/95 border-[var(--border-color)] hover:border-[var(--border-hover)]'
+                }`}
+              >
+                {/* Progress Percentage */}
+                <span className="font-mono text-xs font-bold tabular-nums text-[var(--text-color)] pointer-events-none">
+                  {currentPercent}%
+                </span>
+
+                {/* Scrub Icon */}
+                <ArrowUpDown
+                  className={`w-3.5 h-3.5 transition-colors pointer-events-none ${
+                    isDragging ? 'text-[var(--accent-color)]' : 'text-[var(--text-muted)]'
+                  }`}
+                />
+
+                {/* Live Section Title Badge during dragging (appears to the left) */}
+                {isDragging && activeTitle && (
+                  <div
+                    className="absolute right-full mr-2.5 top-1/2 -translate-y-1/2 max-w-[210px] px-3 py-1.5 rounded-xl
+                      bg-[var(--surface-color)] border border-[var(--border-color)] shadow-xl text-xs font-semibold
+                      text-[var(--text-color)] truncate pointer-events-none whitespace-nowrap animate-in fade-in zoom-in-95 duration-150"
+                  >
+                    {activeTitle}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 });
 
@@ -64,7 +286,7 @@ export const MiniMap = () => {
   const activePanel = useUiStore((s) => s.activePanel);
   const setMinimapRightOffset = useUiStore((s) => s.setMinimapRightOffset);
   const bookmarks = useDataStore((s) => s.bookmarks);
-  const isDesktop = useIsDesktop();
+  const minimapMode = useMinimapMode();
 
   const [geometry, setGeometry] = useState<MinimapGeometry>({
     documentHeight: 0,
@@ -78,19 +300,18 @@ export const MiniMap = () => {
   const [isScrolledVisible, setIsScrolledVisible] = useState(false);
   const [hoveredHeader, setHoveredHeader] = useState<{ title: string; top: number } | null>(null);
   const [rightOffset, setRightOffset] = useState<number>(24);
+  const [progressFraction, setProgressFraction] = useState<number>(0);
+  const [activeHeaderTitle, setActiveHeaderTitle] = useState<string | null>(null);
 
   const minimapRef = useRef<HTMLDivElement>(null);
   const hideTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pointerStartYRef = useRef<number | null>(null);
-  const pointerStartXRef = useRef<number | null>(null);
-  const isPointerDownRef = useRef(false);
-  const isTouchDeviceRef = useRef(false);
+  const lastHapticTitleRef = useRef<string | null>(null);
+  const isDraggingRef = useRef<boolean>(false);
+  const dragCooldownTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   /**
-   * UNIT-LEVEL EVENT FLOW 1: Geometry Recalculation
-   * Calculates document scroll dimensions and maps each header ID from Zustand store
-   * to its exact vertical percentage position on the document page.
-   * Also computes the desktop right-alignment offset relative to .markdown-body bounds.
+   * Recalculates document dimensions and caches absolute positions of headers.
+   * Triggered on resize, content updates, font loads - NEVER on every scroll event.
    */
   const recalculateGeometry = useCallback(() => {
     const docHeight = document.documentElement.scrollHeight;
@@ -112,6 +333,7 @@ export const MiniMap = () => {
       const percentage = Math.min(100, Math.max(0, (offsetTop / docHeight) * 100));
       newPositions.push({
         ...header,
+        offsetTop,
         percentage,
       });
     });
@@ -123,14 +345,12 @@ export const MiniMap = () => {
       markerPositions: newPositions,
     });
 
-    // Option A: Companion rail adjacent to content on wide screens
+    // Companion rail offset relative to .markdown-body bounds on wide viewports
     const markdownBody = document.querySelector('.markdown-body');
-    if (markdownBody && isDesktop) {
+    if (markdownBody && minimapMode === 'desktop-rail') {
       const readerRect = markdownBody.getBoundingClientRect();
       const spaceToRight = window.innerWidth - readerRect.right;
-      // Position minimap track 28px to the right of content
       const targetOffset = spaceToRight - 28 - 12;
-      // Dock at min 24px from window right edge if space is constrained
       const computedRight = Math.max(24, Math.round(targetOffset));
       setRightOffset(computedRight);
       const prevOffset = useUiStore.getState().minimapRightOffset;
@@ -144,11 +364,9 @@ export const MiniMap = () => {
         setMinimapRightOffset(24);
       }
     }
-  }, [headers, setMinimapRightOffset, isDesktop]);
+  }, [headers, setMinimapRightOffset, minimapMode]);
 
-  // Push-layout (lg:pl-[460px] на <main>) сдвигает статью при открытии/закрытии панели,
-  // но ширина .markdown-body при этом не меняется (max-width: 720) — ResizeObserver
-  // молчит. Пересчитываем оффсет синхронно после коммита DOM, до отрисовки кадра.
+  // Synchronous offset recalculation when side panels toggle push layout
   useLayoutEffect(() => {
     recalculateGeometry();
   }, [activePanel, recalculateGeometry]);
@@ -170,7 +388,6 @@ export const MiniMap = () => {
     const resizeObserver = new ResizeObserver(() => scheduleRecalculate());
     resizeObserver.observe(document.documentElement);
 
-    // Push-сдвиг панели меняет padding-left у <main>, а не размер .markdown-body.
     const mainEl = document.querySelector('main');
     if (mainEl) resizeObserver.observe(mainEl);
 
@@ -192,36 +409,113 @@ export const MiniMap = () => {
     };
   }, [recalculateGeometry]);
 
-  // Handle mobile scroll visibility (auto-hide after 1500ms of inactivity)
+  // Lightweight scroll handler (zero getBoundingClientRect calls, fast math only)
   useEffect(() => {
-    const handleScroll = () => {
-      // Do not update or flash minimap when mobile modal is locking body scroll
+    const computeScrollState = (fromUserScroll: boolean) => {
       if (typeof document !== 'undefined' && document.body.classList.contains('mobile-modal-open')) {
         return;
       }
 
-      setGeometry((prev) => ({ ...prev, scrollTop: window.scrollY }));
-      setIsScrolledVisible(true);
+      // CRITICAL: Prevent feedback loop while dragging or immediately after release
+      if (isDraggingRef.current) return;
 
-      if (hideTimeoutRef.current) clearTimeout(hideTimeoutRef.current);
-      hideTimeoutRef.current = setTimeout(() => {
-        setIsScrolledVisible(false);
-      }, 1500);
+      const currentScroll = window.scrollY;
+      const docHeight = document.documentElement.scrollHeight;
+      const winHeight = window.innerHeight;
+      const scrollableDist = Math.max(1, docHeight - winHeight);
+      const fraction = Math.min(1, Math.max(0, currentScroll / scrollableDist));
+
+      setProgressFraction(fraction);
+
+      // Find current active section from cached markerPositions
+      const activeMarker = geometry.markerPositions
+        .filter((m) => m.offsetTop <= currentScroll + winHeight * 0.3)
+        .pop();
+      if (activeMarker) {
+        setActiveHeaderTitle(activeMarker.title);
+      }
+
+      const y = window.scrollY;
+      setGeometry((prev) => (prev.scrollTop === y ? prev : { ...prev, scrollTop: y }));
+
+      if (fromUserScroll) {
+        setIsScrolledVisible(true);
+        if (hideTimeoutRef.current) clearTimeout(hideTimeoutRef.current);
+        hideTimeoutRef.current = setTimeout(() => {
+          if (!isDraggingRef.current) {
+            setIsScrolledVisible(false);
+          }
+        }, 1800);
+      }
     };
 
+    const handleScroll = () => computeScrollState(true);
+
     window.addEventListener('scroll', handleScroll, { passive: true });
+    computeScrollState(false); // Initial computation without showing pill
+
     return () => {
       window.removeEventListener('scroll', handleScroll);
       if (hideTimeoutRef.current) clearTimeout(hideTimeoutRef.current);
     };
+  }, [geometry.markerPositions]);
+
+  // Mobile Scrubber callbacks
+  const handleMobileScrubStart = useCallback(() => {
+    if (dragCooldownTimeoutRef.current) clearTimeout(dragCooldownTimeoutRef.current);
+    isDraggingRef.current = true;
+    setIsDragging(true);
+    useUiStore.getState().setIsMobileScrubbing(true);
+    if (hideTimeoutRef.current) clearTimeout(hideTimeoutRef.current);
   }, []);
 
-  /**
-   * UNIT-LEVEL EVENT FLOW 2: Pointer Drag and Tooltip Tracking
-   * Converts clientY cursor coordinate into proportional document scroll Y and
-   * finds the nearest header marker to display its section title tooltip.
-   */
-  const handlePointerEvent = useCallback(
+  const handleMobileScrubMove = useCallback(
+    (fraction: number) => {
+      setProgressFraction(fraction);
+
+      const docHeight = document.documentElement.scrollHeight;
+      const winHeight = window.innerHeight;
+      const scrollableDist = Math.max(0, docHeight - winHeight);
+      const targetScroll = fraction * scrollableDist;
+
+      window.scrollTo({
+        top: targetScroll,
+        behavior: 'auto',
+      });
+
+      // Find nearest header and provide tactile ratchet feedback when crossing chapters
+      const nearestMarker = geometry.markerPositions
+        .filter((m) => m.offsetTop <= targetScroll + winHeight * 0.3)
+        .pop();
+
+      if (nearestMarker && nearestMarker.title !== lastHapticTitleRef.current) {
+        lastHapticTitleRef.current = nearestMarker.title;
+        setActiveHeaderTitle(nearestMarker.title);
+        vibrate(8);
+      }
+    },
+    [geometry.markerPositions]
+  );
+
+  const handleMobileScrubEnd = useCallback(() => {
+    setIsDragging(false);
+    useUiStore.getState().setIsMobileScrubbing(false);
+    lastHapticTitleRef.current = null;
+
+    // Retain isDraggingRef = true for 160ms so residual asynchronous scroll events do not cause a jump
+    if (dragCooldownTimeoutRef.current) clearTimeout(dragCooldownTimeoutRef.current);
+    dragCooldownTimeoutRef.current = setTimeout(() => {
+      isDraggingRef.current = false;
+    }, 160);
+
+    if (hideTimeoutRef.current) clearTimeout(hideTimeoutRef.current);
+    hideTimeoutRef.current = setTimeout(() => {
+      setIsScrolledVisible(false);
+    }, 1800);
+  }, []);
+
+  // Desktop Rail Pointer Event
+  const handleDesktopPointerEvent = useCallback(
     (clientY: number, dragging: boolean) => {
       if (!minimapRef.current || geometry.documentHeight <= 0) return;
       const rect = minimapRef.current.getBoundingClientRect();
@@ -259,90 +553,33 @@ export const MiniMap = () => {
     [geometry.documentHeight, geometry.markerPositions]
   );
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    isPointerDownRef.current = true;
-    pointerStartYRef.current = e.clientY;
-    pointerStartXRef.current = e.clientX;
-    isTouchDeviceRef.current = e.pointerType !== 'mouse';
+  const handleBookmarkClick = useCallback((sectionId: string) => {
+    vibrate(8);
+    scrollToAndHighlight(sectionId, 100);
+  }, []);
 
-    // Desktop mouse interaction responds immediately
-    if (e.pointerType === 'mouse') {
-      try {
-        e.currentTarget.setPointerCapture(e.pointerId);
-      } catch {}
-      setIsDragging(true);
-      handlePointerEvent(e.clientY, true);
-    }
-  };
+  const handleMarkerSelect = useCallback((id: string) => {
+    vibrate(8);
+    scrollToAndHighlight(id, 120);
+  }, []);
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (isPointerDownRef.current && !isDragging) {
-      // For touch/pen: strictly require a vertical swipe gesture (not a single tap or accidental touch)
-      if (isTouchDeviceRef.current) {
-        const deltaY = Math.abs(e.clientY - (pointerStartYRef.current ?? e.clientY));
-        const deltaX = Math.abs(e.clientX - (pointerStartXRef.current ?? e.clientX));
-        
-        // Threshold: at least 16px vertical drag and predominantly vertical movement (deltaY > deltaX * 1.2)
-        if (deltaY >= 16 && deltaY > deltaX * 1.2) {
-          try {
-            e.currentTarget.setPointerCapture(e.pointerId);
-          } catch {}
-          setIsDragging(true);
-          vibrate(10);
-          handlePointerEvent(e.clientY, true);
-        }
-        return;
-      }
-    }
+  // Mode 1: Mobile Unified Navigator (< 768px or tablet in portrait)
+  if (minimapMode === 'mobile-pill') {
+    return (
+      <MobileUnifiedNavigator
+        progressFraction={progressFraction}
+        isScrolledVisible={isScrolledVisible}
+        activeTitle={activeHeaderTitle}
+        markerPositions={geometry.markerPositions}
+        bookmarks={bookmarks}
+        onScrubStart={handleMobileScrubStart}
+        onScrubMove={handleMobileScrubMove}
+        onScrubEnd={handleMobileScrubEnd}
+      />
+    );
+  }
 
-    if (isDragging) {
-      handlePointerEvent(e.clientY, true);
-    } else if (isHovered && !isTouchDeviceRef.current) {
-      if (!minimapRef.current) return;
-      const rect = minimapRef.current.getBoundingClientRect();
-      let closestMarker: MarkerPosition | null = null;
-      let minDistance = Infinity;
-
-      geometry.markerPositions.forEach((marker) => {
-        const markerY = rect.top + rect.height * (marker.percentage / 100);
-        const distance = Math.abs(e.clientY - markerY);
-        if (distance < minDistance) {
-          minDistance = distance;
-          closestMarker = marker;
-        }
-      });
-
-      if (closestMarker) {
-        const markerY = rect.top + rect.height * ((closestMarker as MarkerPosition).percentage / 100);
-        setHoveredHeader({
-          title: (closestMarker as MarkerPosition).title,
-          top: markerY,
-        });
-      }
-    }
-  };
-
-  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    const wasDragging = isDragging;
-    isPointerDownRef.current = false;
-    pointerStartYRef.current = null;
-    pointerStartXRef.current = null;
-
-    if (wasDragging) {
-      try {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      } catch {
-        // Ignore release capture errors
-      }
-      setIsDragging(false);
-      if (!isHovered) {
-        setHoveredHeader(null);
-      }
-    }
-    // Note: if user touched and released WITHOUT swiping past threshold (single tap),
-    // wasDragging is false. We do NOT navigate or scroll, preventing accidental jumps!
-  };
-
+  // Mode 2: Desktop Companion Rail (≥ 1024px or tablet in landscape)
   const { documentHeight, viewportHeight, scrollTop, markerPositions } = geometry;
   const heightPercent =
     documentHeight > 0 ? Math.min(100, Math.max(5, (viewportHeight / documentHeight) * 100)) : 0;
@@ -350,18 +587,71 @@ export const MiniMap = () => {
     documentHeight > 0 ? Math.min(100 - heightPercent, Math.max(0, (scrollTop / documentHeight) * 100)) : 0;
 
   const isActive = isDragging || isHovered;
-  const isVisible = isDesktop || isScrolledVisible || isActive;
+  const isVisible = true; // Always visible in desktop rail mode
 
   return (
     <>
       <div
         ref={minimapRef}
+        draggable={false}
+        onDragStart={(e) => e.preventDefault()}
         className={`minimap ${isVisible ? 'visible' : ''} ${isActive ? 'active' : ''}`}
-        style={isDesktop ? { right: `${rightOffset}px` } : undefined}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        style={{ right: `${rightOffset}px` }}
+        onPointerDown={(e) => {
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+          e.preventDefault();
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {}
+          setIsDragging(true);
+          handleDesktopPointerEvent(e.clientY, true);
+        }}
+        onPointerMove={(e) => {
+          if (isDragging) {
+            if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) {
+              setIsDragging(false);
+              if (!isHovered) setHoveredHeader(null);
+              return;
+            }
+            handleDesktopPointerEvent(e.clientY, true);
+          } else if (isHovered) {
+            if (!minimapRef.current) return;
+            const rect = minimapRef.current.getBoundingClientRect();
+            let closestMarker: MarkerPosition | null = null;
+            let minDistance = Infinity;
+
+            geometry.markerPositions.forEach((marker) => {
+              const markerY = rect.top + rect.height * (marker.percentage / 100);
+              const distance = Math.abs(e.clientY - markerY);
+              if (distance < minDistance) {
+                minDistance = distance;
+                closestMarker = marker;
+              }
+            });
+
+            if (closestMarker) {
+              const markerY = rect.top + rect.height * ((closestMarker as MarkerPosition).percentage / 100);
+              setHoveredHeader({
+                title: (closestMarker as MarkerPosition).title,
+                top: markerY,
+              });
+            }
+          }
+        }}
+        onPointerUp={(e) => {
+          try {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          } catch {}
+          setIsDragging(false);
+          if (!isHovered) setHoveredHeader(null);
+        }}
+        onPointerCancel={(e) => {
+          try {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          } catch {}
+          setIsDragging(false);
+          if (!isHovered) setHoveredHeader(null);
+        }}
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => {
           setIsHovered(false);
@@ -369,40 +659,44 @@ export const MiniMap = () => {
         }}
       >
         <div className="minimap-track">
-          <div className="minimap-viewport" style={{ height: '100%', transformOrigin: 'top', transform: `translateY(${topPercent}%) scaleY(${heightPercent / 100})` }} />
+          <div
+            className="minimap-viewport"
+            style={{
+              height: '100%',
+              transformOrigin: 'top',
+              transform: `translateY(${topPercent}%) scaleY(${heightPercent / 100})`,
+            }}
+          />
 
-          <MarkersLayer positions={markerPositions} bookmarks={bookmarks} />
+          <MarkersLayer
+            positions={markerPositions}
+            bookmarks={bookmarks}
+            onBookmarkClick={handleBookmarkClick}
+            onMarkerSelect={handleMarkerSelect}
+          />
         </div>
       </div>
 
-      {/* Tooltip */}
+      {/* Tooltip for desktop rail */}
       {hoveredHeader && (isHovered || isDragging) && (() => {
-        const boundedTop = typeof window !== 'undefined' 
-          ? Math.max(30, Math.min(window.innerHeight - 30, hoveredHeader.top)) 
-          : hoveredHeader.top;
+        const boundedTop = Math.max(30, Math.min(window.innerHeight - 30, hoveredHeader.top));
+        const renderToRight = rightOffset > 180;
 
-        // If on desktop and there is generous space to the right (> 180px),
-        // render tooltip to the right of the minimap track into the margin.
-        const renderToRight = isDesktop && rightOffset > 180;
-        
-        const tooltipPositionStyle = renderToRight 
+        const tooltipPositionStyle = renderToRight
           ? {
               top: `${boundedTop}px`,
-              left: `${typeof window !== 'undefined' ? window.innerWidth - rightOffset + 16 : 0}px`,
+              left: `${window.innerWidth - rightOffset + 16}px`,
               right: 'auto',
-              maxWidth: '260px'
+              maxWidth: '260px',
             }
           : {
               top: `${boundedTop}px`,
-              right: `${isDesktop ? rightOffset + 20 : 26}px`,
-              maxWidth: `${typeof window !== 'undefined' ? Math.max(120, Math.min(250, window.innerWidth - (isDesktop ? rightOffset + 20 : 26) - 16)) : 250}px`
+              right: `${rightOffset + 20}px`,
+              maxWidth: `${Math.max(120, Math.min(250, window.innerWidth - rightOffset - 36))}px`,
             };
-        
+
         return (
-          <div
-            className="minimap-tooltip show"
-            style={tooltipPositionStyle}
-          >
+          <div className="minimap-tooltip show" style={tooltipPositionStyle}>
             {hoveredHeader.title}
           </div>
         );

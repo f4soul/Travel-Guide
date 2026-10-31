@@ -1,6 +1,7 @@
 import { useScrollLock } from "../../hooks/useScrollLock";
 import { Compass, Upload, Users, WifiOff } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { backdropFade } from '../../lib/motionPresets';
 
 interface WelcomeScreenProps {
   onStart: () => void;
@@ -11,13 +12,11 @@ export const WelcomeScreen = ({ onStart, isInvite }: WelcomeScreenProps) => {
   useScrollLock(true);
   return (
     <motion.div 
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.2, ease: 'easeOut' }}
-      className="fixed inset-0 z-[600] flex items-center justify-center bg-[var(--bg-color)] text-[var(--text-color)] p-6 overflow-y-auto"
+      {...backdropFade}
+      className="fixed inset-0 z-[600] flex items-center justify-center bg-[var(--bg-color)] text-[var(--text-color)] overflow-hidden transform-gpu will-change-[transform,opacity]"
     >
-      <div className="flex flex-col items-center justify-center max-w-md md:max-w-lg w-full my-auto py-8">
+      <div className="w-full h-full overflow-y-auto p-6 flex flex-col items-center justify-center">
+        <div className="flex flex-col items-center justify-center max-w-md md:max-w-lg w-full my-auto py-8">
         <div className="w-20 h-20 md:w-24 md:h-24 bg-[var(--highlight-bg)] rounded-3xl flex items-center justify-center shadow-sm shrink-0 mb-4 md:mb-6">
           <Compass className="w-10 h-10 md:w-12 md:h-12 text-[var(--accent-color)]" />
         </div>
@@ -65,6 +64,7 @@ export const WelcomeScreen = ({ onStart, isInvite }: WelcomeScreenProps) => {
         >
           {isInvite ? 'Перейти к поездке' : 'Начать'}
         </button>
+        </div>
       </div>
     </motion.div>
   );

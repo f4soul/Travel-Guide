@@ -1,22 +1,24 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { createPortal } from 'react-dom';
-import { motion } from 'framer-motion';
+import React, { useState, useRef, useEffect, useCallback, Fragment } from 'react';
+import { Dialog, DialogPanel } from '@headlessui/react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { X, ZoomIn, ZoomOut, RotateCcw, Download } from 'lucide-react';
 import { CompassLoader } from './CompassLoader';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import { vibrate } from '../../lib/haptics';
+import { backdropFade } from '../../lib/motionPresets';
 
 interface ImageLightboxProps {
   src: string;
   alt?: string;
+  isOpen?: boolean;
   onClose: () => void;
 }
 
 const MIN_SCALE = 1;
 const MAX_SCALE = 10;
 
-export const ImageLightbox: React.FC<ImageLightboxProps> = ({ src, alt, onClose }) => {
-  useScrollLock(true);
+export const ImageLightbox: React.FC<ImageLightboxProps> = ({ src, alt, isOpen = true, onClose }) => {
+  useScrollLock(isOpen);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -391,24 +393,25 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({ src, alt, onClose 
     setOffset({ x: 0, y: 0 });
   };
 
-  return createPortal(
-    <motion.div
-      data-modal-layer="true"
-      role="dialog"
-      aria-modal="true"
-      aria-label={alt || 'Просмотр фотографии'}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.2 }}
-      className="fixed inset-0 z-[9999] bg-[#0a0a0c]/98 backdrop-blur-md flex items-center justify-center select-none overflow-hidden touch-none"
-      onClick={() => {
-        if (scale === 1 && !isGesturing) onClose();
-      }}
-      onContextMenu={(e) => e.preventDefault()}
-    >
-      {/* Top Header Controls */}
-      <div className="absolute top-[max(1rem,env(safe-area-inset-top,1rem))] left-4 right-4 z-20 flex items-center justify-between pointer-events-none">
+  return (
+    <AnimatePresence>
+      {isOpen && !!src && (
+        <Dialog as="div" className="relative z-[9999]" open={true} onClose={onClose} static>
+          <DialogPanel as={Fragment}>
+            <motion.div
+              data-modal-layer="true"
+              role="dialog"
+              aria-modal="true"
+              aria-label={alt || 'Просмотр фотографии'}
+              {...backdropFade}
+              className="fixed inset-0 z-[9999] bg-[#0a0a0c]/98 backdrop-blur-md flex items-center justify-center select-none overflow-hidden touch-none transform-gpu will-change-[transform,opacity]"
+              onClick={() => {
+                if (scale === 1 && !isGesturing) onClose();
+              }}
+              onContextMenu={(e) => e.preventDefault()}
+            >
+              {/* Top Header Controls */}
+              <div className="absolute top-[max(1rem,env(safe-area-inset-top,1rem))] left-4 right-4 z-20 flex items-center justify-between pointer-events-none">
         <div className="flex items-center gap-2 pointer-events-auto">
           {/* Zoom % badge */}
           <div className="bg-black/70 backdrop-blur-md border border-white/15 px-3 py-1.5 rounded-full text-white/90 text-xs font-semibold tracking-wide shadow-lg">
@@ -529,7 +532,10 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({ src, alt, onClose 
           </button>
         </div>
       </div>
-    </motion.div>,
-    document.body
+            </motion.div>
+          </DialogPanel>
+        </Dialog>
+      )}
+    </AnimatePresence>
   );
 };

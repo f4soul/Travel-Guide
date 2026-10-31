@@ -4,6 +4,7 @@ import { useLibraryStore } from '../../store/useLibraryStore';
 import { useAppStore } from '../../store/useAppStore';
 import { showToast } from '../../lib/toast';
 import { downloadMarkdownGuide } from '../../lib/downloadGuide';
+import { invalidateTripInfo } from '../../lib/tripInfo';
 import { Modal } from '../ui/Modal';
 
 interface UpdateGuideModalProps {
@@ -69,6 +70,9 @@ export const UpdateGuideModal: React.FC<UpdateGuideModalProps> = ({
     try {
       const text = await file.text();
       await updateGuideContent(tripCode, text);
+      // Кэш распарсенных метаданных устарел: карточки библиотеки
+      // должны перечитать даты/маршрут из обновлённого гайда
+      invalidateTripInfo(tripCode);
       showToast('Гайд успешно обновлён');
       if (tripCode === currentActiveTripCode) {
         triggerGuideRefresh();
@@ -88,14 +92,14 @@ export const UpdateGuideModal: React.FC<UpdateGuideModalProps> = ({
         type="button"
         onClick={onClose}
         disabled={isUploading}
-        className="min-h-[44px] px-5 py-2.5 bg-[var(--surface-color)] text-[var(--text-color)] font-medium rounded-xl border border-[var(--border-color)] hover:bg-[var(--highlight-bg)] transition-colors cursor-pointer disabled:opacity-50 text-sm sm:text-base flex items-center justify-center"
+        className="h-[42px] px-5 bg-[var(--surface-color)] text-[var(--text-color)] font-semibold rounded-xl border border-[var(--border-color)] hover:bg-[var(--highlight-bg)] transition-colors cursor-pointer disabled:opacity-50 text-sm flex items-center justify-center"
       >
         Отмена
       </button>
       <button
         type="submit"
         disabled={!file || isUploading}
-        className="min-h-[44px] px-6 py-2.5 bg-[var(--accent-color)] text-white font-medium rounded-xl flex items-center justify-center gap-2 hover:opacity-90 active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-sm text-sm sm:text-base"
+        className="h-[42px] px-5 bg-[var(--accent-color)] text-white font-semibold rounded-xl flex items-center justify-center gap-2 hover:opacity-90 active:scale-95 transition-[opacity,transform] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-sm text-sm"
       >
         {isUploading ? (
           <>
@@ -121,10 +125,10 @@ export const UpdateGuideModal: React.FC<UpdateGuideModalProps> = ({
       footer={footerActions}
       onSubmit={handleUpdate}
     >
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-3.5">
         {/* Warning Callout */}
-        <div className="bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 text-xs sm:text-sm p-4 rounded-2xl flex gap-3 leading-relaxed">
-          <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5 text-amber-500" />
+        <div className="bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 text-xs sm:text-sm p-3.5 rounded-xl flex gap-3 leading-relaxed">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
           <p>
             Это действие обновит текст путеводителя. Ваши заметки и закладки сохранятся, но при изменении структуры заголовков их визуальная привязка к разделам может скорректироваться.
           </p>
@@ -135,7 +139,7 @@ export const UpdateGuideModal: React.FC<UpdateGuideModalProps> = ({
           type="button"
           onClick={handleDownloadBackup}
           disabled={isDownloadingBackup}
-          className="w-full py-3 px-4 rounded-xl border border-[var(--border-color)] bg-[var(--highlight-bg)] hover:bg-[var(--surface-color)] text-xs sm:text-sm font-medium text-[var(--text-color)] flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+          className="w-full h-[42px] px-4 rounded-xl border border-[var(--border-color)] bg-[var(--highlight-bg)] hover:bg-[var(--surface-color)] text-xs sm:text-sm font-semibold text-[var(--text-color)] flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
         >
           {isDownloadingBackup ? (
             <Loader2 className="w-4 h-4 animate-spin text-[var(--accent-color)]" />
@@ -147,13 +151,13 @@ export const UpdateGuideModal: React.FC<UpdateGuideModalProps> = ({
 
         {/* Dropzone */}
         <div>
-          <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2">
+          <label className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
             Новый файл путеводителя (.md)
           </label>
           <div
-            className={`border-2 border-dashed rounded-2xl p-6 flex flex-col items-center justify-center text-center cursor-pointer transition-all ${
+            className={`border-2 border-dashed rounded-xl py-2.5 px-3.5 flex items-center gap-3 text-left cursor-pointer transition-colors ${
               isDragging
-                ? 'border-[var(--accent-color)] bg-[var(--highlight-bg)] scale-[1.01]'
+                ? 'border-[var(--accent-color)] bg-[var(--highlight-bg)]'
                 : file
                 ? 'border-[var(--accent-color)] bg-[var(--accent-color)]/5'
                 : 'border-[var(--border-color)] hover:bg-[var(--highlight-bg)]'
@@ -178,25 +182,29 @@ export const UpdateGuideModal: React.FC<UpdateGuideModalProps> = ({
           >
             {file ? (
               <>
-                <div className="w-12 h-12 rounded-2xl bg-[var(--accent-color)]/10 text-[var(--accent-color)] flex items-center justify-center mb-2">
-                  <FileText className="w-6 h-6" />
+                <div className="w-9 h-9 rounded-xl bg-[var(--accent-color)]/10 text-[var(--accent-color)] flex items-center justify-center shrink-0">
+                  <FileText className="w-4 h-4" />
                 </div>
-                <p className="text-sm font-semibold text-[var(--text-color)] break-all">{file.name}</p>
-                <p className="text-xs text-[var(--text-muted)] mt-1">
-                  {(file.size / 1024).toFixed(1)} КБ • Нажмите или перетащите для замены
-                </p>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-[var(--text-color)] truncate">{file.name}</p>
+                  <p className="text-xs text-[var(--text-muted)] truncate">
+                    {(file.size / 1024).toFixed(1)} КБ • Нажмите или перетащите для замены
+                  </p>
+                </div>
               </>
             ) : (
               <>
-                <div className="w-12 h-12 rounded-2xl bg-[var(--highlight-bg)] text-[var(--text-muted)] flex items-center justify-center mb-2 border border-[var(--border-color)]">
-                  <Upload className="w-6 h-6" />
+                <div className="w-9 h-9 rounded-xl bg-[var(--highlight-bg)] text-[var(--text-muted)] flex items-center justify-center shrink-0 border border-[var(--border-color)]">
+                  <Upload className="w-4 h-4" />
                 </div>
-                <p className="text-sm font-semibold text-[var(--text-color)]">
-                  {isDragging ? 'Отпустите файл здесь' : 'Перетащите или выберите новый файл'}
-                </p>
-                <p className="text-xs text-[var(--text-muted)] mt-1">
-                  Формат Markdown (.md)
-                </p>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-[var(--text-color)] leading-snug">
+                    {isDragging ? 'Отпустите файл здесь' : 'Перетащите или выберите новый файл'}
+                  </p>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    Формат Markdown (.md)
+                  </p>
+                </div>
               </>
             )}
             <input
