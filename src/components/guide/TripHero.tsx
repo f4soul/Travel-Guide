@@ -32,7 +32,9 @@ export const TripHero = React.memo(({ tripInfo, estimatedTime, firstH1Title }: T
   );
   const { percent, savedPercent, canResume, resume } = useReadingProgress(tripCode);
 
-  const rawTitle = currentTrip?.meta.title || tripInfo.title || firstH1Title;
+  const rawTitle = (currentTrip?.meta.title && currentTrip.meta.title !== 'Nomadic')
+    ? currentTrip.meta.title
+    : (tripInfo.title || firstH1Title || currentTrip?.meta.title);
   const displayTitle = rawTitle ? formatShortTripTitle(rawTitle, rawTitle) : null;
 
   // Расчёт дат и длительности через единый канонический форматтер

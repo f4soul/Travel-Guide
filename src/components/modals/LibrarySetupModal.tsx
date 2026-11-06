@@ -486,7 +486,10 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
             <div className="flex flex-col gap-2.5 w-full">
               <button
                 type="button"
-                onClick={() => useUiStore.getState().openAuthModal()}
+                onClick={() => {
+                  onDismiss();
+                  useUiStore.getState().openAuthModal();
+                }}
                 className="w-full h-[42px] px-4 bg-[var(--highlight-bg)] hover:bg-[var(--border-color)] text-[var(--text-color)] text-sm font-semibold rounded-xl transition-colors flex items-center justify-between group cursor-pointer border border-[var(--border-color)]"
               >
                 <div className="flex items-center gap-2.5">

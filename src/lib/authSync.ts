@@ -503,11 +503,34 @@ export async function linkGuestLibraryAndUids(
   return { linkedUids: mergedUids, tripCodes };
 }
 
-/**
- * Синхронизирует профиль пользователя `users/{uid}` и библиотеку поездок `libraries/{libraryCode}`
- * между облаком и локальным устройством.
- */
+let inFlightSyncPromise: Promise<CloudUserProfile | null> | null = null;
+let inFlightSyncUid: string | null = null;
+
 export async function syncUserAccountAndLibrary(
+  user: User,
+  options?: {
+    preferredName?: string | null;
+    previousUid?: string | null;
+    previousLinkedUids?: string[];
+    previousLibraryCode?: string | null;
+    previousUserName?: string | null;
+    previousUserColor?: string | null;
+  }
+): Promise<CloudUserProfile | null> {
+  if (inFlightSyncPromise && inFlightSyncUid === user.uid) {
+    return inFlightSyncPromise;
+  }
+
+  inFlightSyncUid = user.uid;
+  inFlightSyncPromise = doSyncUserAccountAndLibrary(user, options).finally(() => {
+    inFlightSyncPromise = null;
+    inFlightSyncUid = null;
+  });
+
+  return inFlightSyncPromise;
+}
+
+async function doSyncUserAccountAndLibrary(
   user: User,
   options?: {
     preferredName?: string | null;
@@ -552,19 +575,10 @@ export async function syncUserAccountAndLibrary(
     const localName = options?.preferredName || options?.previousUserName || store.userName;
     const localColor = options?.previousUserColor || store.userColor;
 
-    // 1. Определяем целевую библиотеку
-    let targetLibraryCode = cloudProfile?.libraryCode || localLibCode || generateSecureCode(6);
-
-    // Проверяем, существует ли облачная библиотека
-    if (cloudProfile?.libraryCode) {
-      const cloudLibSnap = await getDoc(doc(db, 'libraries', cloudProfile.libraryCode));
-      if (!cloudLibSnap.exists()) {
-        const cloudTripsSnap = await getDocs(collection(db, 'libraries', cloudProfile.libraryCode, 'trips'));
-        if (cloudTripsSnap.empty && localLibCode && localLibCode !== cloudProfile.libraryCode) {
-          targetLibraryCode = localLibCode;
-        }
-      }
-    }
+    // 1. Определяем целевую библиотеку:
+    // Если у пользователя в облачном профиле уже есть библиотека, она является канонической
+    // и НИКОГДА не заменяется случайными локальными кодами.
+    const targetLibraryCode = cloudProfile?.libraryCode || localLibCode || generateSecureCode(6);
 
     // 2. Определяем безопасное имя пользователя, аватар, пресет, email и цвет
     const finalEmail = initialEmail || cloudProfile?.email || null;

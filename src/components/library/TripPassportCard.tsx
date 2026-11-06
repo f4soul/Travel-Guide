@@ -86,7 +86,9 @@ export const TripPassportCard = React.memo(({
 
   const accentColor = trip.meta.accentColor || '';
   const accentDark = trip.meta.accentColorDark || accentColor;
-  const rawTitle = trip.meta.title || info?.title || 'Новая поездка';
+  const rawTitle = (trip.meta.title && trip.meta.title !== 'Nomadic')
+    ? trip.meta.title
+    : (info?.title || trip.meta.title || 'Новая поездка');
   const displayTitle = formatShortTripTitle(rawTitle, rawTitle);
   const routeList = info?.route && info.route.length > 0 ? info.route : null;
   const routeCount = routeList ? routeList.length : 0;

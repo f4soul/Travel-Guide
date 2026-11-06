@@ -68,7 +68,7 @@ const PANEL_TITLES: Record<NonNullable<PanelType>, string> = {
   weather: "Погода",
 };
 
-import { generateSecureCode, isTripUnlocked } from './lib/security';
+import { isTripUnlocked } from './lib/security';
 import { TripPinModal } from './components/modals/TripPinModal';
 import { AuthModal } from './components/modals/AuthModal';
 import {
@@ -79,9 +79,6 @@ import {
   resolveUserEmail,
   applyEmailVerificationCode,
 } from './lib/authSync';
-
-const generateTripCode = () => generateSecureCode(6);
-
 function App() {
   useMobileGestures();
   const isDesktop = useIsDesktop();
@@ -299,7 +296,6 @@ function App() {
   const [hasSeenWelcome, setHasSeenWelcome] = useState(() => {
     return localStorage.getItem('guide_welcome_seen') === 'true';
   });
-  const [isMigrating, setIsMigrating] = useState(false);
   const [pendingJoinCode, setPendingJoinCode] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
     const params = new URLSearchParams(window.location.search);
@@ -395,41 +391,7 @@ function App() {
     }
   }, [pendingJoinCode, isAuthReady, libraryCode, fetchTripMeta, executeJoin, userUid]);
 
-  const needsMigration = !!(userName && tripCode && !libraryCode);
 
-  // Silent migration to libraryCode
-  useEffect(() => {
-    if (isAuthReady && needsMigration && !isMigrating) {
-      setIsMigrating(true);
-      const newLibCode = generateTripCode(); // Same format
-      const doMigration = async () => {
-        try {
-          // Attempt to create library document first with owner metadata
-          await setDoc(doc(db, 'libraries', newLibCode), { 
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-            ownerName: userName || null,
-            ownerUid: auth.currentUser?.uid || userUid || null
-          }, { merge: true });
-          // Link current trip
-          await addTripToLibrary(newLibCode, tripCode, {
-            title: tripConfig.title,
-            subtitle: tripConfig.subtitle,
-            accentColor: tripConfig.accentColor,
-            accentColorDark: tripConfig.accentColorDark,
-            author: userName,
-            authorId: auth.currentUser?.uid || userUid || null
-          });
-          setLibraryCode(newLibCode);
-        } catch (e: any) {
-          console.warn("Migration failed:", e.code, e.message);
-        } finally {
-          setIsMigrating(false);
-        }
-      };
-      doMigration();
-    }
-  }, [isAuthReady, userName, tripCode, libraryCode, isMigrating, tripConfig, setLibraryCode, addTripToLibrary, userUid]);
 
   // Keep library owner metadata up to date in Firestore (strictly after Firebase Auth state is resolved)
   useEffect(() => {
@@ -1245,7 +1207,7 @@ function App() {
               )}
             </AnimatePresence>
             
-            {!libraryCode && !needsMigration && !isMigrating && !hasSeenWelcome && (
+            {!libraryCode && !hasSeenWelcome && (
               <WelcomeScreen 
                 isInvite={!!pendingJoinCode}
                 onStart={() => {
@@ -1254,7 +1216,7 @@ function App() {
                 }} 
               />
             )}
-            {!libraryCode && !needsMigration && !isWelcomeDismissed && !isMigrating && hasSeenWelcome && (
+            {!libraryCode && !isWelcomeDismissed && hasSeenWelcome && (
               <LibrarySetupModal 
                 onDismiss={() => {
                   setIsWelcomeDismissed(true);

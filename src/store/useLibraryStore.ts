@@ -472,15 +472,22 @@ export const useLibraryStore = create<LibraryState>()(
         };
       });
 
+      const safeMeta = { ...meta };
+      if (safeMeta.title === 'Nomadic') {
+        delete (safeMeta as any).title;
+      }
+
       await setDoc(libraryTripRef, {
         tripCode,
-        meta,
+        meta: safeMeta,
         addedAt: now
-      });
+      }, { merge: true });
       
       // Also update the trip's own meta/info with these fields
-      const infoRef = doc(db, 'trips', tripCode, 'meta', 'info');
-      await setDoc(infoRef, meta, { merge: true });
+      if (Object.keys(safeMeta).length > 0) {
+        const infoRef = doc(db, 'trips', tripCode, 'meta', 'info');
+        await setDoc(infoRef, safeMeta, { merge: true });
+      }
     },
 
     updateTripMeta: async (tripCode: string, updates: Partial<TripMeta>) => {

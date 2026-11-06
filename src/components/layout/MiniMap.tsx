@@ -110,9 +110,9 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
   const isPointerDownRef = useRef(false);
   const isMouseDragRef = useRef(false);
   const activeTouchIdRef = useRef<number | null>(null);
+  const activePointerIdRef = useRef<number | null>(null);
   const startFracRef = useRef<number>(0);
   const trackHeightRef = useRef<number>(1);
-  const startScreenYRef = useRef<number>(0);
   const startClientYRef = useRef<number>(0);
   const pillHeight = 32;
 
@@ -129,9 +129,33 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
   const onScrubEndRef = useRef(onScrubEnd);
   onScrubEndRef.current = onScrubEnd;
 
-  // Window-level touch & mouse tracking using physical screenY delta from initial grab:
-  // completely immune to iOS Safari WebKit clientY / getBoundingClientRect() scroll-offset skew
-  // when window.scrollTo() moves the document during scrubbing.
+  const applyFraction = useCallback((frac: number) => {
+    progressFractionRef.current = frac;
+    // Instant 1:1 DOM updates for pill position, percentage text, and top reading progress bar
+    if (pillWrapperRef.current) {
+      pillWrapperRef.current.style.top = `${frac * 100}%`;
+    }
+    if (percentSpanRef.current) {
+      percentSpanRef.current.textContent = `${Math.round(frac * 100)}%`;
+    }
+    window.dispatchEvent(
+      new CustomEvent('nomadic:scrub-progress', { detail: { fraction: frac } })
+    );
+    onScrubMoveRef.current(frac);
+  }, []);
+
+  const finishDrag = useCallback(() => {
+    if (!isPointerDownRef.current) return;
+    isPointerDownRef.current = false;
+    isMouseDragRef.current = false;
+    activeTouchIdRef.current = null;
+    activePointerIdRef.current = null;
+    setIsDragging(false);
+    onScrubEndRef.current();
+  }, []);
+
+  // Window-level touch & mouse tracking using viewport clientY delta from initial grab:
+  // completely immune to iOS Safari WebKit screenY bugs and continuous across gestures
   useEffect(() => {
     if (!isDragging) return;
 
@@ -139,30 +163,6 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
     const prevCursor = document.body.style.cursor;
     document.body.style.userSelect = 'none';
     document.body.style.cursor = 'grabbing';
-
-    const finishDrag = () => {
-      if (!isPointerDownRef.current) return;
-      isPointerDownRef.current = false;
-      isMouseDragRef.current = false;
-      activeTouchIdRef.current = null;
-      setIsDragging(false);
-      onScrubEndRef.current();
-    };
-
-    const applyFraction = (frac: number) => {
-      progressFractionRef.current = frac;
-      // Instant 1:1 DOM updates for pill position, percentage text, and top reading progress bar
-      if (pillWrapperRef.current) {
-        pillWrapperRef.current.style.top = `${frac * 100}%`;
-      }
-      if (percentSpanRef.current) {
-        percentSpanRef.current.textContent = `${Math.round(frac * 100)}%`;
-      }
-      window.dispatchEvent(
-        new CustomEvent('nomadic:scrub-progress', { detail: { fraction: frac } })
-      );
-      onScrubMoveRef.current(frac);
-    };
 
     const handleWindowTouchMove = (e: TouchEvent) => {
       if (!isPointerDownRef.current || activeTouchIdRef.current === null) return;
@@ -177,7 +177,7 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
       if (e.cancelable) {
         e.preventDefault();
       }
-      const deltaY = trackedTouch.screenY - startScreenYRef.current;
+      const deltaY = trackedTouch.clientY - startClientYRef.current;
       const frac = Math.max(
         0,
         Math.min(1, startFracRef.current + deltaY / trackHeightRef.current)
@@ -237,40 +237,58 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
       window.removeEventListener('mouseup', handleWindowMouseUp);
       window.removeEventListener('blur', finishDrag);
     };
-  }, [isDragging]);
+  }, [isDragging, applyFraction, finishDrag]);
 
-  const handlePillTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    const touch = e.changedTouches[0] || e.touches[0];
-    if (!touch || !usableTrackRef.current) return;
-    if (e.cancelable) {
-      e.preventDefault();
-    }
-    e.stopPropagation();
+  // Direct element-level touch listener with { passive: false } to immediately stop native page panning
+  useEffect(() => {
+    const el = pillWrapperRef.current;
+    if (!el) return;
 
-    const usableRect = usableTrackRef.current.getBoundingClientRect();
-    const usableH = Math.max(1, usableRect.height);
-    trackHeightRef.current = usableH;
-    startFracRef.current = progressFractionRef.current;
-    startScreenYRef.current = touch.screenY;
-    activeTouchIdRef.current = touch.identifier;
-    isMouseDragRef.current = false;
-    isPointerDownRef.current = true;
+    const onTouchStart = (e: TouchEvent) => {
+      const touch = e.changedTouches[0] || e.touches[0];
+      if (!touch || !usableTrackRef.current) return;
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+      e.stopPropagation();
 
-    setIsDragging(true);
-    vibrate(8);
-    onScrubStart();
-  };
+      const usableRect = usableTrackRef.current.getBoundingClientRect();
+      const usableH = Math.max(1, usableRect.height);
+      trackHeightRef.current = usableH;
+      startFracRef.current = progressFractionRef.current;
+      startClientYRef.current = touch.clientY;
+      activeTouchIdRef.current = touch.identifier;
+      activePointerIdRef.current = null;
+      isMouseDragRef.current = false;
+      isPointerDownRef.current = true;
 
-  const handlePillMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+      setIsDragging(true);
+      vibrate(8);
+      onScrubStart();
+    };
+
+    el.addEventListener('touchstart', onTouchStart, { passive: false });
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+    };
+  }, [onScrubStart]);
+
+  const handlePillPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') return; // Handled by native touchstart with non-passive cancelation
     if (e.button !== 0 || isPointerDownRef.current || !usableTrackRef.current) return;
     e.preventDefault();
     e.stopPropagation();
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {}
 
     const usableRect = usableTrackRef.current.getBoundingClientRect();
     const usableH = Math.max(1, usableRect.height);
     trackHeightRef.current = usableH;
     startFracRef.current = progressFractionRef.current;
     startClientYRef.current = e.clientY;
+    activePointerIdRef.current = e.pointerId;
     activeTouchIdRef.current = null;
     isMouseDragRef.current = true;
     isPointerDownRef.current = true;
@@ -278,6 +296,27 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
     setIsDragging(true);
     vibrate(8);
     onScrubStart();
+  };
+
+  const handlePillPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isPointerDownRef.current || !isMouseDragRef.current) return;
+    if (activePointerIdRef.current !== null && e.pointerId !== activePointerIdRef.current) return;
+    e.preventDefault();
+    const deltaY = e.clientY - startClientYRef.current;
+    const frac = Math.max(
+      0,
+      Math.min(1, startFracRef.current + deltaY / trackHeightRef.current)
+    );
+    applyFraction(frac);
+  };
+
+  const handlePillPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activePointerIdRef.current !== null && e.pointerId === activePointerIdRef.current) {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {}
+      finishDrag();
+    }
   };
 
   const isVisible = isScrolledVisible || isDragging;
@@ -326,9 +365,11 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
                 top: `${clampedFraction * 100}%`,
                 height: `${pillHeight}px`,
               }}
-              className="absolute right-0 flex items-center justify-end pointer-events-auto cursor-grab active:cursor-grabbing touch-none select-none before:content-[''] before:absolute before:-inset-y-2 before:-inset-x-2"
-              onTouchStart={handlePillTouchStart}
-              onMouseDown={handlePillMouseDown}
+              className="absolute right-0 flex items-center justify-end pointer-events-auto cursor-grab active:cursor-grabbing touch-none select-none before:content-[''] before:absolute before:-inset-y-3 before:-inset-x-3"
+              onPointerDown={handlePillPointerDown}
+              onPointerMove={handlePillPointerMove}
+              onPointerUp={handlePillPointerUp}
+              onPointerCancel={handlePillPointerUp}
             >
               <div
                 ref={pillBoxRef}
