@@ -414,19 +414,13 @@ export const LibraryScreen = () => {
     }
   }, []);
 
-  const confirmDelete = async () => {
+  const confirmDelete = () => {
     if (!tripToDelete || !libraryCode) return;
     const targetCode = tripToDelete.tripCode;
-    try {
-      invalidateTripInfo(targetCode);
-      await removeTripFromLibrary(libraryCode, targetCode);
-      showToast('Поездка убрана из вашей библиотеки');
-    } catch (e) {
-      console.warn(e);
-      showToast('Ошибка при удалении поездки');
-    } finally {
-      setTripToDelete(null);
-    }
+    setTripToDelete(null);
+    invalidateTripInfo(targetCode);
+    void removeTripFromLibrary(libraryCode, targetCode);
+    showToast('Поездка убрана из вашей библиотеки');
   };
 
   const openAdd = useCallback((tab: 'create' | 'join') => {

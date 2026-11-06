@@ -170,6 +170,22 @@ async function executeBatchOps(ops: BatchOp[]): Promise<void> {
   }
 }
 
+function withFirestoreTimeout<T>(promise: Promise<T>, ms = 7000): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Firestore operation timed out')), ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err: unknown) => {
+        clearTimeout(timer);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    );
+  });
+}
+
 /**
  * Полностью очищает локальные кэши (IndexedDB, localStorage, sessionStorage, ОЗУ) для кода поездки.
  */
@@ -180,6 +196,7 @@ function cleanLocalTripCaches(tripCode: string): void {
   try {
     localStorage.removeItem(`reading_pos_${tripCode}`);
     localStorage.removeItem(`nomadic_guide_ts_${tripCode}`);
+    localStorage.removeItem(`nomadic_trip_accents_${tripCode}`);
     localStorage.removeItem(`nomadic_unlocked_${tripCode.toUpperCase()}`);
   } catch {
     // ignore storage errors
@@ -198,19 +215,26 @@ function cleanLocalTripCaches(tripCode: string): void {
  */
 async function purgeTripFromFirestore(tripCode: string): Promise<void> {
   try {
-    const [guideSnap, authorsSnap, notesSnap, bookmarksSnap, filesSnap, metaSnap] = await Promise.all([
-      getDocs(collection(db, 'trips', tripCode, 'guideContent')),
-      getDocs(collection(db, 'trips', tripCode, 'authors')),
-      getDocs(collection(db, 'trips', tripCode, 'notes')),
-      getDocs(collection(db, 'trips', tripCode, 'bookmarks')),
-      getDocs(collection(db, 'trips', tripCode, 'files')),
-      getDocs(collection(db, 'trips', tripCode, 'meta')),
-    ]);
+    const [guideSnap, authorsSnap, notesSnap, bookmarksSnap, filesSnap, metaSnap] =
+      await withFirestoreTimeout(
+        Promise.all([
+          getDocs(collection(db, 'trips', tripCode, 'guideContent')),
+          getDocs(collection(db, 'trips', tripCode, 'authors')),
+          getDocs(collection(db, 'trips', tripCode, 'notes')),
+          getDocs(collection(db, 'trips', tripCode, 'bookmarks')),
+          getDocs(collection(db, 'trips', tripCode, 'files')),
+          getDocs(collection(db, 'trips', tripCode, 'meta')),
+        ]),
+        8000
+      );
 
     const subOps: BatchOp[] = [];
 
     for (const fDoc of filesSnap.docs) {
-      const fileChunksSnap = await getDocs(collection(db, 'trips', tripCode, 'files', fDoc.id, 'chunks'));
+      const fileChunksSnap = await withFirestoreTimeout(
+        getDocs(collection(db, 'trips', tripCode, 'files', fDoc.id, 'chunks')),
+        5000
+      );
       fileChunksSnap.forEach((cDoc) => subOps.push({ type: 'delete', ref: cDoc.ref }));
       subOps.push({ type: 'delete', ref: fDoc.ref });
     }
@@ -221,13 +245,13 @@ async function purgeTripFromFirestore(tripCode: string): Promise<void> {
     bookmarksSnap.forEach((d) => subOps.push({ type: 'delete', ref: d.ref }));
 
     if (subOps.length > 0) {
-      await executeBatchOps(subOps);
+      await withFirestoreTimeout(executeBatchOps(subOps), 8000);
     }
 
     const finalOps: BatchOp[] = [];
     metaSnap.forEach((d) => finalOps.push({ type: 'delete', ref: d.ref }));
     finalOps.push({ type: 'delete', ref: doc(db, 'trips', tripCode) });
-    await executeBatchOps(finalOps);
+    await withFirestoreTimeout(executeBatchOps(finalOps), 8000);
   } catch (e) {
     console.warn(`Failed to purge trip ${tripCode} from Firestore:`, e);
   }
@@ -695,16 +719,15 @@ export const useLibraryStore = create<LibraryState>()(
       return migratedInfo;
     },
 
-    removeTripFromLibrary: async (libraryCode: string, tripCode: string) => {
+    removeTripFromLibrary: (libraryCode: string, tripCode: string): Promise<void> => {
       deletedTripCodes.add(tripCode);
       hasServerSnapshot = true;
 
       const targetTrip = get().libraryTrips.find((t) => t.tripCode === tripCode);
       const remaining = get().libraryTrips.filter((t) => t.tripCode !== tripCode);
       const appState = useAppStore.getState();
-      if (appState.tripCode === tripCode) {
-        appState.setTripCode(remaining[0]?.tripCode ?? null);
-      }
+      const wasActiveTrip = appState.tripCode === tripCode;
+      const nextTripCode = remaining[0]?.tripCode ?? null;
 
       // Мгновенное оптимистичное удаление локально и очистка кэшей
       set({
@@ -712,47 +735,70 @@ export const useLibraryStore = create<LibraryState>()(
       });
       cleanLocalTripCaches(tripCode);
 
-      const libraryTripRef = doc(db, 'libraries', libraryCode, 'trips', tripCode);
-      await deleteDoc(libraryTripRef);
-
-      // Умная сборка мусора в Firestore:
-      // Если поездка создана текущим пользователем и в ней нет других участников (или пользователь был последним участником),
-      // полностью удаляем документ поездки и все её подколлекции из БД.
-      try {
-        const currentUid = auth.currentUser?.uid || appState.userUid;
-        const currentName = (appState.userName || '').trim().toLowerCase();
-
-        const [infoSnap, authorsSnap] = await Promise.all([
-          getDoc(doc(db, 'trips', tripCode, 'meta', 'info')),
-          getDocs(collection(db, 'trips', tripCode, 'authors')),
-        ]);
-
-        const meta = (infoSnap.exists() ? infoSnap.data() : targetTrip?.meta) as TripMeta | undefined;
-        const isOwner = isTripOwnerByMeta(meta, currentUid, appState.linkedUids, appState.userName);
-
-        const myUids = new Set([currentUid, ...(appState.linkedUids || [])].filter(Boolean));
-        const isDocCurrentUser = (docId: string, data: Record<string, unknown>): boolean => {
-          const uids = Array.isArray(data.uids) ? (data.uids as string[]) : [];
-          if (uids.some((id) => myUids.has(id))) return true;
-          const name = typeof data.name === 'string' ? data.name.trim().toLowerCase() : '';
-          if (currentName && (name === currentName || docId.trim().toLowerCase() === currentName)) return true;
-          return false;
-        };
-
-        const otherAuthors = authorsSnap.docs.filter((d) => !isDocCurrentUser(d.id, d.data() as Record<string, unknown>));
-
-        if (isOwner && otherAuthors.length === 0) {
-          await purgeTripFromFirestore(tripCode);
-        } else if (!isOwner) {
-          // Если выходит участник — убираем его карточку из списка участников поездки
-          const ownAuthorDocs = authorsSnap.docs.filter((d) => isDocCurrentUser(d.id, d.data() as Record<string, unknown>));
-          for (const d of ownAuthorDocs) {
-            await deleteDoc(d.ref);
+      if (wasActiveTrip) {
+        // Переключаем активный путеводитель в следующем микротике, чтобы ConfirmDialog
+        // в LibraryScreen успел синхронно закрыться и снять scroll-lock до смены корневого дерева App
+        setTimeout(() => {
+          if (useAppStore.getState().tripCode === tripCode) {
+            useAppStore.getState().setTripCode(nextTripCode);
           }
-        }
-      } catch (e) {
-        console.warn('Smart trip cleanup skipped:', e);
+        }, 0);
       }
+
+      // Фоновое удаление из Firestore и умная сборка мусора (не блокирует UI и закрытие модального окна)
+      void (async () => {
+        try {
+          const libraryTripRef = doc(db, 'libraries', libraryCode, 'trips', tripCode);
+          await withFirestoreTimeout(deleteDoc(libraryTripRef), 7000);
+        } catch (e) {
+          console.warn('Library trip doc deletion error:', e);
+        }
+
+        // Умная сборка мусора в Firestore:
+        // Если поездка создана текущим пользователем и в ней нет других участников (или пользователь был последним участником),
+        // полностью удаляем документ поездки и все её подколлекции из БД.
+        try {
+          const currentAppState = useAppStore.getState();
+          const currentUid = auth.currentUser?.uid || currentAppState.userUid;
+          const currentName = (currentAppState.userName || '').trim().toLowerCase();
+
+          const [infoSnap, authorsSnap] = await withFirestoreTimeout(
+            Promise.all([
+              getDoc(doc(db, 'trips', tripCode, 'meta', 'info')),
+              getDocs(collection(db, 'trips', tripCode, 'authors')),
+            ]),
+            7000
+          );
+
+          const meta = (infoSnap.exists() ? infoSnap.data() : targetTrip?.meta) as TripMeta | undefined;
+          const isOwner = isTripOwnerByMeta(meta, currentUid, currentAppState.linkedUids, currentAppState.userName);
+
+          const myUids = new Set([currentUid, ...(currentAppState.linkedUids || [])].filter(Boolean));
+          const isDocCurrentUser = (docId: string, data: Record<string, unknown>): boolean => {
+            const uids = Array.isArray(data.uids) ? (data.uids as string[]) : [];
+            if (uids.some((id) => myUids.has(id))) return true;
+            const name = typeof data.name === 'string' ? data.name.trim().toLowerCase() : '';
+            if (currentName && (name === currentName || docId.trim().toLowerCase() === currentName)) return true;
+            return false;
+          };
+
+          const otherAuthors = authorsSnap.docs.filter((d) => !isDocCurrentUser(d.id, d.data() as Record<string, unknown>));
+
+          if (isOwner && otherAuthors.length === 0) {
+            await purgeTripFromFirestore(tripCode);
+          } else if (!isOwner) {
+            // Если выходит участник — убираем его карточку из списка участников поездки
+            const ownAuthorDocs = authorsSnap.docs.filter((d) => isDocCurrentUser(d.id, d.data() as Record<string, unknown>));
+            for (const d of ownAuthorDocs) {
+              await withFirestoreTimeout(deleteDoc(d.ref), 5000);
+            }
+          }
+        } catch (e) {
+          console.warn('Smart trip cleanup skipped:', e);
+        }
+      })();
+
+      return Promise.resolve();
     },
 
     restartLibrarySubscription: () => {

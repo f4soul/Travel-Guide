@@ -415,7 +415,11 @@ export function extractTripInfo(markdown: string): TripInfo {
       const content = line.replace(/^\s*#{1,6}\s+/, '').trim();
       const segments = content
         .split(/(?:->|→|<->|↔|⇄)/)
-        .map((s) => cleanMarkdownFormatting(s.replace(/#/g, '')))
+        .map((s) =>
+          cleanMarkdownFormatting(s.replace(/#/g, ''))
+            .replace(/\s*\(\s*\d+[^)]*(?:дн|дней|дня|день|ноч|ч\.|час)[^)]*\)\s*$/i, '')
+            .trim()
+        )
         .filter((s) => s.length > 0);
 
       // Валидация: не менее 2 городов, не длинные повествовательные предложения
