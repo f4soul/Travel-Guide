@@ -1,15 +1,21 @@
-import { useEffect, useState, useCallback, Suspense, lazy } from 'react';
+import { useEffect, useState, useCallback, useRef, Suspense, lazy } from 'react';
 import { Loader2, AlertCircle, X } from 'lucide-react';
 import { CompassLoader } from './components/common/CompassLoader';
 import { vibrate } from './lib/haptics';
 import { onAuthStateChanged } from 'firebase/auth';
-import { doc, setDoc, getDoc, collection, getDocs, arrayUnion } from 'firebase/firestore';
+import { doc, setDoc, getDoc, collection, getDocs, arrayUnion, onSnapshot } from 'firebase/firestore';
 import { auth, db, signInAnonymously } from './lib/firebase';
 import { defaultTripConfig, loadTripConfig, TripConfig } from './lib/tripConfig';
 import { useAppStore, registerAuthor, persistTripAccentsSync, applyStoredTripAccentsSync } from './store/useAppStore';
 import { useUiStore, PanelType } from './store/useUiStore';
 import { useDataStore } from './store/useDataStore';
-import { useLibraryStore, isDeletedTripCode, isTripOwnerByMeta } from './store/useLibraryStore';
+import {
+  useLibraryStore,
+  isDeletedTripCode,
+  isTripOwnerByMeta,
+  getLocalGuideVersionSync,
+  setLocalGuideVersionSync,
+} from './store/useLibraryStore';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { getCachedGuide, getCachedGuideSync, setCachedGuide } from './lib/guideCache';
 import { showToast } from './lib/toast';
@@ -109,7 +115,18 @@ function App() {
     };
   }, []);
 
-  const { isAuthReady, setAuthReady, setUserUid, libraryCode, setLibraryCode, tripCode, userName, userUid, guideRefreshTrigger } = useAppStore();
+  const {
+    isAuthReady,
+    setAuthReady,
+    setUserUid,
+    libraryCode,
+    setLibraryCode,
+    tripCode,
+    userName,
+    userUid,
+    isAnonymous,
+    guideRefreshTrigger,
+  } = useAppStore();
   const activePanel = useUiStore((s) => s.activePanel);
   const activeNoteSection = useUiStore((s) => s.activeNoteSection);
   const isMapExpanded = useUiStore((s) => s.isMapExpanded);
@@ -430,6 +447,7 @@ function App() {
 
           const libData = libSnap.exists() ? libSnap.data() : {};
           const existingOwnerUid = typeof libData?.ownerUid === 'string' ? libData.ownerUid : null;
+          const existingOwnerName = typeof libData?.ownerName === 'string' ? libData.ownerName : null;
           const existingLinked = Array.isArray(libData?.linkedUids) ? (libData.linkedUids as string[]) : [];
           const appStore = useAppStore.getState();
           const mergedUids = Array.from(
@@ -445,12 +463,22 @@ function App() {
           appStore.setLinkedUids(mergedUids);
 
           const currentName = userName || appStore.userName;
-          await setDoc(libraryRef, {
-            ownerUid: existingOwnerUid || currentUid,
-            linkedUids: arrayUnion(...mergedUids),
-            ...(currentName ? { ownerName: currentName } : {}),
-            updatedAt: Date.now()
-          }, { merge: true });
+          const targetOwnerUid = existingOwnerUid || currentUid;
+          const hasNewLinkedUids = mergedUids.some((id) => !existingLinked.includes(id));
+          const needsLibraryWrite =
+            !libSnap.exists() ||
+            existingOwnerUid !== targetOwnerUid ||
+            Boolean(currentName && existingOwnerName !== currentName) ||
+            hasNewLinkedUids;
+
+          if (needsLibraryWrite) {
+            await setDoc(libraryRef, {
+              ownerUid: targetOwnerUid,
+              linkedUids: arrayUnion(...mergedUids),
+              ...(currentName ? { ownerName: currentName } : {}),
+              updatedAt: Date.now()
+            }, { merge: true });
+          }
         }
       } catch (err) {
         console.warn("syncLibraryMeta error:", err);
@@ -462,6 +490,33 @@ function App() {
       isCancelled = true;
     };
   }, [isAuthReady, libraryCode, userName, userUid, setLibraryCode]);
+
+  // Live-синхронизация профиля пользователя users/{uid} между устройствами в реальном времени
+  useEffect(() => {
+    if (!isAuthReady || !userUid || isAnonymous) return;
+
+    const userRef = doc(db, 'users', userUid);
+    const unsubUserDoc = onSnapshot(
+      userRef,
+      (snap) => {
+        if (!snap.exists() || snap.metadata.hasPendingWrites) return;
+        const data = snap.data();
+        useAppStore.getState().applyRemoteAppSettings({
+          ...(data.theme === 'light' || data.theme === 'dark' ? { theme: data.theme } : {}),
+          ...(typeof data.readingFontSize === 'string' ? { readingFontSize: data.readingFontSize } : {}),
+          ...(typeof data.userName === 'string' && data.userName.trim() ? { userName: data.userName.trim() } : {}),
+          ...(typeof data.userColor === 'string' && data.userColor ? { userColor: data.userColor } : {}),
+          ...(typeof data.avatarPreset === 'string' && data.avatarPreset ? { userAvatarPreset: data.avatarPreset } : {}),
+          ...(typeof data.photoURL === 'string' ? { userPhotoUrl: data.photoURL } : {}),
+        });
+      },
+      () => {
+        // ignore profile listener errors
+      }
+    );
+
+    return () => unsubUserDoc();
+  }, [isAuthReady, userUid, isAnonymous]);
 
   useEffect(() => {
     const activeUid = auth.currentUser?.uid || userUid;
@@ -809,12 +864,15 @@ function App() {
   }, [isAuthReady, tripCode, subscribeToTripData]);
 
   const { fetchGuideContent } = useLibraryStore();
+  const lastGuideRefreshTriggerRef = useRef(guideRefreshTrigger);
 
   // Load guide content when trip code is available (offline-first with IndexedDB/localStorage)
   useEffect(() => {
     if (!isAuthReady || !tripCode) return;
     
     let isCancelled = false;
+    const isExplicitRefresh = guideRefreshTrigger !== lastGuideRefreshTriggerRef.current;
+    lastGuideRefreshTriggerRef.current = guideRefreshTrigger;
 
     const loadContent = async () => {
       setGuideLoadError(false);
@@ -839,6 +897,17 @@ function App() {
         if (!isCancelled) setIsLoadingGuide(true);
       }
 
+      // Защита от лишних обращений к облаку:
+      // Если гайд уже в локальном кэше, его локальная версия актуальна относительно `meta.guideUpdatedAt`,
+      // и это не принудительное обновление после правки (`isExplicitRefresh`), пропускаем скачивание чанков `guideContent`.
+      // Любое изменение гайда на втором устройстве мгновенно придёт через легковесный `onSnapshot` на `trips/{tripCode}/meta/info`.
+      const activeTripMeta = useLibraryStore.getState().libraryTrips.find((t) => t.tripCode === tripCode)?.meta;
+      const remoteGuideTs = activeTripMeta?.guideUpdatedAt || 0;
+      const localGuideTs = getLocalGuideVersionSync(tripCode);
+      if (cached && !isExplicitRefresh && remoteGuideTs > 0 && localGuideTs >= remoteGuideTs) {
+        return;
+      }
+
       // 2. Fresh fetch from Firestore
       try {
         const remoteContent = await fetchGuideContent(tripCode);
@@ -854,6 +923,7 @@ function App() {
             await setCachedGuide(tripCode, remoteContent);
           }
           setCachedOfflineReady(tripCode, true);
+          setLocalGuideVersionSync(tripCode, remoteGuideTs || Date.now());
           if (hasChanged || !getCachedTripInfo(tripCode)) {
             cacheTripInfo(tripCode, extractTripInfo(remoteContent));
           }

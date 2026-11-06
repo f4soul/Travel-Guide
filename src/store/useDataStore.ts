@@ -14,6 +14,12 @@ import {
 import { auth, db } from '../lib/firebase';
 import { useAppStore } from './useAppStore';
 import { useUiStore } from './useUiStore';
+import {
+  useLibraryStore,
+  getLocalGuideVersionSync,
+  setLocalGuideVersionSync,
+  type TripMeta,
+} from './useLibraryStore';
 import { resolveBookmarkSection, normalizeTitle } from '../lib/sectionMatcher';
 
 export interface Attachment {
@@ -121,6 +127,7 @@ export const useDataStore = create<DataState>((set, get) => {
   let currentSubscribedTripCode: string | null = null;
   let unsubBookmarks: (() => void) | null = null;
   let unsubNotes: (() => void) | null = null;
+  let unsubTripMeta: (() => void) | null = null;
 
   // We define helper functions outside for cleaner state
   const getBase64 = (file: File): Promise<string> => {
@@ -182,12 +189,14 @@ export const useDataStore = create<DataState>((set, get) => {
 
     subscribeToTripData: (tripCode: string) => {
       // If already subscribed to this exact trip, avoid reconnecting and dropping active stream
-      if (currentSubscribedTripCode === tripCode && unsubBookmarks && unsubNotes) {
+      if (currentSubscribedTripCode === tripCode && unsubBookmarks && unsubNotes && unsubTripMeta) {
         return () => {
           if (unsubBookmarks) unsubBookmarks();
           if (unsubNotes) unsubNotes();
+          if (unsubTripMeta) unsubTripMeta();
           unsubBookmarks = null;
           unsubNotes = null;
+          unsubTripMeta = null;
           currentSubscribedTripCode = null;
         };
       }
@@ -195,6 +204,7 @@ export const useDataStore = create<DataState>((set, get) => {
       // Clear previous subscriptions
       if (unsubBookmarks) unsubBookmarks();
       if (unsubNotes) unsubNotes();
+      if (unsubTripMeta) unsubTripMeta();
       currentSubscribedTripCode = tripCode;
 
       // Immediately restore cached bookmarks/notes for this trip (or reset to empty)
@@ -241,13 +251,38 @@ export const useDataStore = create<DataState>((set, get) => {
         console.warn("Error fetching notes:", error);
       });
 
+      // Подписка на лёгкий документ метаданных поездки (`trips/{tripCode}/meta/info`):
+      // мгновенно отслеживает обновление текста путеводителя (`guideUpdatedAt`), названия, цветов и статуса защиты
+      // при одновременной работе на двух устройствах без лишнего скачивания тяжёлых чанков гайда.
+      const metaInfoRef = doc(db, 'trips', tripCode, 'meta', 'info');
+      unsubTripMeta = onSnapshot(metaInfoRef, (snap) => {
+        if (!snap.exists() || snap.metadata.hasPendingWrites) return;
+        const remoteMeta = snap.data() as TripMeta;
+        useLibraryStore.getState().applyRemoteTripMetaUpdate(tripCode, remoteMeta);
+
+        if (typeof remoteMeta.guideUpdatedAt === 'number' && remoteMeta.guideUpdatedAt > 0) {
+          const localTs = getLocalGuideVersionSync(tripCode);
+          if (localTs === 0) {
+            // Инициализируем локальную метку версии без повторного скачивания, если гайд уже загружен
+            setLocalGuideVersionSync(tripCode, remoteMeta.guideUpdatedAt);
+          } else if (remoteMeta.guideUpdatedAt > localTs) {
+            setLocalGuideVersionSync(tripCode, remoteMeta.guideUpdatedAt);
+            useAppStore.getState().triggerGuideRefresh();
+          }
+        }
+      }, () => {
+        // ignore meta listener errors
+      });
+
       // Return cleanup function
       return () => {
         if (currentSubscribedTripCode === tripCode) {
           if (unsubBookmarks) unsubBookmarks();
           if (unsubNotes) unsubNotes();
+          if (unsubTripMeta) unsubTripMeta();
           unsubBookmarks = null;
           unsubNotes = null;
+          unsubTripMeta = null;
           currentSubscribedTripCode = null;
         }
       };
@@ -262,7 +297,8 @@ export const useDataStore = create<DataState>((set, get) => {
         return;
       }
 
-      const currentBookmarks = get().bookmarks;
+      const tripCode = state.tripCode;
+      const previousBookmarks = get().bookmarks;
       const headers = useUiStore.getState().headers;
       const newId = `${sectionId}_${currentUid}`;
       const normTargetTitle = normalizeTitle(title);
@@ -283,24 +319,55 @@ export const useDataStore = create<DataState>((set, get) => {
         return false;
       };
 
-      const ownedMatches = currentBookmarks.filter(
+      const ownedMatches = previousBookmarks.filter(
         (b) => isItemOwner(b, currentUid, state.userName) && matchesTargetSection(b)
       );
       const existingBookmarks =
         ownedMatches.length > 0
           ? ownedMatches
-          : currentBookmarks.filter((b) => matchesTargetSection(b));
+          : previousBookmarks.filter((b) => matchesTargetSection(b));
 
+      const now = Date.now();
+      const existingIds = new Set(existingBookmarks.map((b) => b.id));
+
+      // 1. Оптимистичное мгновенное обновление UI на текущем устройстве (0мс)
+      const nextBookmarks: Bookmark[] =
+        existingBookmarks.length > 0
+          ? previousBookmarks.filter((b) => !existingIds.has(b.id))
+          : [
+              {
+                id: newId,
+                sectionId,
+                title,
+                authorId: currentUid,
+                uidLocked: true,
+                authorName: state.userName || 'Аноним',
+                authorKey: (state.userName || 'Аноним').trim().toLowerCase(),
+                authorColor: state.userColor || '#f87171',
+                authorPhotoUrl: state.userPhotoUrl || null,
+                authorAvatarPreset: state.userAvatarPreset || null,
+                createdAt: now,
+              },
+              ...previousBookmarks,
+            ];
+
+      set({ bookmarks: nextBookmarks });
+      const prevCache = tripDataMemoryCache.get(tripCode);
+      tripDataMemoryCache.set(tripCode, {
+        bookmarks: nextBookmarks,
+        notes: prevCache ? prevCache.notes : get().notes,
+      });
+
+      // 2. Запись в Firestore с откатом при ошибке
       try {
         if (existingBookmarks.length > 0) {
           await Promise.all(
             existingBookmarks.map((b) =>
-              deleteDoc(doc(db, 'trips', state.tripCode!, 'bookmarks', b.id))
+              deleteDoc(doc(db, 'trips', tripCode, 'bookmarks', b.id))
             )
           );
         } else {
-          // Use setDoc instead of addDoc to force the document ID to be newId
-          await setDoc(doc(db, 'trips', state.tripCode, 'bookmarks', newId), {
+          await setDoc(doc(db, 'trips', tripCode, 'bookmarks', newId), {
             sectionId,
             title,
             authorId: currentUid,
@@ -310,11 +377,17 @@ export const useDataStore = create<DataState>((set, get) => {
             authorColor: state.userColor || '#f87171',
             authorPhotoUrl: state.userPhotoUrl || null,
             authorAvatarPreset: state.userAvatarPreset || null,
-            createdAt: Date.now()
+            createdAt: now,
           });
         }
       } catch (e) {
         console.warn("Error toggling bookmark:", e);
+        set({ bookmarks: previousBookmarks });
+        const rollbackCache = tripDataMemoryCache.get(tripCode);
+        tripDataMemoryCache.set(tripCode, {
+          bookmarks: previousBookmarks,
+          notes: rollbackCache ? rollbackCache.notes : get().notes,
+        });
       }
     },
 

@@ -52,6 +52,34 @@ export function applyReadingFontSizeSync(size: string | null | undefined): strin
   return normalized;
 }
 
+export function applyThemeDomSync(theme: Theme): void {
+  if (typeof document === 'undefined') return;
+  let metaThemeColor = document.getElementById('theme-color-meta');
+  if (!metaThemeColor) {
+    metaThemeColor = document.createElement('meta');
+    metaThemeColor.id = 'theme-color-meta';
+    metaThemeColor.setAttribute('name', 'theme-color');
+    document.head.appendChild(metaThemeColor);
+  }
+  if (theme === 'dark') {
+    document.documentElement.classList.add('dark');
+    metaThemeColor.setAttribute('content', '#171412');
+  } else {
+    document.documentElement.classList.remove('dark');
+    metaThemeColor.setAttribute('content', '#faf8f5');
+  }
+}
+
+export interface RemoteAppSettingsPatch {
+  theme?: Theme;
+  readingFontSize?: string;
+  userName?: string | null;
+  userColor?: string | null;
+  userAvatarPreset?: string | null;
+  userPhotoUrl?: string | null;
+  linkedUids?: string[];
+}
+
 interface AppState {
   theme: Theme;
   readingFontSize: string;
@@ -81,6 +109,7 @@ interface AppState {
   setUserAvatarPreset: (preset: string | null) => void;
   setUserUid: (uid: string | null) => void;
   setLinkedUids: (uids: string[]) => void;
+  applyRemoteAppSettings: (patch: RemoteAppSettingsPatch) => void;
   setAuthAccount: (account: {
     uid: string | null;
     email?: string | null;
@@ -97,6 +126,48 @@ interface AppState {
   registerAuthor: (name?: string | null, code?: string | null) => Promise<boolean>;
 }
 
+// Защита квот Firestore при регистрации авторов: запоминаем отпечаток (fingerprint) автора для каждой поездки,
+// чтобы при переключении между поездками или перезагрузке страницы не дёргать setDoc и getDocs впустую,
+// если имя, UID, цвет и аватар пользователя не менялись.
+const registeredAuthorFingerprints = new Map<string, string>();
+
+function buildAuthorFingerprint(
+  tripCode: string,
+  uid: string,
+  allUids: string[],
+  userName: string,
+  color: string,
+  photoUrl: string | null | undefined,
+  avatarPreset: string | null | undefined
+): string {
+  const sortedUids = [...allUids].sort().join(',');
+  return `${tripCode}|${uid}|${sortedUids}|${userName.trim()}|${color}|${photoUrl || ''}|${avatarPreset || ''}`;
+}
+
+function getSavedAuthorFingerprint(tripCode: string): string | null {
+  const mem = registeredAuthorFingerprints.get(tripCode);
+  if (mem) return mem;
+  if (typeof window !== 'undefined') {
+    try {
+      return sessionStorage.getItem(`nomadic_author_fp_${tripCode}`);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function saveAuthorFingerprint(tripCode: string, fp: string): void {
+  registeredAuthorFingerprints.set(tripCode, fp);
+  if (typeof window !== 'undefined') {
+    try {
+      sessionStorage.setItem(`nomadic_author_fp_${tripCode}`, fp);
+    } catch {
+      // ignore storage errors
+    }
+  }
+}
+
 export const registerAuthor = async (name?: string | null, code?: string | null) => {
   const state = useAppStore.getState();
   const userName = name || state.userName;
@@ -107,12 +178,27 @@ export const registerAuthor = async (name?: string | null, code?: string | null)
 
   let color = state.userColor;
   if (!color) {
-      const colors = ['#f87171', '#fb923c', '#fbbf24', '#a3e635', '#4ade80', '#2dd4bf', '#38bdf8', '#818cf8', '#a78bfa', '#e879f9', '#f472b6'];
-      color = colors[Math.floor(Math.random() * colors.length)];
-      useAppStore.getState().setUserColor(color);
+    const colors = ['#f87171', '#fb923c', '#fbbf24', '#a3e635', '#4ade80', '#2dd4bf', '#38bdf8', '#818cf8', '#a78bfa', '#e879f9', '#f472b6'];
+    color = colors[Math.floor(Math.random() * colors.length)];
+    useAppStore.getState().setUserColor(color);
   }
 
   const allUids = Array.from(new Set([uid, ...(state.linkedUids || [])].filter(Boolean)));
+  const fp = buildAuthorFingerprint(
+    tripCode,
+    uid,
+    allUids,
+    userName,
+    color,
+    state.userPhotoUrl,
+    state.userAvatarPreset
+  );
+
+  const hasPendingRetry = typeof window !== 'undefined' && localStorage.getItem('authorLinkPending') === 'true';
+  if (!hasPendingRetry && getSavedAuthorFingerprint(tripCode) === fp) {
+    // Данные автора в этой поездке уже актуальны — не тратим запрос к Firestore
+    return false;
+  }
 
   try {
     const authorKey = userName.trim().toLowerCase();
@@ -125,6 +211,7 @@ export const registerAuthor = async (name?: string | null, code?: string | null)
       ...(state.userAvatarPreset ? { avatarPreset: state.userAvatarPreset } : {}),
       updatedAt: Date.now(),
     }, { merge: true });
+    saveAuthorFingerprint(tripCode, fp);
     localStorage.removeItem('authorLinkPending');
     return true;
   } catch (e) {
@@ -137,8 +224,7 @@ export const registerAuthor = async (name?: string | null, code?: string | null)
 /**
  * Пакетная регистрация автора сразу в нескольких поездках (P1.2):
  * один writeBatch-коммит вместо последовательного setDoc на каждую поездку.
- * Документ автора по-прежнему `trips/{code}/authors/{authorKey}` (merge + arrayUnion uid).
- * Возвращает true, если все пакеты успешно закоммичены.
+ * Пропускает поездки, где профиль автора не менялся с момента последней синхронизации.
  */
 export const registerAuthorsInTrips = async (
   name?: string | null,
@@ -162,11 +248,30 @@ export const registerAuthorsInTrips = async (
   const allUids = Array.from(
     new Set([uid, ...(state.linkedUids || []), ...extraUids].filter(Boolean))
   );
+  const hasPendingRetry = typeof window !== 'undefined' && localStorage.getItem('authorLinkPending') === 'true';
+  const codesNeedingWrite = uniqueCodes.filter((tripCode) => {
+    if (hasPendingRetry) return true;
+    const fp = buildAuthorFingerprint(
+      tripCode,
+      uid,
+      allUids,
+      userName,
+      color,
+      state.userPhotoUrl,
+      state.userAvatarPreset
+    );
+    return getSavedAuthorFingerprint(tripCode) !== fp;
+  });
+
+  if (codesNeedingWrite.length === 0) {
+    return true;
+  }
+
   const authorKey = userName.toLowerCase();
   try {
     let batch = writeBatch(db);
     let ops = 0;
-    for (const tripCode of uniqueCodes) {
+    for (const tripCode of codesNeedingWrite) {
       batch.set(
         doc(db, 'trips', tripCode, 'authors', authorKey),
         {
@@ -180,7 +285,6 @@ export const registerAuthorsInTrips = async (
         { merge: true }
       );
       ops++;
-      // Лимит пакета Firestore — 500 операций; коммитим с запасом
       if (ops >= 450) {
         await batch.commit();
         batch = writeBatch(db);
@@ -188,6 +292,18 @@ export const registerAuthorsInTrips = async (
       }
     }
     if (ops > 0) await batch.commit();
+    for (const tripCode of codesNeedingWrite) {
+      const fp = buildAuthorFingerprint(
+        tripCode,
+        uid,
+        allUids,
+        userName,
+        color,
+        state.userPhotoUrl,
+        state.userAvatarPreset
+      );
+      saveAuthorFingerprint(tripCode, fp);
+    }
     localStorage.removeItem('authorLinkPending');
     return true;
   } catch (e) {
@@ -249,11 +365,89 @@ export function applyStoredTripAccentsSync(tripCode: string | null | undefined):
   return false;
 }
 
+// ============================================================================
+// Коалесцирующая защита облачных записей (Debounce 500мс) + BroadcastChannel
+// ============================================================================
+// Если пользователь быстро переключает размер шрифта, тему или поездки,
+// изменения применяются в UI мгновенно (0мс), передаются между вкладками через BroadcastChannel (< 1мс),
+// а в Firestore отправляются ОДНИМ объединённым запросом через 500мс тишины.
+let pendingUserCloudPatch: Record<string, unknown> = {};
+let pendingLibraryCloudPatch: Record<string, unknown> = {};
+let cloudWriteTimer: ReturnType<typeof setTimeout> | null = null;
+const CLOUD_WRITE_DEBOUNCE_MS = 500;
+
+const syncBroadcastChannel: BroadcastChannel | null =
+  typeof window !== 'undefined' && 'BroadcastChannel' in window
+    ? new BroadcastChannel('nomadic_realtime_sync_v1')
+    : null;
+
+export function broadcastSyncMessage(msg: {
+  type: 'settings' | 'guide-updated';
+  patch?: RemoteAppSettingsPatch;
+  tripCode?: string;
+  updatedAt?: number;
+}): void {
+  if (!syncBroadcastChannel) return;
+  try {
+    syncBroadcastChannel.postMessage(msg);
+  } catch {
+    // ignore channel errors
+  }
+}
+
+function flushPendingCloudWrites(): void {
+  if (cloudWriteTimer) {
+    clearTimeout(cloudWriteTimer);
+    cloudWriteTimer = null;
+  }
+
+  const userPatch = pendingUserCloudPatch;
+  const libPatch = pendingLibraryCloudPatch;
+  pendingUserCloudPatch = {};
+  pendingLibraryCloudPatch = {};
+
+  const now = Date.now();
+  const uid = auth.currentUser?.uid;
+  const isAnon = auth.currentUser?.isAnonymous ?? true;
+
+  if (uid && !isAnon && Object.keys(userPatch).length > 0) {
+    setDoc(doc(db, 'users', uid), { ...userPatch, updatedAt: now }, { merge: true }).catch(() => {});
+  }
+
+  const libCode = useAppStore.getState().libraryCode;
+  if (libCode && Object.keys(libPatch).length > 0) {
+    setDoc(doc(db, 'libraries', libCode), { ...libPatch, updatedAt: now }, { merge: true }).catch(() => {});
+  }
+}
+
+function scheduleCloudSettingsSync(
+  userFields: Record<string, unknown>,
+  libraryFields?: Record<string, unknown>
+): void {
+  Object.assign(pendingUserCloudPatch, userFields);
+  if (libraryFields) {
+    Object.assign(pendingLibraryCloudPatch, libraryFields);
+  }
+  if (cloudWriteTimer) {
+    clearTimeout(cloudWriteTimer);
+  }
+  cloudWriteTimer = setTimeout(flushPendingCloudWrites, CLOUD_WRITE_DEBOUNCE_MS);
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      flushPendingCloudWrites();
+    }
+  });
+  window.addEventListener('pagehide', flushPendingCloudWrites);
+}
+
 const initialReadingFontSize = applyReadingFontSizeSync(getInitialReadingFontSizeSync());
 
 export const useAppStore = create<AppState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       theme: 'light',
       readingFontSize: initialReadingFontSize,
       libraryCode: null,
@@ -274,56 +468,99 @@ export const useAppStore = create<AppState>()(
       setMapProvider: (provider) => set({ mapProvider: provider }),
       guideRefreshTrigger: 0,
       setTheme: (theme) => {
+        const prev = get().theme;
+        applyThemeDomSync(theme);
+        if (prev === theme) return;
         set({ theme });
-        let metaThemeColor = document.getElementById('theme-color-meta');
-        if (!metaThemeColor) {
-          metaThemeColor = document.createElement('meta');
-          metaThemeColor.id = 'theme-color-meta';
-          metaThemeColor.setAttribute('name', 'theme-color');
-          document.head.appendChild(metaThemeColor);
-        }
-        if (theme === 'dark') {
-          document.documentElement.classList.add('dark');
-          metaThemeColor.setAttribute('content', '#171412');
-        } else {
-          document.documentElement.classList.remove('dark');
-          metaThemeColor.setAttribute('content', '#faf8f5');
-        }
-
-        // Синхронизируем тему в профиль облака users/{uid}, если пользователь авторизован
-        const uid = auth.currentUser?.uid;
-        if (uid && !auth.currentUser?.isAnonymous) {
-          setDoc(doc(db, 'users', uid), { theme, updatedAt: Date.now() }, { merge: true }).catch(() => {});
-        }
+        broadcastSyncMessage({ type: 'settings', patch: { theme } });
+        scheduleCloudSettingsSync({ theme }, { theme });
       },
       setReadingFontSize: (size) => {
         const normalized = applyReadingFontSizeSync(size);
+        const prev = get().readingFontSize;
+        if (prev === normalized) return;
         set({ readingFontSize: normalized });
-        const uid = auth.currentUser?.uid;
-        if (uid && !auth.currentUser?.isAnonymous) {
-          setDoc(doc(db, 'users', uid), { readingFontSize: normalized, updatedAt: Date.now() }, { merge: true }).catch(() => {});
-        }
+        broadcastSyncMessage({ type: 'settings', patch: { readingFontSize: normalized } });
+        scheduleCloudSettingsSync({ readingFontSize: normalized }, { readingFontSize: normalized });
       },
       setLibraryCode: (code) => set({ libraryCode: code }),
       setTripCode: (code) => {
         if (code) {
           applyStoredTripAccentsSync(code);
         }
+        const prev = get().tripCode;
+        if (prev === code) return;
         set({ tripCode: code });
-        // Синхронизируем последний открытый путеводитель в облако users/{uid}
-        const uid = auth.currentUser?.uid;
-        if (uid && !auth.currentUser?.isAnonymous) {
-          setDoc(doc(db, 'users', uid), { lastActiveTripCode: code, updatedAt: Date.now() }, { merge: true }).catch(() => {});
+        scheduleCloudSettingsSync({ lastActiveTripCode: code });
+      },
+      setUserName: (name) => {
+        if (get().userName === name) return;
+        set({ userName: name });
+        broadcastSyncMessage({ type: 'settings', patch: { userName: name } });
+      },
+      setUserColor: (color) => {
+        if (get().userColor === color) return;
+        set({ userColor: color });
+        broadcastSyncMessage({ type: 'settings', patch: { userColor: color } });
+      },
+      setUserAvatarPreset: (preset) => {
+        if (get().userAvatarPreset === preset) return;
+        set({ userAvatarPreset: preset });
+        broadcastSyncMessage({ type: 'settings', patch: { userAvatarPreset: preset } });
+      },
+      setUserUid: (uid) => set({ userUid: uid }),
+      setLinkedUids: (uids) => {
+        const next = Array.from(new Set(uids.filter((id): id is string => typeof id === 'string' && id.length > 0)));
+        const current = get().linkedUids || [];
+        if (next.length === current.length && next.every((id) => current.includes(id))) {
+          return;
+        }
+        set({ linkedUids: next });
+      },
+      applyRemoteAppSettings: (patch) => {
+        const current = get();
+        const updates: Partial<AppState> = {};
+
+        if (patch.theme && (patch.theme === 'light' || patch.theme === 'dark') && patch.theme !== current.theme) {
+          applyThemeDomSync(patch.theme);
+          updates.theme = patch.theme;
+        }
+        if (patch.readingFontSize) {
+          const normSize = normalizeReadingFontSize(patch.readingFontSize);
+          if (normSize !== current.readingFontSize) {
+            applyReadingFontSizeSync(normSize);
+            updates.readingFontSize = normSize;
+          }
+        }
+        if (patch.userName !== undefined && patch.userName && patch.userName !== current.userName) {
+          updates.userName = patch.userName;
+        }
+        if (patch.userColor !== undefined && patch.userColor && patch.userColor !== current.userColor) {
+          updates.userColor = patch.userColor;
+        }
+        if (patch.userAvatarPreset !== undefined && patch.userAvatarPreset && patch.userAvatarPreset !== current.userAvatarPreset) {
+          updates.userAvatarPreset = patch.userAvatarPreset;
+        }
+        if (patch.userPhotoUrl !== undefined && patch.userPhotoUrl !== current.userPhotoUrl) {
+          updates.userPhotoUrl = patch.userPhotoUrl;
+        }
+        if (patch.linkedUids && Array.isArray(patch.linkedUids)) {
+          const merged = Array.from(
+            new Set(
+              [...(current.linkedUids || []), ...patch.linkedUids, ...(current.userUid ? [current.userUid] : [])].filter(
+                (id): id is string => typeof id === 'string' && id.length > 0
+              )
+            )
+          );
+          if (merged.length !== (current.linkedUids || []).length || merged.some((id) => !(current.linkedUids || []).includes(id))) {
+            updates.linkedUids = merged;
+          }
+        }
+
+        if (Object.keys(updates).length > 0) {
+          set(updates);
         }
       },
-      setUserName: (name) => set({ userName: name }),
-      setUserColor: (color) => set({ userColor: color }),
-      setUserAvatarPreset: (preset) => set({ userAvatarPreset: preset }),
-      setUserUid: (uid) => set({ userUid: uid }),
-      setLinkedUids: (uids) =>
-        set({
-          linkedUids: Array.from(new Set(uids.filter((id): id is string => typeof id === 'string' && id.length > 0))),
-        }),
       setAuthAccount: ({ uid, email = null, photoUrl = null, provider = null, isAnonymous = true, emailVerified }) =>
         set((state) => ({
           userUid: uid,
@@ -371,20 +608,7 @@ export const useAppStore = create<AppState>()(
       onRehydrateStorage: () => (state) => {
         // Apply theme, reading font size, and active trip accent colors synchronously on initial load
         if (state) {
-          let metaThemeColor = document.getElementById('theme-color-meta');
-          if (!metaThemeColor) {
-            metaThemeColor = document.createElement('meta');
-            metaThemeColor.id = 'theme-color-meta';
-            metaThemeColor.setAttribute('name', 'theme-color');
-            document.head.appendChild(metaThemeColor);
-          }
-          if (state.theme === 'dark') {
-            document.documentElement.classList.add('dark');
-            metaThemeColor.setAttribute('content', '#171412');
-          } else {
-            document.documentElement.classList.remove('dark');
-            metaThemeColor.setAttribute('content', '#faf8f5');
-          }
+          applyThemeDomSync(state.theme);
           const savedSize = state.readingFontSize || getInitialReadingFontSizeSync();
           state.readingFontSize = applyReadingFontSizeSync(savedSize);
           if (state.tripCode) {
@@ -397,4 +621,19 @@ export const useAppStore = create<AppState>()(
     }
   )
 );
+
+if (syncBroadcastChannel) {
+  syncBroadcastChannel.onmessage = (event) => {
+    const data = event.data;
+    if (!data || typeof data !== 'object') return;
+    if (data.type === 'settings' && data.patch) {
+      useAppStore.getState().applyRemoteAppSettings(data.patch);
+    } else if (data.type === 'guide-updated' && data.tripCode) {
+      if (useAppStore.getState().tripCode === data.tripCode) {
+        useAppStore.getState().triggerGuideRefresh();
+      }
+    }
+  };
+}
+
 

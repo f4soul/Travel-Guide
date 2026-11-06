@@ -13,7 +13,7 @@ import {
   writeBatch,
   type DocumentReference,
 } from 'firebase/firestore';
-import { useAppStore } from './useAppStore';
+import { useAppStore, broadcastSyncMessage } from './useAppStore';
 import {
   getCachedGuide,
   setCachedGuide,
@@ -45,6 +45,26 @@ export interface TripMeta {
   hasPin?: boolean;
   pinHash?: string | null;
   guideNumChunks?: number;
+  guideUpdatedAt?: number;
+}
+
+export function getLocalGuideVersionSync(tripCode: string | null | undefined): number {
+  if (!tripCode || typeof window === 'undefined') return 0;
+  try {
+    const val = Number(localStorage.getItem(`nomadic_guide_ts_${tripCode}`) || 0);
+    return Number.isFinite(val) ? val : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function setLocalGuideVersionSync(tripCode: string | null | undefined, ts: number): void {
+  if (!tripCode || typeof window === 'undefined' || !ts) return;
+  try {
+    localStorage.setItem(`nomadic_guide_ts_${tripCode}`, String(ts));
+  } catch {
+    // ignore storage errors
+  }
 }
 
 /**
@@ -95,6 +115,7 @@ interface LibraryState {
   fetchTripMeta: (tripCode: string) => Promise<TripMeta | null>;
   addTripToLibrary: (libraryCode: string, tripCode: string, meta: TripMeta) => Promise<void>;
   updateTripMeta: (tripCode: string, updates: Partial<TripMeta>) => Promise<void>;
+  applyRemoteTripMetaUpdate: (tripCode: string, remoteMeta: TripMeta) => void;
   removeTripFromLibrary: (libraryCode: string, tripCode: string) => Promise<void>;
   rotateTripCode: (
     libraryCode: string,
@@ -158,6 +179,7 @@ function cleanLocalTripCaches(tripCode: string): void {
   void deleteCachedGuide(tripCode);
   try {
     localStorage.removeItem(`reading_pos_${tripCode}`);
+    localStorage.removeItem(`nomadic_guide_ts_${tripCode}`);
     localStorage.removeItem(`nomadic_unlocked_${tripCode.toUpperCase()}`);
   } catch {
     // ignore storage errors
@@ -247,6 +269,7 @@ export const useLibraryStore = create<LibraryState>()(
       // Limit chunk size to 350,000 characters to stay safely below Firestore 1MB byte limit for UTF-8 Cyrillic
       const chunkSize = 350000;
       const newNumChunks = Math.ceil(markdownText.length / chunkSize);
+      const now = Date.now();
       const ops: BatchOp[] = [];
 
       for (let c = 0; c < newNumChunks; c++) {
@@ -257,7 +280,7 @@ export const useLibraryStore = create<LibraryState>()(
           data: {
             data: markdownText.substring(c * chunkSize, (c + 1) * chunkSize),
             authorId: currentUid,
-            updatedAt: Date.now(),
+            updatedAt: now,
           },
         });
       }
@@ -272,11 +295,22 @@ export const useLibraryStore = create<LibraryState>()(
       ops.push({
         type: 'set',
         ref: infoRef,
-        data: { guideNumChunks: newNumChunks },
+        data: { guideNumChunks: newNumChunks, guideUpdatedAt: now },
         merge: true,
       });
 
+      if (state.libraryCode) {
+        ops.push({
+          type: 'set',
+          ref: doc(db, 'libraries', state.libraryCode, 'trips', tripCode),
+          data: { meta: { guideNumChunks: newNumChunks, guideUpdatedAt: now } },
+          merge: true,
+        });
+      }
+
       await executeBatchOps(ops);
+      setLocalGuideVersionSync(tripCode, now);
+      broadcastSyncMessage({ type: 'guide-updated', tripCode, updatedAt: now });
     },
 
     uploadGuideContent: async (tripCode: string, markdownText: string) => {
@@ -287,6 +321,7 @@ export const useLibraryStore = create<LibraryState>()(
       // Limit chunk size to 350,000 characters to stay safely below Firestore 1MB byte limit for UTF-8 Cyrillic
       const chunkSize = 350000;
       const numChunks = Math.ceil(markdownText.length / chunkSize);
+      const now = Date.now();
       const ops: BatchOp[] = [];
 
       for (let c = 0; c < numChunks; c++) {
@@ -297,7 +332,7 @@ export const useLibraryStore = create<LibraryState>()(
           data: {
             data: markdownText.substring(c * chunkSize, (c + 1) * chunkSize),
             authorId: currentUid,
-            updatedAt: Date.now(),
+            updatedAt: now,
           },
         });
       }
@@ -306,11 +341,13 @@ export const useLibraryStore = create<LibraryState>()(
       ops.push({
         type: 'set',
         ref: infoRef,
-        data: { guideNumChunks: numChunks },
+        data: { guideNumChunks: numChunks, guideUpdatedAt: now },
         merge: true,
       });
 
       await executeBatchOps(ops);
+      setLocalGuideVersionSync(tripCode, now);
+      broadcastSyncMessage({ type: 'guide-updated', tripCode, updatedAt: now });
     },
 
     fetchTripMeta: async (tripCode: string): Promise<TripMeta | null> => {
@@ -451,6 +488,22 @@ export const useLibraryStore = create<LibraryState>()(
             : t
         )
       }));
+    },
+
+    applyRemoteTripMetaUpdate: (tripCode: string, remoteMeta: TripMeta) => {
+      set((s) => {
+        const target = s.libraryTrips.find((t) => t.tripCode === tripCode);
+        if (!target) return s;
+        const mergedMeta: TripMeta = { ...target.meta, ...remoteMeta };
+        const keys = Object.keys(mergedMeta) as Array<keyof TripMeta>;
+        const hasDiff = keys.some((k) => JSON.stringify(target.meta[k]) !== JSON.stringify(mergedMeta[k]));
+        if (!hasDiff) return s;
+        return {
+          libraryTrips: s.libraryTrips.map((t) =>
+            t.tripCode === tripCode ? { ...t, meta: mergedMeta } : t
+          ),
+        };
+      });
     },
 
     rotateTripCode: async (
@@ -733,11 +786,11 @@ export const useLibraryStore = create<LibraryState>()(
       currentSubscribedLibraryCode = libraryCode;
       hasServerSnapshot = false;
 
-      // Live-синхронизация связанных UID гостевой/облачной библиотеки между устройствами
+      // Live-синхронизация связанных UID и настроек гостевой/облачной библиотеки между устройствами
       unsubLibraryMetaDoc = onSnapshot(
         doc(db, 'libraries', libraryCode),
         (libSnap) => {
-          if (!libSnap.exists()) return;
+          if (!libSnap.exists() || libSnap.metadata.hasPendingWrites) return;
           const data = libSnap.data();
           const appState = useAppStore.getState();
           const currentUid = auth.currentUser?.uid || appState.userUid;
@@ -753,9 +806,19 @@ export const useLibraryStore = create<LibraryState>()(
               ].filter((id): id is string => typeof id === 'string' && id.length > 0)
             )
           );
-          if (merged.length !== (appState.linkedUids || []).length || merged.some((id) => !(appState.linkedUids || []).includes(id))) {
-            appState.setLinkedUids(merged);
-          }
+
+          appState.applyRemoteAppSettings({
+            linkedUids: merged,
+            ...(data.theme === 'light' || data.theme === 'dark' ? { theme: data.theme } : {}),
+            ...(typeof data.readingFontSize === 'string' ? { readingFontSize: data.readingFontSize } : {}),
+            ...(appState.isAnonymous
+              ? {
+                  ...(typeof data.ownerName === 'string' && data.ownerName.trim() ? { userName: data.ownerName.trim() } : {}),
+                  ...(typeof data.userColor === 'string' && data.userColor ? { userColor: data.userColor } : {}),
+                  ...(typeof data.avatarPreset === 'string' && data.avatarPreset ? { userAvatarPreset: data.avatarPreset } : {}),
+                }
+              : {}),
+          });
         },
         () => {
           // ignore doc listener errors
