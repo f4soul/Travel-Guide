@@ -155,8 +155,13 @@ export function getFriendlyAuthErrorMessage(
       return 'Слишком много попыток. Подождите пару минут и попробуйте снова.';
     case 'auth/network-request-failed':
       return 'Ошибка сети. Проверьте подключение к интернету.';
-    default:
+    default: {
+      const msg = (err?.message || '').toLowerCase();
+      if (msg.includes('database is closing') || msg.includes('closing/hidden')) {
+        return 'Браузер временно заблокировал сессию при переключении окна. Пожалуйста, нажмите «Продолжить с Google» ещё раз.';
+      }
       return err?.message || 'Не удалось выполнить вход. Попробуйте ещё раз.';
+    }
   }
 }
 
@@ -798,8 +803,28 @@ export async function signInWithGoogleAccount(): Promise<CloudUserProfile | null
 
   // Используем прямой signInWithPopup (ровно 1 окно входа без двойного вызова linkWithPopup -> signInWithPopup),
   // так как syncUserAccountAndLibrary сам переносит все гостевые поездки и заметки из prevSnapshot в аккаунт Google.
-  const cred = await signInWithPopup(auth, provider);
-  return syncUserAccountAndLibrary(cred.user, prevSnapshot);
+  try {
+    const cred = await signInWithPopup(auth, provider);
+    return await syncUserAccountAndLibrary(cred.user, prevSnapshot);
+  } catch (err: any) {
+    const msg = (err?.message || '').toLowerCase();
+    // Обработка особенности WebKit (Safari на iPadOS / iOS), когда при открытии всплывающего окна
+    // фоновая вкладка временно усыпляет соединение IndexedDB («Database is closing/hidden»).
+    if (msg.includes('database is closing') || msg.includes('closing/hidden')) {
+      // 1. Проверяем, не успел ли Firebase Auth уже авторизовать пользователя
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        return await syncUserAccountAndLibrary(auth.currentUser, prevSnapshot);
+      }
+      // 2. Ждём возврата фокуса вкладки и пробуем ещё раз
+      await new Promise((resolve) => setTimeout(resolve, 450));
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        return await syncUserAccountAndLibrary(auth.currentUser, prevSnapshot);
+      }
+      const retryCred = await signInWithPopup(auth, provider);
+      return await syncUserAccountAndLibrary(retryCred.user, prevSnapshot);
+    }
+    throw err;
+  }
 }
 
 export async function signInWithEmailAccount(
