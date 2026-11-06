@@ -44,12 +44,27 @@ export const ReadingProgress = () => {
       }
     };
 
+    const handleNavigated = (e: Event) => {
+      const bar = barRef.current;
+      if (!bar) return;
+      const detail = (e as CustomEvent<{ targetY?: number }>).detail;
+      const { maxScroll } = getEffectiveScrollMetrics();
+      if (typeof detail?.targetY === 'number' && maxScroll > 0) {
+        const fraction = Math.min(1, Math.max(0, detail.targetY / maxScroll));
+        bar.style.transform = `scaleX(${fraction})`;
+      } else {
+        scheduleUpdate();
+      }
+    };
+
     updateBar();
 
     window.addEventListener('scroll', scheduleUpdate, { passive: true });
+    window.addEventListener('scrollend', scheduleUpdate, { passive: true });
     window.addEventListener('resize', scheduleUpdate, { passive: true });
     window.addEventListener('orientationchange', scheduleUpdate, { passive: true });
     window.addEventListener('nomadic:scroll-unlocked', scheduleUpdate);
+    window.addEventListener('nomadic:navigated-to-section', handleNavigated);
     window.addEventListener('nomadic:scrub-progress', handleScrubProgress);
 
     let ro: ResizeObserver | null = null;
@@ -63,9 +78,11 @@ export const ReadingProgress = () => {
 
     return () => {
       window.removeEventListener('scroll', scheduleUpdate);
+      window.removeEventListener('scrollend', scheduleUpdate);
       window.removeEventListener('resize', scheduleUpdate);
       window.removeEventListener('orientationchange', scheduleUpdate);
       window.removeEventListener('nomadic:scroll-unlocked', scheduleUpdate);
+      window.removeEventListener('nomadic:navigated-to-section', handleNavigated);
       window.removeEventListener('nomadic:scrub-progress', handleScrubProgress);
       if (ro) ro.disconnect();
       if (rafId !== null) cancelAnimationFrame(rafId);

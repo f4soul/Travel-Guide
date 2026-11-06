@@ -188,6 +188,18 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
     };
   }, [finishDrag]);
 
+  // Synchronize DOM elements when not dragging so external navigation (e.g. from bookmarks)
+  // updates the pill percentage and position immediately without stale imperative text
+  useEffect(() => {
+    if (isDragging) return;
+    if (pillWrapperRef.current) {
+      pillWrapperRef.current.style.top = `${clampedFraction * 100}%`;
+    }
+    if (percentSpanRef.current) {
+      percentSpanRef.current.textContent = `${currentPercent}%`;
+    }
+  }, [clampedFraction, currentPercent, isDragging]);
+
   // Synchronous native touch capture: attaches window touchmove with { passive: false } IMMEDIATELY inside touchstart
   // This guarantees iOS Safari can NEVER hijack the gesture into native document scrolling.
   useEffect(() => {
@@ -417,8 +429,8 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
                 {/* Live Section Title Badge during dragging (appears to the left) */}
                 {isDragging && activeTitle && (
                   <div
-                    className="absolute right-full mr-2.5 top-1/2 -translate-y-1/2 max-w-[210px] px-3 py-1.5 rounded-xl
-                      bg-[var(--surface-color)] border border-[var(--border-color)] shadow-xl text-xs font-semibold
+                    className="absolute right-full mr-2.5 top-1/2 -translate-y-1/2 max-w-[min(280px,calc(100vw-130px))] px-3 py-1.5 rounded-xl
+                      bg-[var(--surface-color)]/95 backdrop-blur-md border border-[var(--border-color)] shadow-2xl text-xs font-semibold
                       text-[var(--text-color)] truncate pointer-events-none whitespace-nowrap animate-in fade-in zoom-in-95 duration-150"
                   >
                     {activeTitle}
@@ -633,18 +645,19 @@ export const MiniMap = () => {
         !fromUserScroll || Math.abs(prev - fraction) >= 0.0015 ? fraction : prev
       );
 
-      // Binary/reverse scan from cached markerPositions (with fallback to first marker at top of guide)
-      const markers = geometry.markerPositions;
+      // Filter for major chapters and destinations (level <= 2) so activeHeaderTitle tracks meaningful milestones
+      const majorMarkers = geometry.markerPositions.filter((m) => m.level <= 2);
+      const candidates = majorMarkers.length > 0 ? majorMarkers : geometry.markerPositions;
       const triggerY = currentScroll + winHeight * 0.3;
       let matchedTitle: string | null = null;
-      for (let i = markers.length - 1; i >= 0; i--) {
-        if (markers[i].offsetTop <= triggerY) {
-          matchedTitle = markers[i].title;
+      for (let i = candidates.length - 1; i >= 0; i--) {
+        if (candidates[i].offsetTop <= triggerY) {
+          matchedTitle = candidates[i].title;
           break;
         }
       }
-      if (!matchedTitle && markers.length > 0) {
-        matchedTitle = markers[0].title;
+      if (!matchedTitle && candidates.length > 0) {
+        matchedTitle = candidates[0].title;
       }
       if (matchedTitle) {
         setActiveHeaderTitle((prev) => (prev === matchedTitle ? prev : matchedTitle));
@@ -672,13 +685,53 @@ export const MiniMap = () => {
       rafId = requestAnimationFrame(() => computeScrollState(false));
     };
 
+    const handleNavigatedToSection = (e: Event) => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      const detail = (e as CustomEvent<{ targetY?: number }>).detail;
+      const { maxScroll, viewportHeight: winHeight } = getEffectiveScrollMetrics();
+      const currentScroll = typeof detail?.targetY === 'number' ? detail.targetY : window.scrollY;
+      const fraction = maxScroll > 0 ? Math.min(1, Math.max(0, currentScroll / maxScroll)) : 0;
+
+      setProgressFraction(fraction);
+
+      // Locate major landmark/chapter title for the navigated section
+      const majorMarkers = geometry.markerPositions.filter((m) => m.level <= 2);
+      const candidates = majorMarkers.length > 0 ? majorMarkers : geometry.markerPositions;
+      const triggerY = currentScroll + winHeight * 0.3;
+      let matchedTitle: string | null = null;
+      for (let i = candidates.length - 1; i >= 0; i--) {
+        if (candidates[i].offsetTop <= triggerY) {
+          matchedTitle = candidates[i].title;
+          break;
+        }
+      }
+      if (!matchedTitle && candidates.length > 0) {
+        matchedTitle = candidates[0].title;
+      }
+      if (matchedTitle) {
+        setActiveHeaderTitle(matchedTitle);
+      }
+
+      setIsScrolledVisible(true);
+      if (hideTimeoutRef.current) clearTimeout(hideTimeoutRef.current);
+      hideTimeoutRef.current = setTimeout(() => {
+        if (!isDraggingRef.current) {
+          setIsScrolledVisible(false);
+        }
+      }, 2800);
+    };
+
     window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('scrollend', handleScroll, { passive: true });
     window.addEventListener('nomadic:scroll-unlocked', handleScrollUnlocked);
+    window.addEventListener('nomadic:navigated-to-section', handleNavigatedToSection);
     computeScrollState(false); // Initial computation without showing pill
 
     return () => {
       window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('scrollend', handleScroll);
       window.removeEventListener('nomadic:scroll-unlocked', handleScrollUnlocked);
+      window.removeEventListener('nomadic:navigated-to-section', handleNavigatedToSection);
       if (rafId !== null) cancelAnimationFrame(rafId);
       if (hideTimeoutRef.current) clearTimeout(hideTimeoutRef.current);
     };
@@ -717,18 +770,19 @@ export const MiniMap = () => {
         });
       }
 
-      // Find nearest header and provide tactile ratchet feedback when crossing chapters
-      const markers = geometry.markerPositions;
+      // Filter for major chapters and destinations (level <= 2) so haptics and badge track key milestones
+      const majorMarkers = geometry.markerPositions.filter((m) => m.level <= 2);
+      const candidates = majorMarkers.length > 0 ? majorMarkers : geometry.markerPositions;
       const triggerY = targetScroll + winHeight * 0.3;
       let nearestMarker: MarkerPosition | undefined;
-      for (let i = markers.length - 1; i >= 0; i--) {
-        if (markers[i].offsetTop <= triggerY) {
-          nearestMarker = markers[i];
+      for (let i = candidates.length - 1; i >= 0; i--) {
+        if (candidates[i].offsetTop <= triggerY) {
+          nearestMarker = candidates[i];
           break;
         }
       }
-      if (!nearestMarker && markers.length > 0) {
-        nearestMarker = markers[0];
+      if (!nearestMarker && candidates.length > 0) {
+        nearestMarker = candidates[0];
       }
 
       if (nearestMarker && nearestMarker.title !== lastHapticTitleRef.current) {

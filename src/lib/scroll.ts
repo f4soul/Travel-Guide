@@ -49,7 +49,11 @@ export const escapeAttrValue = (val: string): string => {
   return val.replace(/["\\]/g, '\\$&');
 };
 
-export const scrollToAndHighlight = (target: string | HTMLElement, offset = 120) => {
+export const scrollToAndHighlight = (
+  target: string | HTMLElement,
+  offset = 120,
+  forceInstant = false
+) => {
   // Cancel any pending scroll arrival listeners from previous navigations
   if (cancelPendingArrival) {
     cancelPendingArrival();
@@ -91,8 +95,17 @@ export const scrollToAndHighlight = (target: string | HTMLElement, offset = 120)
     const headerHeight = header ? header.offsetHeight : offset;
     const actualOffset = headerHeight + 24; // Add 24px extra breathing room above the heading
 
-    const y = Math.max(0, rect.top + window.scrollY - actualOffset);
-    const distance = Math.abs(window.scrollY - y);
+    const isLocked = typeof document !== 'undefined' && document.body.classList.contains('mobile-modal-open');
+    let currentScroll = window.scrollY || window.pageYOffset || 0;
+    if (isLocked) {
+      const parsedTop = document.body.style.top ? parseInt(document.body.style.top, 10) : NaN;
+      if (!isNaN(parsedTop)) {
+        currentScroll = Math.max(0, -parsedTop);
+      }
+    }
+
+    const y = Math.max(0, rect.top + currentScroll - actualOffset);
+    const distance = Math.abs(currentScroll - y);
 
     // If the element is already right at the target scroll position (e.g. within 12px),
     // trigger highlight immediately without waiting for scroll events
@@ -101,63 +114,87 @@ export const scrollToAndHighlight = (target: string | HTMLElement, offset = 120)
       return;
     }
 
-    let hasTriggered = false;
-    let isScrollingTimer: number | null = null;
-    let fallbackTimer: number | null = null;
-    let scrollListenerAttached = false;
+    const startY = currentScroll;
+    const targetY = y;
+    const scrollDistance = targetY - startY;
+
+    const notifyNavigation = (liveY: number) => {
+      window.dispatchEvent(
+        new CustomEvent('nomadic:navigated-to-section', {
+          detail: { targetY: liveY, element: el },
+        })
+      );
+    };
+
+    if (forceInstant) {
+      window.scrollTo({ top: targetY, behavior: 'auto' });
+      notifyNavigation(targetY);
+      requestAnimationFrame(() => {
+        triggerHighlight(el);
+      });
+      return;
+    }
+
+    // Buttery-smooth 120Hz/60Hz programmatic flight:
+    // Dynamically scales duration from 260ms (nearby) up to 450ms (cross-guide)
+    const absDist = Math.abs(scrollDistance);
+    const duration = Math.min(450, Math.max(260, 240 + Math.sqrt(absDist) * 2.8));
+    const startTime = performance.now();
+
+    let rafId: number | null = null;
+    let isTerminated = false;
+
+    // Cubic ease-out: rapid responsive start + silky feathered deceleration
+    const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 
     const cleanup = () => {
-      window.removeEventListener('scrollend', handleArrival);
-      if (scrollListenerAttached) {
-        window.removeEventListener('scroll', handleScroll);
-        scrollListenerAttached = false;
-      }
-      if (isScrollingTimer !== null) {
-        clearTimeout(isScrollingTimer);
-        isScrollingTimer = null;
-      }
-      if (fallbackTimer !== null) {
-        clearTimeout(fallbackTimer);
-        fallbackTimer = null;
-      }
+      window.removeEventListener('wheel', handleInterrupt);
+      window.removeEventListener('touchstart', handleInterrupt);
+      window.removeEventListener('keydown', handleInterrupt);
       cancelPendingArrival = null;
     };
 
-    const handleArrival = () => {
-      if (hasTriggered) return;
-      hasTriggered = true;
+    const handleInterrupt = () => {
+      isTerminated = true;
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
       cleanup();
-      triggerHighlight(el);
     };
 
-    const handleScroll = () => {
-      // Check if we arrived geometrically near the offset
-      const currentRect = el!.getBoundingClientRect();
-      if (Math.abs(currentRect.top - actualOffset) <= 16) {
-        handleArrival();
-        return;
-      }
+    window.addEventListener('wheel', handleInterrupt, { passive: true });
+    window.addEventListener('touchstart', handleInterrupt, { passive: true });
+    window.addEventListener('keydown', handleInterrupt, { passive: true });
 
-      // Debounce: when scrolling events pause for 120ms, smooth scroll has completed
-      if (isScrollingTimer !== null) {
-        clearTimeout(isScrollingTimer);
+    const step = (now: number) => {
+      if (isTerminated) return;
+      const elapsed = now - startTime;
+      const progress = Math.min(1, elapsed / duration);
+      const eased = easeOutCubic(progress);
+      const currentPos = startY + scrollDistance * eased;
+
+      window.scrollTo({ top: currentPos, behavior: 'auto' });
+      notifyNavigation(currentPos);
+
+      if (progress < 1) {
+        rafId = requestAnimationFrame(step);
+      } else {
+        cleanup();
+        window.scrollTo({ top: targetY, behavior: 'auto' });
+        notifyNavigation(targetY);
+        requestAnimationFrame(() => {
+          triggerHighlight(el);
+        });
       }
-      isScrollingTimer = window.setTimeout(handleArrival, 120);
     };
 
-    cancelPendingArrival = cleanup;
+    cancelPendingArrival = () => {
+      isTerminated = true;
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      cleanup();
+    };
 
-    // Initiate smooth scroll
-    window.scrollTo({ top: y, behavior: 'smooth' });
-
-    // 1. Standard modern browser scrollend event
-    window.addEventListener('scrollend', handleArrival, { once: true });
-
-    // 2. Debounced scroll listener for continuous progress detection
-    scrollListenerAttached = true;
-    window.addEventListener('scroll', handleScroll, { passive: true });
-
-    // 3. Fallback timeout: smooth scrolling in browsers rarely takes > 1600ms
-    fallbackTimer = window.setTimeout(handleArrival, 1800);
+    rafId = requestAnimationFrame(step);
   }, 10);
 };
