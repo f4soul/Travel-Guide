@@ -5,8 +5,56 @@ import { auth, db } from '../lib/firebase';
 
 type Theme = 'light' | 'dark';
 
+export const ALLOWED_READING_FONT_SIZES = ['15px', '17px', '19px', '22px'] as const;
+
+export function normalizeReadingFontSize(size: string | null | undefined): string {
+  if (size && (ALLOWED_READING_FONT_SIZES as readonly string[]).includes(size)) {
+    return size;
+  }
+  return '17px';
+}
+
+export function getInitialReadingFontSizeSync(): string {
+  if (typeof window === 'undefined') return '17px';
+  try {
+    const direct = localStorage.getItem('reading_font_size') || localStorage.getItem('guide_font_size');
+    if (direct && (ALLOWED_READING_FONT_SIZES as readonly string[]).includes(direct)) {
+      return direct;
+    }
+    const persistedRaw = localStorage.getItem('travel-guide-storage');
+    if (persistedRaw) {
+      const parsed = JSON.parse(persistedRaw) as { state?: { readingFontSize?: string } };
+      const fromState = parsed?.state?.readingFontSize;
+      if (fromState && (ALLOWED_READING_FONT_SIZES as readonly string[]).includes(fromState)) {
+        return fromState;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return '17px';
+}
+
+export function applyReadingFontSizeSync(size: string | null | undefined): string {
+  const normalized = normalizeReadingFontSize(size);
+  if (typeof document !== 'undefined') {
+    document.documentElement.style.setProperty('--reading-font-size', normalized);
+    document.documentElement.style.setProperty('--font-size-base', normalized);
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem('reading_font_size', normalized);
+      localStorage.setItem('guide_font_size', normalized);
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return normalized;
+}
+
 interface AppState {
   theme: Theme;
+  readingFontSize: string;
   libraryCode: string | null;
   tripCode: string | null;
   userName: string | null;
@@ -25,6 +73,7 @@ interface AppState {
   setMapProvider: (provider: 'pending' | 'google' | 'leaflet') => void;
   guideRefreshTrigger: number;
   setTheme: (theme: Theme) => void;
+  setReadingFontSize: (size: string) => void;
   setLibraryCode: (code: string | null) => void;
   setTripCode: (code: string | null) => void;
   setUserName: (name: string | null) => void;
@@ -200,10 +249,13 @@ export function applyStoredTripAccentsSync(tripCode: string | null | undefined):
   return false;
 }
 
+const initialReadingFontSize = applyReadingFontSizeSync(getInitialReadingFontSizeSync());
+
 export const useAppStore = create<AppState>()(
   persist(
     (set) => ({
       theme: 'light',
+      readingFontSize: initialReadingFontSize,
       libraryCode: null,
       tripCode: null,
       userName: null,
@@ -242,6 +294,14 @@ export const useAppStore = create<AppState>()(
         const uid = auth.currentUser?.uid;
         if (uid && !auth.currentUser?.isAnonymous) {
           setDoc(doc(db, 'users', uid), { theme, updatedAt: Date.now() }, { merge: true }).catch(() => {});
+        }
+      },
+      setReadingFontSize: (size) => {
+        const normalized = applyReadingFontSizeSync(size);
+        set({ readingFontSize: normalized });
+        const uid = auth.currentUser?.uid;
+        if (uid && !auth.currentUser?.isAnonymous) {
+          setDoc(doc(db, 'users', uid), { readingFontSize: normalized, updatedAt: Date.now() }, { merge: true }).catch(() => {});
         }
       },
       setLibraryCode: (code) => set({ libraryCode: code }),
@@ -294,6 +354,7 @@ export const useAppStore = create<AppState>()(
       name: 'travel-guide-storage',
       partialize: (state) => ({
         theme: state.theme,
+        readingFontSize: state.readingFontSize,
         libraryCode: state.libraryCode,
         tripCode: state.tripCode,
         userName: state.userName,
@@ -308,7 +369,7 @@ export const useAppStore = create<AppState>()(
         globalLocation: state.globalLocation,
       }), // Persist these fields across cold restarts
       onRehydrateStorage: () => (state) => {
-        // Apply theme and active trip accent colors synchronously on initial load
+        // Apply theme, reading font size, and active trip accent colors synchronously on initial load
         if (state) {
           let metaThemeColor = document.getElementById('theme-color-meta');
           if (!metaThemeColor) {
@@ -324,9 +385,13 @@ export const useAppStore = create<AppState>()(
             document.documentElement.classList.remove('dark');
             metaThemeColor.setAttribute('content', '#faf8f5');
           }
+          const savedSize = state.readingFontSize || getInitialReadingFontSizeSync();
+          state.readingFontSize = applyReadingFontSizeSync(savedSize);
           if (state.tripCode) {
             applyStoredTripAccentsSync(state.tripCode);
           }
+        } else {
+          applyReadingFontSizeSync(getInitialReadingFontSizeSync());
         }
       }
     }

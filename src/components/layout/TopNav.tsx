@@ -9,7 +9,6 @@ import {
   FileEdit,
   User,
   CloudSun,
-  Compass,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { popoverTop } from '../../lib/motionPresets';
@@ -21,7 +20,6 @@ import { useLibraryStore } from '../../store/useLibraryStore';
 import { useEffect, useState, useRef } from 'react';
 import { ReadingProgress } from './ReadingProgress';
 import { UpdateGuideModal } from '../modals/UpdateGuideModal';
-import { LoadingShowcaseModal } from '../ui/LoadingShowcaseModal';
 import { copyToClipboard } from '../../lib/toast';
 import { useWeather } from '../../hooks/useWeather';
 import { getWeatherIcon } from '../modals/WeatherPanel';
@@ -44,6 +42,8 @@ export const TopNav = () => {
     libraryCode,
     theme,
     setTheme,
+    readingFontSize: fontSize,
+    setReadingFontSize: setFontSize,
     userUid,
     userName,
     userEmail,
@@ -71,24 +71,9 @@ export const TopNav = () => {
 
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
-  const [showLoadingShowcase, setShowLoadingShowcase] = useState(false);
   const [scrolledPastHero, setScrolledPastHero] = useState(false);
-  const [fontSize, setFontSize] = useState(() => {
-    return (
-      localStorage.getItem('reading_font_size') ||
-      localStorage.getItem('guide_font_size') ||
-      '17px'
-    );
-  });
 
   const profileMenuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    document.documentElement.style.setProperty('--reading-font-size', fontSize);
-    document.documentElement.style.setProperty('--font-size-base', fontSize);
-    localStorage.setItem('reading_font_size', fontSize);
-    localStorage.setItem('guide_font_size', fontSize);
-  }, [fontSize]);
 
   // Отслеживаем прокрутку ниже карточки TripHero (~240px), чтобы не дублировать название страны вверху страницы,
   // но плавно показывать его в шапке при чтении длинного текста путеводителя.
@@ -468,26 +453,6 @@ export const TopNav = () => {
                       {theme === 'dark' ? 'Тёмная' : 'Светлая'}
                     </span>
                   </button>
-
-                  <div className="my-1 h-px bg-[var(--border-color)]/60" />
-
-                  {/* Тестовый стенд экранов загрузки и состояний компаса Nomadic */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowProfileMenu(false);
-                      setShowLoadingShowcase(true);
-                    }}
-                    className="w-full text-left px-3 h-9 text-xs sm:text-[13px] rounded-xl flex items-center justify-between hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none bg-transparent font-medium"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Compass className="w-4 h-4 text-[var(--accent-color)] shrink-0" />
-                      <span>Стенд экранов загрузки</span>
-                    </div>
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-[var(--accent-color)]/12 text-[var(--accent-color)]">
-                      Тест
-                    </span>
-                  </button>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -502,11 +467,6 @@ export const TopNav = () => {
           <UpdateGuideModal tripCode={tripCode} onClose={() => setShowUpdateModal(false)} />
         )}
       </AnimatePresence>
-
-      <LoadingShowcaseModal
-        isOpen={showLoadingShowcase}
-        onClose={() => setShowLoadingShowcase(false)}
-      />
     </>
   );
 };

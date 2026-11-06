@@ -54,6 +54,7 @@ export interface CloudUserProfile {
   userName: string;
   userColor: string;
   theme?: 'light' | 'dark';
+  readingFontSize?: string;
   lastActiveTripCode?: string | null;
   updatedAt: number;
   createdAt?: number;
@@ -654,6 +655,7 @@ export async function syncUserAccountAndLibrary(
 
     // 5. Сохраняем профиль пользователя в `users/{uid}`
     const finalTheme = cloudProfile?.theme || store.theme || 'light';
+    const finalReadingFontSize = cloudProfile?.readingFontSize || store.readingFontSize || '17px';
     const finalActiveTripCode = cloudProfile?.lastActiveTripCode ?? store.tripCode;
 
     const profilePayload: CloudUserProfile = {
@@ -667,6 +669,7 @@ export async function syncUserAccountAndLibrary(
       userName: finalUserName,
       userColor: finalUserColor,
       theme: finalTheme,
+      readingFontSize: finalReadingFontSize,
       lastActiveTripCode: finalActiveTripCode,
       updatedAt: Date.now(),
       ...(cloudProfile?.createdAt ? { createdAt: cloudProfile.createdAt } : { createdAt: Date.now() }),
@@ -692,6 +695,11 @@ export async function syncUserAccountAndLibrary(
     // Восстанавливаем сохранённую тему из облака
     if (cloudProfile?.theme && cloudProfile.theme !== store.theme) {
       store.setTheme(cloudProfile.theme);
+    }
+
+    // Восстанавливаем сохранённый размер текста путеводителя из облака
+    if (cloudProfile?.readingFontSize && cloudProfile.readingFontSize !== store.readingFontSize) {
+      store.setReadingFontSize(cloudProfile.readingFontSize);
     }
 
     // Если на текущем устройстве ещё не открыта поездка, открываем последнюю активную из облака
