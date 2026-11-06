@@ -807,10 +807,26 @@ export const useLibraryStore = create<LibraryState>()(
             )
           );
 
+          const remoteTripCode =
+            typeof data.lastActiveTripCode === 'string' &&
+            data.lastActiveTripCode.trim() &&
+            !deletedTripCodes.has(data.lastActiveTripCode.trim())
+              ? data.lastActiveTripCode.trim()
+              : undefined;
+          const remoteTripTs =
+            typeof data.lastActiveTripUpdatedAt === 'number'
+              ? data.lastActiveTripUpdatedAt
+              : typeof data.updatedAt === 'number'
+                ? data.updatedAt
+                : undefined;
+
           appState.applyRemoteAppSettings({
             linkedUids: merged,
             ...(data.theme === 'light' || data.theme === 'dark' ? { theme: data.theme } : {}),
             ...(typeof data.readingFontSize === 'string' ? { readingFontSize: data.readingFontSize } : {}),
+            ...(remoteTripCode
+              ? { lastActiveTripCode: remoteTripCode, lastActiveTripUpdatedAt: remoteTripTs }
+              : {}),
             ...(appState.isAnonymous
               ? {
                   ...(typeof data.ownerName === 'string' && data.ownerName.trim() ? { userName: data.ownerName.trim() } : {}),

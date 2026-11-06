@@ -56,6 +56,7 @@ export interface CloudUserProfile {
   theme?: 'light' | 'dark';
   readingFontSize?: string;
   lastActiveTripCode?: string | null;
+  lastActiveTripUpdatedAt?: number;
   updatedAt: number;
   createdAt?: number;
 }
@@ -639,6 +640,26 @@ export async function syncUserAccountAndLibrary(
       )
     );
 
+    const cloudTripTs = cloudProfile?.lastActiveTripUpdatedAt || cloudProfile?.updatedAt || 0;
+    const localTripTs = store.lastActiveTripUpdatedAt || 0;
+    const cloudActiveTrip =
+      cloudProfile?.lastActiveTripCode && !isDeletedTripCode(cloudProfile.lastActiveTripCode)
+        ? cloudProfile.lastActiveTripCode
+        : null;
+
+    // Если в облачном профиле открыт другой путеводитель и его метка времени свежее локальной
+    // (или на текущем устройстве метка времени ещё 0), переключаемся на путеводитель из облака.
+    const shouldAdoptCloudTrip =
+      Boolean(cloudActiveTrip) &&
+      (!store.tripCode || cloudTripTs > localTripTs || (localTripTs === 0 && cloudActiveTrip !== store.tripCode));
+
+    const finalActiveTripCode = shouldAdoptCloudTrip
+      ? cloudActiveTrip
+      : (store.tripCode || cloudActiveTrip || null);
+    const finalActiveTripUpdatedAt = shouldAdoptCloudTrip
+      ? (cloudTripTs || Date.now())
+      : (localTripTs || cloudTripTs || (finalActiveTripCode ? Date.now() : 0));
+
     await setDoc(
       doc(db, 'libraries', targetLibraryCode),
       {
@@ -647,6 +668,12 @@ export async function syncUserAccountAndLibrary(
         ownerName: finalUserName,
         userColor: finalUserColor,
         avatarPreset: finalAvatarPreset,
+        ...(finalActiveTripCode
+          ? {
+              lastActiveTripCode: finalActiveTripCode,
+              lastActiveTripUpdatedAt: finalActiveTripUpdatedAt,
+            }
+          : {}),
         updatedAt: Date.now(),
         ...(cloudProfile?.libraryCode ? {} : { createdAt: Date.now() }),
       },
@@ -656,7 +683,6 @@ export async function syncUserAccountAndLibrary(
     // 5. Сохраняем профиль пользователя в `users/{uid}`
     const finalTheme = cloudProfile?.theme || store.theme || 'light';
     const finalReadingFontSize = cloudProfile?.readingFontSize || store.readingFontSize || '17px';
-    const finalActiveTripCode = cloudProfile?.lastActiveTripCode ?? store.tripCode;
 
     const profilePayload: CloudUserProfile = {
       uid: user.uid,
@@ -671,6 +697,7 @@ export async function syncUserAccountAndLibrary(
       theme: finalTheme,
       readingFontSize: finalReadingFontSize,
       lastActiveTripCode: finalActiveTripCode,
+      lastActiveTripUpdatedAt: finalActiveTripUpdatedAt,
       updatedAt: Date.now(),
       ...(cloudProfile?.createdAt ? { createdAt: cloudProfile.createdAt } : { createdAt: Date.now() }),
     };
@@ -692,20 +719,17 @@ export async function syncUserAccountAndLibrary(
     store.setUserColor(finalUserColor);
     store.setUserAvatarPreset(finalAvatarPreset);
 
-    // Восстанавливаем сохранённую тему из облака
-    if (cloudProfile?.theme && cloudProfile.theme !== store.theme) {
-      store.setTheme(cloudProfile.theme);
-    }
-
-    // Восстанавливаем сохранённый размер текста путеводителя из облака
-    if (cloudProfile?.readingFontSize && cloudProfile.readingFontSize !== store.readingFontSize) {
-      store.setReadingFontSize(cloudProfile.readingFontSize);
-    }
-
-    // Если на текущем устройстве ещё не открыта поездка, открываем последнюю активную из облака
-    if (!store.tripCode && cloudProfile?.lastActiveTripCode) {
-      store.setTripCode(cloudProfile.lastActiveTripCode);
-    }
+    // Восстанавливаем сохранённую тему, размер шрифта и открытый путеводитель из облака
+    store.applyRemoteAppSettings({
+      ...(cloudProfile?.theme ? { theme: cloudProfile.theme } : {}),
+      ...(cloudProfile?.readingFontSize ? { readingFontSize: cloudProfile.readingFontSize } : {}),
+      ...(finalActiveTripCode
+        ? {
+            lastActiveTripCode: finalActiveTripCode,
+            lastActiveTripUpdatedAt: finalActiveTripUpdatedAt,
+          }
+        : {}),
+    });
 
     try {
       localStorage.setItem('guide_welcome_seen', 'true');

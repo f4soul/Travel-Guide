@@ -462,21 +462,46 @@ function App() {
           );
           appStore.setLinkedUids(mergedUids);
 
+          if (libData && typeof libData.lastActiveTripCode === 'string' && libData.lastActiveTripCode.trim()) {
+            const remoteLibTrip = libData.lastActiveTripCode.trim();
+            if (!isDeletedTripCode(remoteLibTrip)) {
+              const remoteLibTs =
+                typeof libData.lastActiveTripUpdatedAt === 'number'
+                  ? libData.lastActiveTripUpdatedAt
+                  : typeof libData.updatedAt === 'number'
+                    ? libData.updatedAt
+                    : undefined;
+              appStore.applyRemoteAppSettings({
+                lastActiveTripCode: remoteLibTrip,
+                lastActiveTripUpdatedAt: remoteLibTs,
+              });
+            }
+          }
+
           const currentName = userName || appStore.userName;
           const targetOwnerUid = existingOwnerUid || currentUid;
           const hasNewLinkedUids = mergedUids.some((id) => !existingLinked.includes(id));
+          const missingLibActiveTrip = Boolean(appStore.tripCode && !libData?.lastActiveTripCode);
           const needsLibraryWrite =
             !libSnap.exists() ||
             existingOwnerUid !== targetOwnerUid ||
             Boolean(currentName && existingOwnerName !== currentName) ||
-            hasNewLinkedUids;
+            hasNewLinkedUids ||
+            missingLibActiveTrip;
 
           if (needsLibraryWrite) {
+            const now = Date.now();
             await setDoc(libraryRef, {
               ownerUid: targetOwnerUid,
               linkedUids: arrayUnion(...mergedUids),
               ...(currentName ? { ownerName: currentName } : {}),
-              updatedAt: Date.now()
+              ...(missingLibActiveTrip && appStore.tripCode
+                ? {
+                    lastActiveTripCode: appStore.tripCode,
+                    lastActiveTripUpdatedAt: appStore.lastActiveTripUpdatedAt || now,
+                  }
+                : {}),
+              updatedAt: now
             }, { merge: true });
           }
         }
@@ -501,9 +526,25 @@ function App() {
       (snap) => {
         if (!snap.exists() || snap.metadata.hasPendingWrites) return;
         const data = snap.data();
+        const remoteTripCode =
+          typeof data.lastActiveTripCode === 'string' &&
+          data.lastActiveTripCode.trim() &&
+          !isDeletedTripCode(data.lastActiveTripCode.trim())
+            ? data.lastActiveTripCode.trim()
+            : undefined;
+        const remoteTripTs =
+          typeof data.lastActiveTripUpdatedAt === 'number'
+            ? data.lastActiveTripUpdatedAt
+            : typeof data.updatedAt === 'number'
+              ? data.updatedAt
+              : undefined;
+
         useAppStore.getState().applyRemoteAppSettings({
           ...(data.theme === 'light' || data.theme === 'dark' ? { theme: data.theme } : {}),
           ...(typeof data.readingFontSize === 'string' ? { readingFontSize: data.readingFontSize } : {}),
+          ...(remoteTripCode
+            ? { lastActiveTripCode: remoteTripCode, lastActiveTripUpdatedAt: remoteTripTs }
+            : {}),
           ...(typeof data.userName === 'string' && data.userName.trim() ? { userName: data.userName.trim() } : {}),
           ...(typeof data.userColor === 'string' && data.userColor ? { userColor: data.userColor } : {}),
           ...(typeof data.avatarPreset === 'string' && data.avatarPreset ? { userAvatarPreset: data.avatarPreset } : {}),

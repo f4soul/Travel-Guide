@@ -304,6 +304,7 @@ export const MiniMap = () => {
   const [activeHeaderTitle, setActiveHeaderTitle] = useState<string | null>(null);
 
   const minimapRef = useRef<HTMLDivElement>(null);
+  const viewportIndicatorRef = useRef<HTMLDivElement>(null);
   const hideTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastHapticTitleRef = useRef<string | null>(null);
   const isDraggingRef = useRef<boolean>(false);
@@ -417,9 +418,12 @@ export const MiniMap = () => {
     };
   }, [recalculateGeometry]);
 
-  // Lightweight scroll handler (zero getBoundingClientRect calls, fast math only)
+  // 120Hz-optimized scroll handler: rAF-throttled, zero layout reflows, direct DOM transform on desktop rail
   useEffect(() => {
+    let rafId: number | null = null;
+
     const computeScrollState = (fromUserScroll: boolean) => {
+      rafId = null;
       if (typeof document !== 'undefined' && document.body.classList.contains('mobile-modal-open')) {
         return;
       }
@@ -428,26 +432,38 @@ export const MiniMap = () => {
       if (isDraggingRef.current) return;
 
       const currentScroll = window.scrollY;
-      const docHeight = document.documentElement.scrollHeight;
-      const winHeight = window.innerHeight;
+      const docHeight = geometry.documentHeight > 0 ? geometry.documentHeight : document.documentElement.scrollHeight;
+      const winHeight = geometry.viewportHeight > 0 ? geometry.viewportHeight : window.innerHeight;
       const scrollableDist = Math.max(1, docHeight - winHeight);
       const fraction = Math.min(1, Math.max(0, currentScroll / scrollableDist));
 
-      setProgressFraction(fraction);
-
-      // Find current active section from cached markerPositions
-      const activeMarker = geometry.markerPositions
-        .filter((m) => m.offsetTop <= currentScroll + winHeight * 0.3)
-        .pop();
-      if (activeMarker) {
-        setActiveHeaderTitle(activeMarker.title);
+      if (minimapMode === 'desktop-rail') {
+        if (viewportIndicatorRef.current && docHeight > 0) {
+          const hPct = Math.min(100, Math.max(5, (winHeight / docHeight) * 100));
+          const tPct = Math.min(100 - hPct, Math.max(0, (currentScroll / docHeight) * 100));
+          viewportIndicatorRef.current.style.transform = `translateY(${tPct}%) scaleY(${hPct / 100})`;
+        }
+        return;
       }
 
-      const y = window.scrollY;
-      setGeometry((prev) => (prev.scrollTop === y ? prev : { ...prev, scrollTop: y }));
+      setProgressFraction((prev) => (Math.abs(prev - fraction) < 0.0015 ? prev : fraction));
+
+      // Binary/reverse scan from cached markerPositions
+      const markers = geometry.markerPositions;
+      const triggerY = currentScroll + winHeight * 0.3;
+      let matchedTitle: string | null = null;
+      for (let i = markers.length - 1; i >= 0; i--) {
+        if (markers[i].offsetTop <= triggerY) {
+          matchedTitle = markers[i].title;
+          break;
+        }
+      }
+      if (matchedTitle) {
+        setActiveHeaderTitle((prev) => (prev === matchedTitle ? prev : matchedTitle));
+      }
 
       if (fromUserScroll) {
-        setIsScrolledVisible(true);
+        setIsScrolledVisible((prev) => (prev ? prev : true));
         if (hideTimeoutRef.current) clearTimeout(hideTimeoutRef.current);
         hideTimeoutRef.current = setTimeout(() => {
           if (!isDraggingRef.current) {
@@ -457,16 +473,21 @@ export const MiniMap = () => {
       }
     };
 
-    const handleScroll = () => computeScrollState(true);
+    const handleScroll = () => {
+      if (rafId === null) {
+        rafId = requestAnimationFrame(() => computeScrollState(true));
+      }
+    };
 
     window.addEventListener('scroll', handleScroll, { passive: true });
     computeScrollState(false); // Initial computation without showing pill
 
     return () => {
       window.removeEventListener('scroll', handleScroll);
+      if (rafId !== null) cancelAnimationFrame(rafId);
       if (hideTimeoutRef.current) clearTimeout(hideTimeoutRef.current);
     };
-  }, [geometry.markerPositions]);
+  }, [geometry.documentHeight, geometry.viewportHeight, geometry.markerPositions, minimapMode]);
 
   // Mobile Scrubber callbacks
   const handleMobileScrubStart = useCallback(() => {
@@ -668,6 +689,7 @@ export const MiniMap = () => {
       >
         <div className="minimap-track">
           <div
+            ref={viewportIndicatorRef}
             className="minimap-viewport"
             style={{
               height: '100%',

@@ -83,8 +83,8 @@ export const useMobileGestures = () => {
           return;
         }
 
-        // Swipe Down: Close active panel (only if not scrolling inside panel-content-scroll)
-        const scrollable = target.closest('.panel-content-scroll');
+        // Swipe Down: Close active panel (only if not scrolling inside panel-content-scroll or note-textarea-scroll)
+        const scrollable = target.closest('.panel-content-scroll, .note-textarea-scroll');
         if (scrollable) {
           if (scrollable.scrollTop <= 0) {
             ui.closePanel();

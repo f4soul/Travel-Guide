@@ -82,6 +82,7 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
   }
   const isDesktop = useIsDesktop();
   const panelRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const justOpenedRef = useRef<boolean>(false);
 
@@ -377,6 +378,110 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [isOpen, closePanel]);
 
+  // Строгая изоляция прокрутки колесом мыши / тачпадом внутри боковой панели и оверлея:
+  // исключает одновременный скролл путеводителя под панелью на планшетах и десктопах
+  useEffect(() => {
+    if (!isOpen) return;
+    const panelEl = panelRef.current;
+    const overlayEl = overlayRef.current;
+
+    const handleOverlayWheel = (e: WheelEvent) => {
+      e.preventDefault();
+    };
+
+    const handlePanelWheel = (e: WheelEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target || !panelEl) return;
+
+      // Карта сама обрабатывает колесо мыши для зума
+      if (target.closest('.gm-style, .leaflet-container')) return;
+
+      const isHorizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+      let el: HTMLElement | null = target;
+
+      while (el && el !== panelEl) {
+        if (el.tagName === 'TEXTAREA' && !isHorizontal) {
+          // Полностью изолируем колесо мыши внутри поля ввода заметки (со скрытым нативным скроллбаром),
+          // чтобы ни один пиксель инерции или остатка шага колеса не уходил в документ путеводителя
+          e.preventDefault();
+          const maxScroll = el.scrollHeight - el.clientHeight;
+          if (maxScroll > 0) {
+            const deltaPx =
+              e.deltaMode === 1
+                ? e.deltaY * 20
+                : e.deltaMode === 2
+                  ? e.deltaY * el.clientHeight
+                  : e.deltaY;
+            el.scrollTop = Math.max(0, Math.min(maxScroll, el.scrollTop + deltaPx));
+          }
+          return;
+        }
+
+        if (isHorizontal) {
+          if (el.scrollWidth > el.clientWidth + 1) {
+            const overflowX = window.getComputedStyle(el).overflowX;
+            if (overflowX === 'auto' || overflowX === 'scroll') {
+              const maxScrollX = el.scrollWidth - el.clientWidth;
+              const deltaPxX =
+                e.deltaMode === 1
+                  ? e.deltaX * 20
+                  : e.deltaMode === 2
+                    ? e.deltaX * el.clientWidth
+                    : e.deltaX;
+              if (e.deltaX < 0 && el.scrollLeft + deltaPxX <= 0) {
+                e.preventDefault();
+                el.scrollLeft = 0;
+                return;
+              }
+              if (e.deltaX > 0 && el.scrollLeft + deltaPxX >= maxScrollX) {
+                e.preventDefault();
+                el.scrollLeft = maxScrollX;
+                return;
+              }
+              return;
+            }
+          }
+        } else {
+          if (el.scrollHeight > el.clientHeight + 1) {
+            const overflowY = window.getComputedStyle(el).overflowY;
+            if (overflowY === 'auto' || overflowY === 'scroll') {
+              const maxScrollY = el.scrollHeight - el.clientHeight;
+              const deltaPxY =
+                e.deltaMode === 1
+                  ? e.deltaY * 20
+                  : e.deltaMode === 2
+                    ? e.deltaY * el.clientHeight
+                    : e.deltaY;
+              if (e.deltaY < 0 && el.scrollTop + deltaPxY <= 0) {
+                e.preventDefault();
+                el.scrollTop = 0;
+                return;
+              }
+              if (e.deltaY > 0 && el.scrollTop + deltaPxY >= maxScrollY) {
+                e.preventDefault();
+                el.scrollTop = maxScrollY;
+                return;
+              }
+              return;
+            }
+          }
+        }
+        el = el.parentElement;
+      }
+
+      // Если под курсором нет прокручиваемого контейнера (шапка, пустой экран, отступы формы) — блокируем прокрутку гида
+      e.preventDefault();
+    };
+
+    panelEl?.addEventListener('wheel', handlePanelWheel, { passive: false });
+    overlayEl?.addEventListener('wheel', handleOverlayWheel, { passive: false });
+
+    return () => {
+      panelEl?.removeEventListener('wheel', handlePanelWheel);
+      overlayEl?.removeEventListener('wheel', handleOverlayWheel);
+    };
+  }, [isOpen]);
+
   const panelInlineStyle: React.CSSProperties | undefined = (() => {
     if (isOpen && !isDesktop && isKeyboardOpen && viewportHeight) {
       return {
@@ -403,6 +508,7 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
     <>
       {/* Overlay: only on mobile (<768px) and portrait tablets (<1024px). On lg: (>=1024px) content is pushed smoothly without overlay */}
       <div
+        ref={overlayRef}
         className={`
           fixed inset-0 bg-black/50 backdrop-blur-[2px] z-[210] transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]
           ${isOpen ? 'opacity-100 visible' : 'opacity-0 invisible pointer-events-none'}

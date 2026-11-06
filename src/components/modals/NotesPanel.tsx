@@ -75,11 +75,50 @@ export const NotesPanel = () => {
   const [inputText, setInputText] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [isInputExpanded, setIsInputExpanded] = useState(false);
+  const [isAnimatingExpand, setIsAnimatingExpand] = useState(false);
   const [expandedTextareaHeight, setExpandedTextareaHeight] = useState<number>(280);
+  const expandAnimTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const threadRootRef = useRef<HTMLDivElement>(null);
   const composerFormRef = useRef<HTMLFormElement>(null);
+  const composerBoxRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const scrollTrackRef = useRef<HTMLDivElement>(null);
+  const isDraggingScrollbarRef = useRef(false);
+  const [taScroll, setTaScroll] = useState({ top: 0, height: 0, client: 0 });
+
+  const syncTextareaScroll = useCallback(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const top = el.scrollTop;
+    const height = el.scrollHeight;
+    const client = el.clientHeight;
+    setTaScroll((prev) =>
+      prev.top === top && prev.height === height && prev.client === client
+        ? prev
+        : { top, height, client }
+    );
+  }, []);
+
+  const triggerExpandTransition = useCallback((nextExpanded: boolean | ((prev: boolean) => boolean)) => {
+    if (expandAnimTimeoutRef.current) {
+      clearTimeout(expandAnimTimeoutRef.current);
+    }
+    setIsAnimatingExpand(true);
+    setIsInputExpanded(nextExpanded);
+    expandAnimTimeoutRef.current = setTimeout(() => {
+      setIsAnimatingExpand(false);
+      syncTextareaScroll();
+    }, 320);
+  }, [syncTextareaScroll]);
+
+  useEffect(() => {
+    return () => {
+      if (expandAnimTimeoutRef.current) {
+        clearTimeout(expandAnimTimeoutRef.current);
+      }
+    };
+  }, []);
 
   // Attachments State
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -93,6 +132,7 @@ export const NotesPanel = () => {
         setPendingAttachments([]);
         setEditingId(null);
         setIsInputExpanded(false);
+        setIsAnimatingExpand(false);
       }, 300);
       return () => clearTimeout(timer);
     }
@@ -106,12 +146,12 @@ export const NotesPanel = () => {
         if (e.defaultPrevented) return;
         e.preventDefault();
         e.stopPropagation();
-        setIsInputExpanded(false);
+        triggerExpandTransition(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [isInputExpanded]);
+  }, [isInputExpanded, triggerExpandTransition]);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const [noteToDelete, setNoteToDelete] = useState<Note | null>(null);
   const [reassignTarget, setReassignTarget] = useState<{ notes: Note[]; title: string } | null>(null);
@@ -125,29 +165,49 @@ export const NotesPanel = () => {
   const { locate: fetchLocation, isLocating: isFetchingLocation } = useGeolocation();
 
   // Точный расчёт целевой высоты поля ввода для плавного split-view расширения (cubic-bezier(0.16, 1, 0.3, 1))
+  // и мгновенной адаптации к виртуальной клавиатуре iOS/Android
   const updateExpandedHeight = useCallback(() => {
     const rootEl = threadRootRef.current;
     const formEl = composerFormRef.current;
-    const taEl = textareaRef.current;
-    if (!rootEl || !formEl || !taEl) return;
+    const boxEl = composerBoxRef.current || textareaRef.current;
+    if (!rootEl || !formEl || !boxEl) return;
     const rootHeight = rootEl.clientHeight;
-    const formChromeHeight = Math.max(0, formEl.offsetHeight - taEl.offsetHeight);
-    const nextHeight = Math.max(140, rootHeight - formChromeHeight);
+    const formChromeHeight = Math.max(0, formEl.offsetHeight - boxEl.offsetHeight);
+    const nextHeight = Math.max(120, rootHeight - formChromeHeight);
     setExpandedTextareaHeight((prev) => (Math.abs(prev - nextHeight) > 1 ? nextHeight : prev));
   }, []);
 
   useLayoutEffect(() => {
     if (!activeNoteSection) return;
     updateExpandedHeight();
+    syncTextareaScroll();
     const rootEl = threadRootRef.current;
     const formEl = composerFormRef.current;
+    const taEl = textareaRef.current;
     if (!rootEl) return;
     const ro = new ResizeObserver(() => {
       updateExpandedHeight();
+      syncTextareaScroll();
     });
     ro.observe(rootEl);
     if (formEl) ro.observe(formEl);
-    return () => ro.disconnect();
+    if (taEl) ro.observe(taEl);
+
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    const onVvResize = () => {
+      updateExpandedHeight();
+      syncTextareaScroll();
+    };
+    if (vv) {
+      vv.addEventListener('resize', onVvResize);
+    }
+
+    return () => {
+      ro.disconnect();
+      if (vv) {
+        vv.removeEventListener('resize', onVvResize);
+      }
+    };
   }, [
     activeNoteSection,
     isInputExpanded,
@@ -155,7 +215,12 @@ export const NotesPanel = () => {
     pendingAttachments.length,
     currentLocation,
     updateExpandedHeight,
+    syncTextareaScroll,
   ]);
+
+  useLayoutEffect(() => {
+    syncTextareaScroll();
+  }, [inputText, isInputExpanded, expandedTextareaHeight, syncTextareaScroll]);
   const [showLocationMenu, setShowLocationMenu] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -755,8 +820,10 @@ export const NotesPanel = () => {
 
                       {/* Guide Text Snippet Quote */}
                       {snippet && (
-                        <div className="text-[12px] text-[var(--text-muted)] italic leading-relaxed pl-2.5 border-l-2 border-[var(--accent-color)]/60 bg-[var(--bg-color)]/50 py-1.5 pr-2 rounded-r-md break-words line-clamp-3">
-                          «{snippet}»
+                        <div className="pl-2.5 pr-2 py-1.5 border-l-2 border-[var(--accent-color)]/60 bg-[var(--bg-color)]/50 rounded-r-md">
+                          <p className="m-0 p-0 text-[12px] text-[var(--text-muted)] italic leading-[1.45] break-words line-clamp-3 overflow-hidden">
+                            «{snippet}»
+                          </p>
                         </div>
                       )}
 
@@ -880,8 +947,10 @@ export const NotesPanel = () => {
                     </div>
                   )}
                   {threadSnippet && (
-                    <div className="text-[12px] text-[var(--text-muted)] italic leading-relaxed pl-2.5 border-l-2 border-[var(--accent-color)]/60 bg-[var(--surface-color)]/60 py-1.5 pr-2.5 rounded-r-lg break-words line-clamp-2">
-                      «{threadSnippet}»
+                    <div className="pl-2.5 pr-2.5 py-1.5 border-l-2 border-[var(--accent-color)]/60 bg-[var(--surface-color)]/60 rounded-r-lg">
+                      <p className="m-0 p-0 text-[12px] text-[var(--text-muted)] italic leading-[1.45] break-words line-clamp-2 overflow-hidden">
+                        «{threadSnippet}»
+                      </p>
                     </div>
                   )}
                 </div>
@@ -1128,20 +1197,33 @@ export const NotesPanel = () => {
               </div>
             )}
 
-            {/* Smoothly Expanding Textarea with Maximize/Minimize toggle button */}
-            <div className="relative flex flex-col">
+            {/* Smoothly Expanding Composer Card with custom pill scrollbar below the Maximize/Minimize button */}
+            <div
+              ref={composerBoxRef}
+              style={{
+                height: isInputExpanded ? `${expandedTextareaHeight}px` : '86px',
+              }}
+              className={`relative w-full bg-[var(--surface-color)] border border-[var(--border-color)] focus-within:border-[var(--accent-color)] rounded-xl overflow-hidden flex flex-col pt-2.5 ${
+                isInputExpanded && inputText.length > 0 ? 'pb-1.5' : 'pb-2.5'
+              } ${
+                isAnimatingExpand
+                  ? 'transition-[height,border-color,background-color] duration-280 ease-[cubic-bezier(0.16,1,0.3,1)]'
+                  : 'transition-[border-color,background-color] duration-150'
+              }`}
+            >
               <textarea
                 ref={textareaRef}
                 value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
+                onChange={(e) => {
+                  setInputText(e.target.value);
+                  syncTextareaScroll();
+                }}
+                onScroll={syncTextareaScroll}
                 placeholder={editingId ? "Текст заметки..." : "Новая заметка..."}
                 autoCapitalize="sentences"
                 autoComplete="off"
                 autoCorrect="on"
-                style={{
-                  height: isInputExpanded ? `${expandedTextareaHeight}px` : '72px',
-                }}
-                className="w-full bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-3 pr-10 text-sm text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)] resize-none font-inherit leading-relaxed transition-[height,border-color,background-color] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] panel-content-scroll"
+                className="w-full flex-1 min-h-0 bg-transparent border-none pl-3 pr-10 py-0 text-sm text-[var(--text-color)] focus:outline-none resize-none font-inherit leading-relaxed note-textarea-scroll"
                 onFocus={() => {
                   if (typeof window !== 'undefined' && !isDesktop) {
                     setTimeout(() => window.scrollTo(0, 0), 50);
@@ -1159,7 +1241,7 @@ export const NotesPanel = () => {
                   vibrate(8);
                   setShowLocationMenu(false);
                   updateExpandedHeight();
-                  setIsInputExpanded((prev) => !prev);
+                  triggerExpandTransition((prev) => !prev);
                   requestAnimationFrame(() => {
                     textareaRef.current?.focus({ preventScroll: true });
                   });
@@ -1167,7 +1249,7 @@ export const NotesPanel = () => {
                 title={isInputExpanded ? "Свернуть поле ввода (Esc)" : "Развернуть поле ввода"}
                 aria-label={isInputExpanded ? "Свернуть поле ввода" : "Развернуть поле ввода"}
                 aria-expanded={isInputExpanded}
-                className={`absolute top-2.5 right-2.5 w-7 h-7 flex items-center justify-center rounded-lg transition-colors border-none cursor-pointer ${
+                className={`absolute top-2 right-2 w-7 h-7 flex items-center justify-center rounded-lg transition-colors border-none cursor-pointer z-10 ${
                   isInputExpanded
                     ? 'text-[var(--accent-color)] bg-[var(--highlight-bg)] hover:opacity-90'
                     : 'text-[var(--text-muted)] hover:text-[var(--accent-color)] hover:bg-[var(--highlight-bg)] bg-transparent'
@@ -1180,10 +1262,77 @@ export const NotesPanel = () => {
                 )}
               </button>
 
+              {/* Кастомная пилюльная полоса прокрутки: начинается строго ниже кнопки раскрытия (top-[40px]) и заканчивается выше счётчика символов */}
+              {taScroll.height > taScroll.client + 2 && (() => {
+                const thumbHeightPct = Math.max(20, Math.min(100, (taScroll.client / taScroll.height) * 100));
+                const maxScroll = Math.max(1, taScroll.height - taScroll.client);
+                const scrollRatio = Math.min(1, Math.max(0, taScroll.top / maxScroll));
+                const thumbTopPct = scrollRatio * (100 - thumbHeightPct);
+
+                const scrollFromPointer = (clientY: number) => {
+                  const track = scrollTrackRef.current;
+                  const ta = textareaRef.current;
+                  if (!track || !ta) return;
+                  const rect = track.getBoundingClientRect();
+                  if (rect.height <= 0) return;
+                  const ratio = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
+                  ta.scrollTop = ratio * (ta.scrollHeight - ta.clientHeight);
+                  syncTextareaScroll();
+                };
+
+                return (
+                  <div
+                    ref={scrollTrackRef}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      isDraggingScrollbarRef.current = true;
+                      try {
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                      } catch {}
+                      scrollFromPointer(e.clientY);
+                    }}
+                    onPointerMove={(e) => {
+                      if (!isDraggingScrollbarRef.current) return;
+                      scrollFromPointer(e.clientY);
+                    }}
+                    onPointerUp={(e) => {
+                      isDraggingScrollbarRef.current = false;
+                      try {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                      } catch {}
+                    }}
+                    onPointerCancel={(e) => {
+                      isDraggingScrollbarRef.current = false;
+                      try {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                      } catch {}
+                    }}
+                    className={`absolute right-3 top-[40px] ${
+                      isInputExpanded && inputText.length > 0 ? 'bottom-[26px]' : 'bottom-2.5'
+                    } w-[3.5px] rounded-full bg-[var(--border-color)]/35 cursor-pointer select-none touch-none z-10`}
+                  >
+                    <div
+                      style={{
+                        top: `${thumbTopPct}%`,
+                        height: `${thumbHeightPct}%`,
+                      }}
+                      className="
+                        absolute inset-x-0 rounded-full
+                        bg-[var(--text-muted)]/45 hover:bg-[var(--accent-color)]/80 active:bg-[var(--accent-color)]
+                        transition-colors
+                      "
+                    />
+                  </div>
+                );
+              })()}
+
               {isInputExpanded && inputText.length > 0 && (
-                <span className="pointer-events-none select-none absolute bottom-2.5 right-3 text-[11px] font-medium text-[var(--text-muted)]/75 bg-[var(--surface-color)]/90 px-1.5 py-0.5 rounded-md tabular-nums">
-                  {pluralizeRu(inputText.length, 'символ', 'символа', 'символов')}
-                </span>
+                <div className="shrink-0 px-3 pt-1 flex justify-end pointer-events-none select-none">
+                  <span className="text-[11px] font-medium text-[var(--text-muted)]/80 tabular-nums leading-none">
+                    {pluralizeRu(inputText.length, 'символ', 'символа', 'символов')}
+                  </span>
+                </div>
               )}
             </div>
 

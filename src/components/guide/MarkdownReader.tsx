@@ -1012,40 +1012,73 @@ export const MarkdownReader = React.memo(({ content }: MarkdownReaderProps) => {
   }, []);
 
   useEffect(() => {
-    if (!containerRef.current) return;
-    
-    const headers = Array.from(containerRef.current.querySelectorAll('h1, h2, h3, h4')) as HTMLElement[];
+    const container = containerRef.current;
+    if (!container) return;
+
+    const headers = Array.from(container.querySelectorAll('h1, h2, h3, h4')) as HTMLElement[];
     if (headers.length === 0) return;
 
-    let rafId: number | null = null;
-    const handleScroll = () => {
-      if (rafId !== null) return;
-      rafId = requestAnimationFrame(() => {
-        rafId = null;
-        let currentActiveId = headers[0].id;
-        const cutoff = 120; // sticky header + some padding
-        
-        for (let i = 0; i < headers.length; i++) {
-          const rect = headers[i].getBoundingClientRect();
-          if (rect.top <= cutoff) {
-            currentActiveId = headers[i].id;
-          } else {
-            break;
-          }
-        }
-        
-        if (useUiStore.getState().activeSectionId !== currentActiveId) {
-          setActiveSectionId(currentActiveId);
-        }
-      });
+    // Cache absolute document offsets so scroll frames never trigger layout reflow via getBoundingClientRect()
+    let cachedOffsets: { id: string; top: number }[] = [];
+    const measureHeaderOffsets = () => {
+      const scrollY = window.scrollY;
+      cachedOffsets = headers.map((el) => ({
+        id: el.id,
+        top: el.getBoundingClientRect().top + scrollY,
+      }));
     };
 
+    measureHeaderOffsets();
+
+    let rafId: number | null = null;
+    const evaluateActiveSection = () => {
+      rafId = null;
+      if (cachedOffsets.length === 0) return;
+      const threshold = window.scrollY + 120; // sticky header + padding
+      let currentActiveId = cachedOffsets[0].id;
+
+      // Binary search over sorted cachedOffsets (O(log N) instead of 190 DOM reflows)
+      let low = 0;
+      let high = cachedOffsets.length - 1;
+      while (low <= high) {
+        const mid = (low + high) >> 1;
+        if (cachedOffsets[mid].top <= threshold) {
+          currentActiveId = cachedOffsets[mid].id;
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
+      }
+
+      if (useUiStore.getState().activeSectionId !== currentActiveId) {
+        setActiveSectionId(currentActiveId);
+      }
+    };
+
+    const handleScroll = () => {
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(evaluateActiveSection);
+    };
+
+    const handleResize = () => {
+      measureHeaderOffsets();
+      handleScroll();
+    };
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(handleResize);
+      ro.observe(container);
+    }
+
     window.addEventListener('scroll', handleScroll, { passive: true });
-    // Run once on mount to set initial state
-    handleScroll();
+    window.addEventListener('resize', handleResize, { passive: true });
+    evaluateActiveSection();
 
     return () => {
       window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', handleResize);
+      if (ro) ro.disconnect();
       if (rafId !== null) cancelAnimationFrame(rafId);
     };
   }, [reactContent, setActiveSectionId]);

@@ -73,6 +73,8 @@ export function applyThemeDomSync(theme: Theme): void {
 export interface RemoteAppSettingsPatch {
   theme?: Theme;
   readingFontSize?: string;
+  lastActiveTripCode?: string | null;
+  lastActiveTripUpdatedAt?: number;
   userName?: string | null;
   userColor?: string | null;
   userAvatarPreset?: string | null;
@@ -85,6 +87,7 @@ interface AppState {
   readingFontSize: string;
   libraryCode: string | null;
   tripCode: string | null;
+  lastActiveTripUpdatedAt: number;
   userName: string | null;
   userColor: string | null;
   userUid: string | null;
@@ -452,6 +455,7 @@ export const useAppStore = create<AppState>()(
       readingFontSize: initialReadingFontSize,
       libraryCode: null,
       tripCode: null,
+      lastActiveTripUpdatedAt: 0,
       userName: null,
       userColor: null,
       userUid: null,
@@ -489,9 +493,32 @@ export const useAppStore = create<AppState>()(
           applyStoredTripAccentsSync(code);
         }
         const prev = get().tripCode;
-        if (prev === code) return;
-        set({ tripCode: code });
-        scheduleCloudSettingsSync({ lastActiveTripCode: code });
+        const now = Date.now();
+        if (prev === code) {
+          set({ lastActiveTripUpdatedAt: now });
+        } else {
+          set({ tripCode: code, lastActiveTripUpdatedAt: now });
+        }
+        broadcastSyncMessage({
+          type: 'settings',
+          patch: { lastActiveTripCode: code, lastActiveTripUpdatedAt: now },
+        });
+        // Мгновенная запись открытого путеводителя в облако (без задержки),
+        // чтобы при открытии приложения на втором устройстве (телефоне/ПК) сразу открывался актуальный гайд
+        const uid = auth.currentUser?.uid;
+        const isAnon = auth.currentUser?.isAnonymous ?? true;
+        const tripPayload = {
+          lastActiveTripCode: code,
+          lastActiveTripUpdatedAt: now,
+          updatedAt: now,
+        };
+        if (uid && !isAnon) {
+          setDoc(doc(db, 'users', uid), tripPayload, { merge: true }).catch(() => {});
+        }
+        const libCode = get().libraryCode;
+        if (libCode) {
+          setDoc(doc(db, 'libraries', libCode), tripPayload, { merge: true }).catch(() => {});
+        }
       },
       setUserName: (name) => {
         if (get().userName === name) return;
@@ -530,6 +557,19 @@ export const useAppStore = create<AppState>()(
           if (normSize !== current.readingFontSize) {
             applyReadingFontSizeSync(normSize);
             updates.readingFontSize = normSize;
+          }
+        }
+        if (patch.lastActiveTripCode !== undefined && patch.lastActiveTripCode) {
+          const remoteTs = patch.lastActiveTripUpdatedAt || 0;
+          const localTs = current.lastActiveTripUpdatedAt || 0;
+          if (patch.lastActiveTripCode !== current.tripCode) {
+            if (!current.tripCode || remoteTs > localTs || localTs === 0) {
+              applyStoredTripAccentsSync(patch.lastActiveTripCode);
+              updates.tripCode = patch.lastActiveTripCode;
+              updates.lastActiveTripUpdatedAt = remoteTs || Date.now();
+            }
+          } else if (remoteTs > localTs) {
+            updates.lastActiveTripUpdatedAt = remoteTs;
           }
         }
         if (patch.userName !== undefined && patch.userName && patch.userName !== current.userName) {
@@ -578,6 +618,7 @@ export const useAppStore = create<AppState>()(
       logout: () =>
         set({
           tripCode: null,
+          lastActiveTripUpdatedAt: 0,
           userName: null,
           userColor: null,
           userUid: null,
@@ -594,6 +635,7 @@ export const useAppStore = create<AppState>()(
         readingFontSize: state.readingFontSize,
         libraryCode: state.libraryCode,
         tripCode: state.tripCode,
+        lastActiveTripUpdatedAt: state.lastActiveTripUpdatedAt,
         userName: state.userName,
         userColor: state.userColor,
         userUid: state.userUid,
