@@ -107,15 +107,7 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
   const pillBoxRef = useRef<HTMLDivElement>(null);
   const percentSpanRef = useRef<HTMLSpanElement>(null);
 
-  const isPointerDownRef = useRef(false);
-  const isMouseDragRef = useRef(false);
-  const activeTouchIdRef = useRef<number | null>(null);
-  const activePointerIdRef = useRef<number | null>(null);
-  const startFracRef = useRef<number>(0);
-  const trackHeightRef = useRef<number>(1);
-  const startClientYRef = useRef<number>(0);
   const pillHeight = 32;
-
   const clampedFraction = Math.max(0, Math.min(1, progressFraction));
   const currentPercent = Math.min(100, Math.max(0, Math.round(clampedFraction * 100)));
 
@@ -129,9 +121,41 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
   const onScrubEndRef = useRef(onScrubEnd);
   onScrubEndRef.current = onScrubEnd;
 
+  interface DragSession {
+    type: 'touch' | 'pointer';
+    id: number;
+    startY: number;
+    startFrac: number;
+    trackHeight: number;
+    cleanupListeners: () => void;
+  }
+
+  const dragSessionRef = useRef<DragSession | null>(null);
+
+  // Bulletproof measurement of usable track travel distance
+  const getUsableTrackHeight = useCallback((): number => {
+    if (usableTrackRef.current) {
+      const rect = usableTrackRef.current.getBoundingClientRect();
+      if (rect.height > 100) return rect.height;
+    }
+    if (trackRef.current) {
+      const rect = trackRef.current.getBoundingClientRect();
+      if (rect.height > 100) return Math.max(100, rect.height - pillHeight);
+    }
+    return Math.max(120, window.innerHeight - 240);
+  }, []);
+
+  const calculateFracFromDelta = useCallback((currentClientY: number): number => {
+    if (!dragSessionRef.current) return progressFractionRef.current;
+    const { startY, startFrac, trackHeight } = dragSessionRef.current;
+    const deltaY = currentClientY - startY;
+    const deltaFrac = deltaY / trackHeight;
+    return Math.max(0, Math.min(1, startFrac + deltaFrac));
+  }, []);
+
   const applyFraction = useCallback((frac: number) => {
     progressFractionRef.current = frac;
-    // Instant 1:1 DOM updates for pill position, percentage text, and top reading progress bar
+    // Instant 1:1 direct DOM updates for pill position, percentage text, and top reading progress bar
     if (pillWrapperRef.current) {
       pillWrapperRef.current.style.top = `${frac * 100}%`;
     }
@@ -145,122 +169,100 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
   }, []);
 
   const finishDrag = useCallback(() => {
-    if (!isPointerDownRef.current) return;
-    isPointerDownRef.current = false;
-    isMouseDragRef.current = false;
-    activeTouchIdRef.current = null;
-    activePointerIdRef.current = null;
+    if (!dragSessionRef.current) return;
+    const session = dragSessionRef.current;
+    dragSessionRef.current = null;
+    session.cleanupListeners();
+    document.body.style.userSelect = '';
+    document.body.style.cursor = '';
     setIsDragging(false);
     onScrubEndRef.current();
   }, []);
 
-  // Window-level touch & mouse tracking using viewport clientY delta from initial grab:
-  // completely immune to iOS Safari WebKit screenY bugs and continuous across gestures
+  // Ensure window listeners are cleaned up if component unmounts mid-drag
   useEffect(() => {
-    if (!isDragging) return;
-
-    const prevUserSelect = document.body.style.userSelect;
-    const prevCursor = document.body.style.cursor;
-    document.body.style.userSelect = 'none';
-    document.body.style.cursor = 'grabbing';
-
-    const handleWindowTouchMove = (e: TouchEvent) => {
-      if (!isPointerDownRef.current || activeTouchIdRef.current === null) return;
-      let trackedTouch: Touch | null = null;
-      for (let i = 0; i < e.touches.length; i++) {
-        if (e.touches[i].identifier === activeTouchIdRef.current) {
-          trackedTouch = e.touches[i];
-          break;
-        }
-      }
-      if (!trackedTouch) return;
-      if (e.cancelable) {
-        e.preventDefault();
-      }
-      const deltaY = trackedTouch.clientY - startClientYRef.current;
-      const frac = Math.max(
-        0,
-        Math.min(1, startFracRef.current + deltaY / trackHeightRef.current)
-      );
-      applyFraction(frac);
-    };
-
-    const handleWindowTouchEnd = (e: TouchEvent) => {
-      if (activeTouchIdRef.current === null) return;
-      let ended = true;
-      for (let i = 0; i < e.touches.length; i++) {
-        if (e.touches[i].identifier === activeTouchIdRef.current) {
-          ended = false;
-          break;
-        }
-      }
-      if (ended) {
-        finishDrag();
-      }
-    };
-
-    const handleWindowMouseMove = (e: MouseEvent) => {
-      if (!isPointerDownRef.current || !isMouseDragRef.current) return;
-      if ((e.buttons & 1) === 0) {
-        finishDrag();
-        return;
-      }
-      e.preventDefault();
-      const deltaY = e.clientY - startClientYRef.current;
-      const frac = Math.max(
-        0,
-        Math.min(1, startFracRef.current + deltaY / trackHeightRef.current)
-      );
-      applyFraction(frac);
-    };
-
-    const handleWindowMouseUp = () => {
-      if (isMouseDragRef.current) {
-        finishDrag();
-      }
-    };
-
-    window.addEventListener('touchmove', handleWindowTouchMove, { passive: false });
-    window.addEventListener('touchend', handleWindowTouchEnd);
-    window.addEventListener('touchcancel', handleWindowTouchEnd);
-    window.addEventListener('mousemove', handleWindowMouseMove, { passive: false });
-    window.addEventListener('mouseup', handleWindowMouseUp);
-    window.addEventListener('blur', finishDrag);
-
     return () => {
-      document.body.style.userSelect = prevUserSelect;
-      document.body.style.cursor = prevCursor;
-      window.removeEventListener('touchmove', handleWindowTouchMove);
-      window.removeEventListener('touchend', handleWindowTouchEnd);
-      window.removeEventListener('touchcancel', handleWindowTouchEnd);
-      window.removeEventListener('mousemove', handleWindowMouseMove);
-      window.removeEventListener('mouseup', handleWindowMouseUp);
-      window.removeEventListener('blur', finishDrag);
+      if (dragSessionRef.current) {
+        finishDrag();
+      }
     };
-  }, [isDragging, applyFraction, finishDrag]);
+  }, [finishDrag]);
 
-  // Direct element-level touch listener with { passive: false } to immediately stop native page panning
+  // Synchronous native touch capture: attaches window touchmove with { passive: false } IMMEDIATELY inside touchstart
+  // This guarantees iOS Safari can NEVER hijack the gesture into native document scrolling.
   useEffect(() => {
     const el = pillWrapperRef.current;
     if (!el) return;
 
     const onTouchStart = (e: TouchEvent) => {
-      const touch = e.changedTouches[0] || e.touches[0];
-      if (!touch || !usableTrackRef.current) return;
+      if (dragSessionRef.current) return;
+
+      const touch = e.targetTouches[0] || e.touches[0];
+      if (!touch) return;
+
       if (e.cancelable) {
         e.preventDefault();
       }
       e.stopPropagation();
 
-      const usableRect = usableTrackRef.current.getBoundingClientRect();
-      const usableH = Math.max(1, usableRect.height);
-      trackHeightRef.current = usableH;
-      startFracRef.current = progressFractionRef.current;
-      startClientYRef.current = touch.clientY;
-      activeTouchIdRef.current = touch.identifier;
-      activePointerIdRef.current = null;
-      isMouseDragRef.current = false;
-      isPointerDownRef.current = true;
+      document.body.style.userSelect = 'none';
+
+      const trackH = getUsableTrackHeight();
+      const currentFrac =
+        typeof progressFractionRef.current === 'number' && !isNaN(progressFractionRef.current)
+          ? Math.max(0, Math.min(1, progressFractionRef.current))
+          : clampedFraction;
+
+      const onWindowTouchMove = (moveEvent: TouchEvent) => {
+        if (!dragSessionRef.current || dragSessionRef.current.type !== 'touch') return;
+        let trackedTouch: Touch | null = null;
+        for (let i = 0; i < moveEvent.touches.length; i++) {
+          if (moveEvent.touches[i].identifier === dragSessionRef.current.id) {
+            trackedTouch = moveEvent.touches[i];
+            break;
+          }
+        }
+        if (!trackedTouch) return;
+        if (moveEvent.cancelable) {
+          moveEvent.preventDefault();
+        }
+        const frac = calculateFracFromDelta(trackedTouch.clientY);
+        applyFraction(frac);
+      };
+
+      const onWindowTouchEnd = (endEvent: TouchEvent) => {
+        if (!dragSessionRef.current || dragSessionRef.current.type !== 'touch') return;
+        let touchStillActive = false;
+        for (let i = 0; i < endEvent.touches.length; i++) {
+          if (endEvent.touches[i].identifier === dragSessionRef.current.id) {
+            touchStillActive = true;
+            break;
+          }
+        }
+        if (!touchStillActive) {
+          finishDrag();
+        }
+      };
+
+      const cleanupWindowTouchListeners = () => {
+        window.removeEventListener('touchmove', onWindowTouchMove, { capture: true } as any);
+        window.removeEventListener('touchend', onWindowTouchEnd, { capture: true } as any);
+        window.removeEventListener('touchcancel', onWindowTouchEnd, { capture: true } as any);
+      };
+
+      dragSessionRef.current = {
+        type: 'touch',
+        id: touch.identifier,
+        startY: touch.clientY,
+        startFrac: currentFrac,
+        trackHeight: trackH,
+        cleanupListeners: cleanupWindowTouchListeners,
+      };
+
+      // SYNCHRONOUSLY attach capture listeners to window right now before any touchmove can fire
+      window.addEventListener('touchmove', onWindowTouchMove, { passive: false, capture: true });
+      window.addEventListener('touchend', onWindowTouchEnd, { capture: true });
+      window.addEventListener('touchcancel', onWindowTouchEnd, { capture: true });
 
       setIsDragging(true);
       vibrate(8);
@@ -271,52 +273,73 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
     return () => {
       el.removeEventListener('touchstart', onTouchStart);
     };
-  }, [onScrubStart]);
+  }, [clampedFraction, getUsableTrackHeight, calculateFracFromDelta, applyFraction, finishDrag, onScrubStart]);
 
+  // Pointer event capture for desktop mouse, pen, trackpad
   const handlePillPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === 'touch') return; // Handled by native touchstart with non-passive cancelation
-    if (e.button !== 0 || isPointerDownRef.current || !usableTrackRef.current) return;
+    // If touched on mobile, the native touchstart handler above handles it synchronously
+    if (e.pointerType === 'touch') return;
+    if (e.button !== 0 || dragSessionRef.current) return;
+
     e.preventDefault();
     e.stopPropagation();
 
+    const targetEl = e.currentTarget;
     try {
-      e.currentTarget.setPointerCapture(e.pointerId);
+      targetEl.setPointerCapture(e.pointerId);
     } catch {}
 
-    const usableRect = usableTrackRef.current.getBoundingClientRect();
-    const usableH = Math.max(1, usableRect.height);
-    trackHeightRef.current = usableH;
-    startFracRef.current = progressFractionRef.current;
-    startClientYRef.current = e.clientY;
-    activePointerIdRef.current = e.pointerId;
-    activeTouchIdRef.current = null;
-    isMouseDragRef.current = true;
-    isPointerDownRef.current = true;
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'grabbing';
+
+    const trackH = getUsableTrackHeight();
+    const currentFrac =
+      typeof progressFractionRef.current === 'number' && !isNaN(progressFractionRef.current)
+        ? Math.max(0, Math.min(1, progressFractionRef.current))
+        : clampedFraction;
+
+    const onWindowPointerMove = (moveEvent: PointerEvent) => {
+      if (!dragSessionRef.current || dragSessionRef.current.type !== 'pointer') return;
+      if (moveEvent.pointerId !== dragSessionRef.current.id) return;
+      if (moveEvent.cancelable) {
+        moveEvent.preventDefault();
+      }
+      const frac = calculateFracFromDelta(moveEvent.clientY);
+      applyFraction(frac);
+    };
+
+    const onWindowPointerUp = (endEvent: PointerEvent) => {
+      if (!dragSessionRef.current || dragSessionRef.current.type !== 'pointer') return;
+      if (endEvent.pointerId === dragSessionRef.current.id) {
+        try {
+          targetEl.releasePointerCapture(endEvent.pointerId);
+        } catch {}
+        finishDrag();
+      }
+    };
+
+    const cleanupWindowPointerListeners = () => {
+      window.removeEventListener('pointermove', onWindowPointerMove);
+      window.removeEventListener('pointerup', onWindowPointerUp);
+      window.removeEventListener('pointercancel', onWindowPointerUp);
+    };
+
+    dragSessionRef.current = {
+      type: 'pointer',
+      id: e.pointerId,
+      startY: e.clientY,
+      startFrac: currentFrac,
+      trackHeight: trackH,
+      cleanupListeners: cleanupWindowPointerListeners,
+    };
+
+    window.addEventListener('pointermove', onWindowPointerMove, { passive: false });
+    window.addEventListener('pointerup', onWindowPointerUp);
+    window.addEventListener('pointercancel', onWindowPointerUp);
 
     setIsDragging(true);
     vibrate(8);
     onScrubStart();
-  };
-
-  const handlePillPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isPointerDownRef.current || !isMouseDragRef.current) return;
-    if (activePointerIdRef.current !== null && e.pointerId !== activePointerIdRef.current) return;
-    e.preventDefault();
-    const deltaY = e.clientY - startClientYRef.current;
-    const frac = Math.max(
-      0,
-      Math.min(1, startFracRef.current + deltaY / trackHeightRef.current)
-    );
-    applyFraction(frac);
-  };
-
-  const handlePillPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (activePointerIdRef.current !== null && e.pointerId === activePointerIdRef.current) {
-      try {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      } catch {}
-      finishDrag();
-    }
   };
 
   const isVisible = isScrolledVisible || isDragging;
@@ -365,15 +388,12 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
                 top: `${clampedFraction * 100}%`,
                 height: `${pillHeight}px`,
               }}
-              className="absolute right-0 flex items-center justify-end pointer-events-auto cursor-grab active:cursor-grabbing touch-none select-none before:content-[''] before:absolute before:-inset-y-3 before:-inset-x-3"
+              className="absolute right-0 flex items-center justify-end pointer-events-auto cursor-grab active:cursor-grabbing touch-none select-none before:content-[''] before:absolute before:-inset-y-4 before:-inset-x-4 before:pointer-events-auto"
               onPointerDown={handlePillPointerDown}
-              onPointerMove={handlePillPointerMove}
-              onPointerUp={handlePillPointerUp}
-              onPointerCancel={handlePillPointerUp}
             >
               <div
                 ref={pillBoxRef}
-                className={`relative h-[32px] px-2.5 rounded-full flex items-center gap-1.5 shadow-md transition-[border-color,background-color,box-shadow,transform] duration-150 backdrop-blur-md border ${
+                className={`relative h-[32px] px-2.5 rounded-full flex items-center gap-1.5 shadow-md transition-[border-color,background-color,box-shadow,transform] duration-150 backdrop-blur-md border touch-none select-none pointer-events-auto ${
                   isDragging
                     ? 'bg-[var(--surface-color)] border-[var(--accent-color)] ring-2 ring-[var(--accent-color)]/40 scale-105 shadow-xl'
                     : 'bg-[var(--surface-color)]/95 border-[var(--border-color)] hover:border-[var(--border-hover)]'
@@ -382,14 +402,14 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
                 {/* Progress Percentage */}
                 <span
                   ref={percentSpanRef}
-                  className="font-mono text-xs font-bold tabular-nums text-[var(--text-color)] pointer-events-none"
+                  className="font-mono text-xs font-bold tabular-nums text-[var(--text-color)] pointer-events-none touch-none select-none"
                 >
                   {currentPercent}%
                 </span>
 
                 {/* Scrub Icon */}
                 <ArrowUpDown
-                  className={`w-3.5 h-3.5 transition-colors pointer-events-none ${
+                  className={`w-3.5 h-3.5 transition-colors pointer-events-none touch-none select-none ${
                     isDragging ? 'text-[var(--accent-color)]' : 'text-[var(--text-muted)]'
                   }`}
                 />
@@ -637,7 +657,7 @@ export const MiniMap = () => {
           if (!isDraggingRef.current) {
             setIsScrolledVisible(false);
           }
-        }, 1800);
+        }, 2800);
       }
     };
 
@@ -747,7 +767,7 @@ export const MiniMap = () => {
     if (hideTimeoutRef.current) clearTimeout(hideTimeoutRef.current);
     hideTimeoutRef.current = setTimeout(() => {
       setIsScrolledVisible(false);
-    }, 1800);
+    }, 2800);
   }, []);
 
   // Desktop Rail Pointer Event
