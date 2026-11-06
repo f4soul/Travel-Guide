@@ -23,6 +23,7 @@ export const ReadingProgress = () => {
       rafId = null;
       const bar = barRef.current;
       if (!bar) return;
+      if (useUiStore.getState().isMobileScrubbing) return;
       const { fraction } = getEffectiveScrollMetrics();
       bar.style.transform = `scaleX(${fraction})`;
     };
@@ -33,12 +34,23 @@ export const ReadingProgress = () => {
       }
     };
 
+    const handleScrubProgress = (e: Event) => {
+      const bar = barRef.current;
+      if (!bar) return;
+      const detail = (e as CustomEvent<{ fraction?: number }>).detail;
+      if (typeof detail?.fraction === 'number') {
+        const clamped = Math.min(1, Math.max(0, detail.fraction));
+        bar.style.transform = `scaleX(${clamped})`;
+      }
+    };
+
     updateBar();
 
     window.addEventListener('scroll', scheduleUpdate, { passive: true });
     window.addEventListener('resize', scheduleUpdate, { passive: true });
     window.addEventListener('orientationchange', scheduleUpdate, { passive: true });
     window.addEventListener('nomadic:scroll-unlocked', scheduleUpdate);
+    window.addEventListener('nomadic:scrub-progress', handleScrubProgress);
 
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
@@ -54,6 +66,7 @@ export const ReadingProgress = () => {
       window.removeEventListener('resize', scheduleUpdate);
       window.removeEventListener('orientationchange', scheduleUpdate);
       window.removeEventListener('nomadic:scroll-unlocked', scheduleUpdate);
+      window.removeEventListener('nomadic:scrub-progress', handleScrubProgress);
       if (ro) ro.disconnect();
       if (rafId !== null) cancelAnimationFrame(rafId);
     };

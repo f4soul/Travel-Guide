@@ -105,17 +105,33 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
   const usableTrackRef = useRef<HTMLDivElement>(null);
   const pillWrapperRef = useRef<HTMLDivElement>(null);
   const pillBoxRef = useRef<HTMLDivElement>(null);
+  const percentSpanRef = useRef<HTMLSpanElement>(null);
+
   const isPointerDownRef = useRef(false);
-  const grabOffsetYRef = useRef<number>(0);
+  const isMouseDragRef = useRef(false);
+  const activeTouchIdRef = useRef<number | null>(null);
+  const startFracRef = useRef<number>(0);
+  const trackHeightRef = useRef<number>(1);
+  const startScreenYRef = useRef<number>(0);
+  const startClientYRef = useRef<number>(0);
   const pillHeight = 32;
+
+  const clampedFraction = Math.max(0, Math.min(1, progressFraction));
+  const currentPercent = Math.min(100, Math.max(0, Math.round(clampedFraction * 100)));
+
+  const progressFractionRef = useRef<number>(clampedFraction);
+  if (!isDragging) {
+    progressFractionRef.current = clampedFraction;
+  }
 
   const onScrubMoveRef = useRef(onScrubMove);
   onScrubMoveRef.current = onScrubMove;
   const onScrubEndRef = useRef(onScrubEnd);
   onScrubEndRef.current = onScrubEnd;
 
-  // Window-level pointer tracking during active drag so fast mouse movements on PC
-  // or releasing outside the pill/iframe never drop events or leave the pill stuck
+  // Window-level touch & mouse tracking using physical screenY delta from initial grab:
+  // completely immune to iOS Safari WebKit clientY / getBoundingClientRect() scroll-offset skew
+  // when window.scrollTo() moves the document during scrubbing.
   useEffect(() => {
     if (!isDragging) return;
 
@@ -127,71 +143,140 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
     const finishDrag = () => {
       if (!isPointerDownRef.current) return;
       isPointerDownRef.current = false;
+      isMouseDragRef.current = false;
+      activeTouchIdRef.current = null;
       setIsDragging(false);
       onScrubEndRef.current();
     };
 
-    const handleWindowPointerMove = (e: PointerEvent) => {
-      if (!isPointerDownRef.current || !usableTrackRef.current) return;
-      // Safety for PC mouse: if primary button was released outside window/iframe, end drag immediately
-      if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) {
-        finishDrag();
-        return;
-      }
-      if (e.cancelable) {
-        e.preventDefault();
-      }
-      const usableRect = usableTrackRef.current.getBoundingClientRect();
-      const usableH = Math.max(1, usableRect.height);
-      const relY = e.clientY - grabOffsetYRef.current - usableRect.top;
-      const frac = Math.max(0, Math.min(1, relY / usableH));
-
-      // Instant DOM update for 1:1 zero-latency cursor tracking
+    const applyFraction = (frac: number) => {
+      progressFractionRef.current = frac;
+      // Instant 1:1 DOM updates for pill position, percentage text, and top reading progress bar
       if (pillWrapperRef.current) {
         pillWrapperRef.current.style.top = `${frac * 100}%`;
       }
-
+      if (percentSpanRef.current) {
+        percentSpanRef.current.textContent = `${Math.round(frac * 100)}%`;
+      }
+      window.dispatchEvent(
+        new CustomEvent('nomadic:scrub-progress', { detail: { fraction: frac } })
+      );
       onScrubMoveRef.current(frac);
     };
 
-    window.addEventListener('pointermove', handleWindowPointerMove, { passive: false });
-    window.addEventListener('pointerup', finishDrag);
-    window.addEventListener('pointercancel', finishDrag);
+    const handleWindowTouchMove = (e: TouchEvent) => {
+      if (!isPointerDownRef.current || activeTouchIdRef.current === null) return;
+      let trackedTouch: Touch | null = null;
+      for (let i = 0; i < e.touches.length; i++) {
+        if (e.touches[i].identifier === activeTouchIdRef.current) {
+          trackedTouch = e.touches[i];
+          break;
+        }
+      }
+      if (!trackedTouch) return;
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+      const deltaY = trackedTouch.screenY - startScreenYRef.current;
+      const frac = Math.max(
+        0,
+        Math.min(1, startFracRef.current + deltaY / trackHeightRef.current)
+      );
+      applyFraction(frac);
+    };
+
+    const handleWindowTouchEnd = (e: TouchEvent) => {
+      if (activeTouchIdRef.current === null) return;
+      let ended = true;
+      for (let i = 0; i < e.touches.length; i++) {
+        if (e.touches[i].identifier === activeTouchIdRef.current) {
+          ended = false;
+          break;
+        }
+      }
+      if (ended) {
+        finishDrag();
+      }
+    };
+
+    const handleWindowMouseMove = (e: MouseEvent) => {
+      if (!isPointerDownRef.current || !isMouseDragRef.current) return;
+      if ((e.buttons & 1) === 0) {
+        finishDrag();
+        return;
+      }
+      e.preventDefault();
+      const deltaY = e.clientY - startClientYRef.current;
+      const frac = Math.max(
+        0,
+        Math.min(1, startFracRef.current + deltaY / trackHeightRef.current)
+      );
+      applyFraction(frac);
+    };
+
+    const handleWindowMouseUp = () => {
+      if (isMouseDragRef.current) {
+        finishDrag();
+      }
+    };
+
+    window.addEventListener('touchmove', handleWindowTouchMove, { passive: false });
+    window.addEventListener('touchend', handleWindowTouchEnd);
+    window.addEventListener('touchcancel', handleWindowTouchEnd);
+    window.addEventListener('mousemove', handleWindowMouseMove, { passive: false });
+    window.addEventListener('mouseup', handleWindowMouseUp);
     window.addEventListener('blur', finishDrag);
 
     return () => {
       document.body.style.userSelect = prevUserSelect;
       document.body.style.cursor = prevCursor;
-      window.removeEventListener('pointermove', handleWindowPointerMove);
-      window.removeEventListener('pointerup', finishDrag);
-      window.removeEventListener('pointercancel', finishDrag);
+      window.removeEventListener('touchmove', handleWindowTouchMove);
+      window.removeEventListener('touchend', handleWindowTouchEnd);
+      window.removeEventListener('touchcancel', handleWindowTouchEnd);
+      window.removeEventListener('mousemove', handleWindowMouseMove);
+      window.removeEventListener('mouseup', handleWindowMouseUp);
       window.removeEventListener('blur', finishDrag);
     };
   }, [isDragging]);
 
-  const clampedFraction = Math.max(0, Math.min(1, progressFraction));
-  const currentPercent = Math.min(100, Math.max(0, Math.round(clampedFraction * 100)));
-
-  // Direct grab on pill ONLY: zero jump, preserves exact finger/cursor offset from pill top,
-  // and prevents native HTML5 drag-and-drop on desktop browsers
-  const handlePillPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    e.preventDefault();
+  const handlePillTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    const touch = e.changedTouches[0] || e.touches[0];
+    if (!touch || !usableTrackRef.current) return;
+    if (e.cancelable) {
+      e.preventDefault();
+    }
     e.stopPropagation();
-    if (!usableTrackRef.current) return;
 
-    const wrapperEl = pillWrapperRef.current || e.currentTarget;
-    const wrapperRect = wrapperEl.getBoundingClientRect();
-    grabOffsetYRef.current = e.clientY - wrapperRect.top;
-
+    const usableRect = usableTrackRef.current.getBoundingClientRect();
+    const usableH = Math.max(1, usableRect.height);
+    trackHeightRef.current = usableH;
+    startFracRef.current = progressFractionRef.current;
+    startScreenYRef.current = touch.screenY;
+    activeTouchIdRef.current = touch.identifier;
+    isMouseDragRef.current = false;
     isPointerDownRef.current = true;
+
     setIsDragging(true);
     vibrate(8);
+    onScrubStart();
+  };
 
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {}
+  const handlePillMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || isPointerDownRef.current || !usableTrackRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
 
+    const usableRect = usableTrackRef.current.getBoundingClientRect();
+    const usableH = Math.max(1, usableRect.height);
+    trackHeightRef.current = usableH;
+    startFracRef.current = progressFractionRef.current;
+    startClientYRef.current = e.clientY;
+    activeTouchIdRef.current = null;
+    isMouseDragRef.current = true;
+    isPointerDownRef.current = true;
+
+    setIsDragging(true);
+    vibrate(8);
     onScrubStart();
   };
 
@@ -242,7 +327,8 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
                 height: `${pillHeight}px`,
               }}
               className="absolute right-0 flex items-center justify-end pointer-events-auto cursor-grab active:cursor-grabbing touch-none select-none before:content-[''] before:absolute before:-inset-y-2 before:-inset-x-2"
-              onPointerDown={handlePillPointerDown}
+              onTouchStart={handlePillTouchStart}
+              onMouseDown={handlePillMouseDown}
             >
               <div
                 ref={pillBoxRef}
@@ -253,7 +339,10 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
                 }`}
               >
                 {/* Progress Percentage */}
-                <span className="font-mono text-xs font-bold tabular-nums text-[var(--text-color)] pointer-events-none">
+                <span
+                  ref={percentSpanRef}
+                  className="font-mono text-xs font-bold tabular-nums text-[var(--text-color)] pointer-events-none"
+                >
                   {currentPercent}%
                 </span>
 
@@ -313,6 +402,8 @@ export const MiniMap = () => {
   const lastHapticTitleRef = useRef<string | null>(null);
   const isDraggingRef = useRef<boolean>(false);
   const dragCooldownTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrubScrollRafRef = useRef<number | null>(null);
+  const pendingScrubTargetRef = useRef<number | null>(null);
 
   // Мгновенный сброс индикатора при переключении активного путеводителя
   useEffect(() => {
@@ -324,6 +415,11 @@ export const MiniMap = () => {
       clearTimeout(hideTimeoutRef.current);
       hideTimeoutRef.current = null;
     }
+    if (scrubScrollRafRef.current !== null) {
+      cancelAnimationFrame(scrubScrollRafRef.current);
+      scrubScrollRafRef.current = null;
+    }
+    pendingScrubTargetRef.current = null;
   }, [tripCode]);
 
   /**
@@ -339,6 +435,7 @@ export const MiniMap = () => {
 
     if (docHeight <= 0) return;
 
+    const bodyTop = document.body ? document.body.getBoundingClientRect().top : -currentScrollTop;
     const newPositions: MarkerPosition[] = [];
     let fallbackHeaders: HTMLElement[] | null = null;
     headers.forEach((header) => {
@@ -353,7 +450,8 @@ export const MiniMap = () => {
       }
       if (!el) return;
       const rect = el.getBoundingClientRect();
-      const offsetTop = rect.top + currentScrollTop;
+      // Инвариантное смещение от верха document.body (не зависит от position: fixed или iOS overscroll)
+      const offsetTop = Math.max(0, rect.top - bodyTop);
       const percentage = Math.min(100, Math.max(0, (offsetTop / docHeight) * 100));
       newPositions.push({
         ...header,
@@ -474,7 +572,7 @@ export const MiniMap = () => {
         !fromUserScroll || Math.abs(prev - fraction) >= 0.0015 ? fraction : prev
       );
 
-      // Binary/reverse scan from cached markerPositions
+      // Binary/reverse scan from cached markerPositions (with fallback to first marker at top of guide)
       const markers = geometry.markerPositions;
       const triggerY = currentScroll + winHeight * 0.3;
       let matchedTitle: string | null = null;
@@ -483,6 +581,9 @@ export const MiniMap = () => {
           matchedTitle = markers[i].title;
           break;
         }
+      }
+      if (!matchedTitle && markers.length > 0) {
+        matchedTitle = markers[0].title;
       }
       if (matchedTitle) {
         setActiveHeaderTitle((prev) => (prev === matchedTitle ? prev : matchedTitle));
@@ -537,16 +638,37 @@ export const MiniMap = () => {
 
       const { maxScroll: scrollableDist, viewportHeight: winHeight } = getEffectiveScrollMetrics();
       const targetScroll = fraction * scrollableDist;
+      pendingScrubTargetRef.current = targetScroll;
 
-      window.scrollTo({
-        top: targetScroll,
-        behavior: 'auto',
-      });
+      // Coalesce window.scrollTo into requestAnimationFrame so multiple touch samples per frame
+      // never mutate scroll position mid-event-dispatch on iOS Safari
+      if (scrubScrollRafRef.current === null) {
+        scrubScrollRafRef.current = requestAnimationFrame(() => {
+          scrubScrollRafRef.current = null;
+          if (pendingScrubTargetRef.current !== null) {
+            const top = pendingScrubTargetRef.current;
+            pendingScrubTargetRef.current = null;
+            window.scrollTo({
+              top,
+              behavior: 'auto',
+            });
+          }
+        });
+      }
 
       // Find nearest header and provide tactile ratchet feedback when crossing chapters
-      const nearestMarker = geometry.markerPositions
-        .filter((m) => m.offsetTop <= targetScroll + winHeight * 0.3)
-        .pop();
+      const markers = geometry.markerPositions;
+      const triggerY = targetScroll + winHeight * 0.3;
+      let nearestMarker: MarkerPosition | undefined;
+      for (let i = markers.length - 1; i >= 0; i--) {
+        if (markers[i].offsetTop <= triggerY) {
+          nearestMarker = markers[i];
+          break;
+        }
+      }
+      if (!nearestMarker && markers.length > 0) {
+        nearestMarker = markers[0];
+      }
 
       if (nearestMarker && nearestMarker.title !== lastHapticTitleRef.current) {
         lastHapticTitleRef.current = nearestMarker.title;
@@ -558,6 +680,19 @@ export const MiniMap = () => {
   );
 
   const handleMobileScrubEnd = useCallback(() => {
+    if (scrubScrollRafRef.current !== null) {
+      cancelAnimationFrame(scrubScrollRafRef.current);
+      scrubScrollRafRef.current = null;
+    }
+    if (pendingScrubTargetRef.current !== null) {
+      const top = pendingScrubTargetRef.current;
+      pendingScrubTargetRef.current = null;
+      window.scrollTo({
+        top,
+        behavior: 'auto',
+      });
+    }
+
     setIsDragging(false);
     useUiStore.getState().setIsMobileScrubbing(false);
     lastHapticTitleRef.current = null;
