@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { getEffectiveScrollMetrics } from './useScrollLock';
+import { useAppStore } from '../store/useAppStore';
 
 export interface UseReadingProgressReturn {
   percent: number;
@@ -11,28 +13,31 @@ export interface UseReadingProgressReturn {
  * Хук отслеживания прогресса чтения путеводителя.
  * - Привязывается к текущей поездке (tripCode) и сохраняет прогресс в localStorage: reading_pos_${tripCode}.
  * - Слушает скролл окна (passive) с RAF-троттлингом и ResizeObserver.
- * - Игнорирует временные сбросы scrollY при открытии мобильных шторок (класс mobile-modal-open).
- * - Сохранение с debounce 1000 мс (записывается только позиция спокойного чтения, а не прокрутка).
+ * - Корректно читает метрики скролла при блокировке body (useScrollLock / mobile-modal-open).
+ * - Сохранение с debounce 200 мс + мгновенный flush по pointerdown / scroll-lock / смене путеводителя.
  * - Проценты < 5 не сохраняются (вводная карточка/шапка), а при завершении (>= 95%) сохранённая позиция очищается.
  * - Предоставляет стабильную функцию resume() для плавного скролла к сохранённой позиции.
  */
 export function useReadingProgress(tripCode: string | null): UseReadingProgressReturn {
+  const readingFontSize = useAppStore((s) => s.readingFontSize);
   const [percent, setPercent] = useState<number>(0);
   const [savedPercent, setSavedPercent] = useState<number>(0);
   const [hasResumed, setHasResumed] = useState<boolean>(false);
 
   const savedPercentRef = useRef<number>(0);
+  const pendingSavePercentRef = useRef<number | null>(null);
   const isCompletedRef = useRef<boolean>(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Считывание сохранённого прогресса при смене tripCode
+  // Считывание сохранённого прогресса и сброс текущего процента при смене tripCode
   useEffect(() => {
     if (timeoutRef.current) {
       clearTimeout(timeoutRef.current);
       timeoutRef.current = null;
     }
-
+    pendingSavePercentRef.current = null;
     isCompletedRef.current = false;
+    setPercent(0);
 
     if (!tripCode) {
       setSavedPercent(0);
@@ -69,31 +74,44 @@ export function useReadingProgress(tripCode: string | null): UseReadingProgressR
   useEffect(() => {
     let rafId: number | null = null;
 
-    const calculateProgress = () => {
-      // 1. Игнорируем временный сброс scrollY в 0 при открытии мобильных шторок
-      if (typeof document !== 'undefined' && document.body.classList.contains('mobile-modal-open')) {
-        rafId = null;
-        return;
+    const persistPercent = (val: number) => {
+      if (!tripCode || isCompletedRef.current || val < 5 || val > 94) return;
+      const key = `reading_pos_${tripCode}`;
+      try {
+        localStorage.setItem(key, String(val));
+        savedPercentRef.current = val;
+        setSavedPercent(val);
+      } catch {
+        // Игнорируем квоты localStorage
       }
+    };
 
-      const docHeight = Math.max(
-        document.documentElement.scrollHeight,
-        document.body.scrollHeight
-      );
-      const innerHeight = window.innerHeight || document.documentElement.clientHeight || 0;
-      const maxScroll = docHeight - innerHeight;
-      const scrollY = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
+    const flushPendingSave = () => {
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
+      }
+      if (pendingSavePercentRef.current !== null) {
+        const toSave = pendingSavePercentRef.current;
+        pendingSavePercentRef.current = null;
+        persistPercent(toSave);
+      }
+    };
+
+    const calculateProgress = () => {
+      rafId = null;
+
+      const { scrollTop, maxScroll, fraction } = getEffectiveScrollMetrics();
 
       // Если контент еще не развернут в DOM, не перезаписываем сохранённую позицию
       if (maxScroll <= 0) {
-        rafId = null;
+        if (scrollTop <= 0) {
+          setPercent(0);
+        }
         return;
       }
 
-      const rawPercent = (scrollY / maxScroll) * 100;
-      const clamped = Math.min(100, Math.max(0, rawPercent));
-      const rounded = Math.round(clamped);
-
+      const rounded = Math.round(fraction * 100);
       setPercent(rounded);
 
       // Сброс флага перехода при возврате к началу (< 5%)
@@ -101,12 +119,9 @@ export function useReadingProgress(tripCode: string | null): UseReadingProgressR
         setHasResumed(false);
       }
 
-      // Управление сохранением прогресса с чистым debounce (1000 мс)
       if (tripCode) {
         const key = `reading_pos_${tripCode}`;
 
-        // При любом скролле сбрасываем предыдущий запланированный таймер сохранения,
-        // чтобы не сохранять промежуточные значения при прокрутке
         if (timeoutRef.current) {
           clearTimeout(timeoutRef.current);
           timeoutRef.current = null;
@@ -115,6 +130,7 @@ export function useReadingProgress(tripCode: string | null): UseReadingProgressR
         if (rounded >= 95) {
           // Путеводитель прочитан до конца: очищаем сохранённую позицию и фиксируем завершение
           isCompletedRef.current = true;
+          pendingSavePercentRef.current = null;
           try {
             localStorage.removeItem(key);
             savedPercentRef.current = 0;
@@ -123,27 +139,24 @@ export function useReadingProgress(tripCode: string | null): UseReadingProgressR
             // Игнорируем
           }
         } else if (rounded < 5) {
-          // Читатель вернулся в шапку: сбрасываем флаг завершения для повторного чтения,
-          // но не сохраняем позицию 0..4%
+          // Читатель вернулся в шапку: отменяем отложенное сохранение промежуточных кадров
+          // при плавном скролле наверх, чтобы не затереть сохранённую позицию
+          pendingSavePercentRef.current = null;
           if (rounded === 0) {
             isCompletedRef.current = false;
           }
         } else if (!isCompletedRef.current) {
-          // Диапазон 5%..94%: сохраняем только если пользователь остановился и читает >= 1 сек
+          pendingSavePercentRef.current = rounded;
           timeoutRef.current = setTimeout(() => {
-            if (isCompletedRef.current) return;
-            try {
-              localStorage.setItem(key, String(rounded));
-              savedPercentRef.current = rounded;
-              setSavedPercent(rounded);
-            } catch {
-              // Игнорируем квоты localStorage
+            timeoutRef.current = null;
+            if (pendingSavePercentRef.current !== null) {
+              const val = pendingSavePercentRef.current;
+              pendingSavePercentRef.current = null;
+              persistPercent(val);
             }
-          }, 1000);
+          }, 200);
         }
       }
-
-      rafId = null;
     };
 
     const handleScroll = () => {
@@ -152,44 +165,60 @@ export function useReadingProgress(tripCode: string | null): UseReadingProgressR
       }
     };
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingSave();
+      }
+    };
+
     // Первичный расчет
     calculateProgress();
 
     window.addEventListener('scroll', handleScroll, { passive: true });
-    window.addEventListener('resize', handleScroll);
-    window.addEventListener('orientationchange', handleScroll);
+    window.addEventListener('resize', handleScroll, { passive: true });
+    window.addEventListener('orientationchange', handleScroll, { passive: true });
+    window.addEventListener('nomadic:scroll-unlocked', handleScroll);
+    window.addEventListener('nomadic:scroll-locked', flushPendingSave);
+    window.addEventListener('pointerdown', flushPendingSave, { passive: true });
+    window.addEventListener('pagehide', flushPendingSave);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
-    // Отслеживание динамического изменения высоты документа (загрузка Markdown/картинок)
+    // Отслеживание динамического изменения высоты документа (загрузка Markdown/картинок/шрифтов)
     const resizeObserver = new ResizeObserver(() => handleScroll());
     if (document.documentElement) {
       resizeObserver.observe(document.documentElement);
+    }
+    if (document.body) {
+      resizeObserver.observe(document.body);
+    }
+    const markdownEl = document.querySelector('.markdown-body');
+    if (markdownEl) {
+      resizeObserver.observe(markdownEl);
     }
 
     return () => {
       if (rafId !== null) {
         cancelAnimationFrame(rafId);
       }
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
+      flushPendingSave();
       window.removeEventListener('scroll', handleScroll);
       window.removeEventListener('resize', handleScroll);
       window.removeEventListener('orientationchange', handleScroll);
+      window.removeEventListener('nomadic:scroll-unlocked', handleScroll);
+      window.removeEventListener('nomadic:scroll-locked', flushPendingSave);
+      window.removeEventListener('pointerdown', flushPendingSave);
+      window.removeEventListener('pagehide', flushPendingSave);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       resizeObserver.disconnect();
     };
-  }, [tripCode]);
+  }, [tripCode, readingFontSize]);
 
   // Плавный скролл к сохранённой позиции (стабильный колбэк без лишних пересозданий)
   const resume = useCallback(() => {
     const target = savedPercentRef.current;
     if (target < 5) return;
 
-    const docHeight = Math.max(
-      document.documentElement.scrollHeight,
-      document.body.scrollHeight
-    );
-    const innerHeight = window.innerHeight || document.documentElement.clientHeight || 0;
-    const maxScroll = docHeight - innerHeight;
+    const { maxScroll } = getEffectiveScrollMetrics();
 
     if (maxScroll > 0) {
       const top = Math.round((target / 100) * maxScroll);

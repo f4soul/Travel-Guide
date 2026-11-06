@@ -53,6 +53,7 @@ import { UserNamePromptModal } from './components/modals/UserNamePromptModal';
 import { useMobileGestures } from './hooks/useMobileGestures';
 import { useIsDesktop } from './hooks/useIsDesktop';
 import { useLayoutScrollAnchor } from './hooks/useLayoutScrollAnchor';
+import { resetScrollLockPosition } from './hooks/useScrollLock';
 
 import { motion, AnimatePresence } from 'framer-motion';
 import { backdropFade, bannerTop, screenOverlay, panelSectionFade } from './lib/motionPresets';
@@ -245,6 +246,17 @@ function App() {
       setGuideLoadError(false);
     }
   }
+
+  // При любой смене активного путеводителя (из библиотеки, модалки PIN, создания поездки или кросс-девайс синка)
+  // гарантированно сбрасываем скролл документа и сохранённую позицию useScrollLock в начало (0px)
+  const prevScrollTripCodeRef = useRef<string | null>(tripCode);
+  useEffect(() => {
+    if (prevScrollTripCodeRef.current !== tripCode) {
+      prevScrollTripCodeRef.current = tripCode;
+      resetScrollLockPosition();
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }, [tripCode]);
 
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);

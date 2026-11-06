@@ -1,8 +1,10 @@
 import React, { useEffect, useLayoutEffect, useState, useRef, useCallback, memo, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useAppStore } from '../../store/useAppStore';
 import { useUiStore, HeaderItem } from '../../store/useUiStore';
 import { useDataStore } from '../../store/useDataStore';
 import { useMinimapMode } from '../../hooks/useIsDesktop';
+import { getEffectiveScrollMetrics } from '../../hooks/useScrollLock';
 import { vibrate } from '../../lib/haptics';
 import { scrollToAndHighlight } from '../../lib/scroll';
 import { ArrowUpDown } from 'lucide-react';
@@ -282,6 +284,8 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
 });
 
 export const MiniMap = () => {
+  const tripCode = useAppStore((s) => s.tripCode);
+  const readingFontSize = useAppStore((s) => s.readingFontSize);
   const headers = useUiStore((s) => s.headers);
   const activePanel = useUiStore((s) => s.activePanel);
   const setMinimapRightOffset = useUiStore((s) => s.setMinimapRightOffset);
@@ -310,14 +314,28 @@ export const MiniMap = () => {
   const isDraggingRef = useRef<boolean>(false);
   const dragCooldownTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Мгновенный сброс индикатора при переключении активного путеводителя
+  useEffect(() => {
+    setProgressFraction(0);
+    setActiveHeaderTitle(null);
+    setIsScrolledVisible(false);
+    setHoveredHeader(null);
+    if (hideTimeoutRef.current) {
+      clearTimeout(hideTimeoutRef.current);
+      hideTimeoutRef.current = null;
+    }
+  }, [tripCode]);
+
   /**
    * Recalculates document dimensions and caches absolute positions of headers.
-   * Triggered on resize, content updates, font loads - NEVER on every scroll event.
+   * Triggered on resize, content updates, font loads, and scroll unlock - NEVER on every scroll event.
    */
   const recalculateGeometry = useCallback(() => {
-    const docHeight = document.documentElement.scrollHeight;
-    const winHeight = window.innerHeight;
-    const currentScrollTop = window.scrollY;
+    const {
+      docHeight,
+      viewportHeight: winHeight,
+      scrollTop: currentScrollTop,
+    } = getEffectiveScrollMetrics();
 
     if (docHeight <= 0) return;
 
@@ -370,7 +388,7 @@ export const MiniMap = () => {
         setMinimapRightOffset(24);
       }
     }
-  }, [headers, setMinimapRightOffset, minimapMode]);
+  }, [headers, setMinimapRightOffset, minimapMode, tripCode, readingFontSize]);
 
   // Offset recalculation when side panels toggle push layout
   useEffect(() => {
@@ -380,7 +398,7 @@ export const MiniMap = () => {
     return () => cancelAnimationFrame(rafId);
   }, [activePanel, recalculateGeometry]);
 
-  // Multi-trigger geometry observation (Headers, RAF, ResizeObserver, Fonts, Orientation)
+  // Multi-trigger geometry observation (Headers, RAF, ResizeObserver, Fonts, Orientation, Scroll Unlock)
   useLayoutEffect(() => {
     let rafId: number | null = null;
 
@@ -396,6 +414,7 @@ export const MiniMap = () => {
 
     const resizeObserver = new ResizeObserver(() => scheduleRecalculate());
     resizeObserver.observe(document.documentElement);
+    if (document.body) resizeObserver.observe(document.body);
 
     const mainEl = document.querySelector('main');
     if (mainEl) resizeObserver.observe(mainEl);
@@ -405,6 +424,7 @@ export const MiniMap = () => {
 
     window.addEventListener('resize', scheduleRecalculate);
     window.addEventListener('orientationchange', scheduleRecalculate);
+    window.addEventListener('nomadic:scroll-unlocked', scheduleRecalculate);
 
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(scheduleRecalculate);
@@ -415,38 +435,44 @@ export const MiniMap = () => {
       resizeObserver.disconnect();
       window.removeEventListener('resize', scheduleRecalculate);
       window.removeEventListener('orientationchange', scheduleRecalculate);
+      window.removeEventListener('nomadic:scroll-unlocked', scheduleRecalculate);
     };
   }, [recalculateGeometry]);
 
-  // 120Hz-optimized scroll handler: rAF-throttled, zero layout reflows, direct DOM transform on desktop rail
+  // 120Hz-optimized scroll handler: rAF-throttled, unified scroll metrics with ReadingProgress & useReadingProgress
   useEffect(() => {
     let rafId: number | null = null;
 
     const computeScrollState = (fromUserScroll: boolean) => {
       rafId = null;
-      if (typeof document !== 'undefined' && document.body.classList.contains('mobile-modal-open')) {
-        return;
-      }
 
       // CRITICAL: Prevent feedback loop while dragging or immediately after release
       if (isDraggingRef.current) return;
 
-      const currentScroll = window.scrollY;
-      const docHeight = geometry.documentHeight > 0 ? geometry.documentHeight : document.documentElement.scrollHeight;
-      const winHeight = geometry.viewportHeight > 0 ? geometry.viewportHeight : window.innerHeight;
-      const scrollableDist = Math.max(1, docHeight - winHeight);
-      const fraction = Math.min(1, Math.max(0, currentScroll / scrollableDist));
+      const {
+        scrollTop: currentScroll,
+        docHeight,
+        viewportHeight: winHeight,
+        fraction,
+        isLocked,
+      } = getEffectiveScrollMetrics();
+
+      if (isLocked && fromUserScroll) {
+        return;
+      }
 
       if (minimapMode === 'desktop-rail') {
         if (viewportIndicatorRef.current && docHeight > 0) {
           const hPct = Math.min(100, Math.max(5, (winHeight / docHeight) * 100));
-          const tPct = Math.min(100 - hPct, Math.max(0, (currentScroll / docHeight) * 100));
+          const tPct = fraction * (100 - hPct);
           viewportIndicatorRef.current.style.transform = `translateY(${tPct}%) scaleY(${hPct / 100})`;
         }
         return;
       }
 
-      setProgressFraction((prev) => (Math.abs(prev - fraction) < 0.0015 ? prev : fraction));
+      setProgressFraction((prev) =>
+        !fromUserScroll || Math.abs(prev - fraction) >= 0.0015 ? fraction : prev
+      );
 
       // Binary/reverse scan from cached markerPositions
       const markers = geometry.markerPositions;
@@ -479,15 +505,22 @@ export const MiniMap = () => {
       }
     };
 
+    const handleScrollUnlocked = () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => computeScrollState(false));
+    };
+
     window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('nomadic:scroll-unlocked', handleScrollUnlocked);
     computeScrollState(false); // Initial computation without showing pill
 
     return () => {
       window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('nomadic:scroll-unlocked', handleScrollUnlocked);
       if (rafId !== null) cancelAnimationFrame(rafId);
       if (hideTimeoutRef.current) clearTimeout(hideTimeoutRef.current);
     };
-  }, [geometry.documentHeight, geometry.viewportHeight, geometry.markerPositions, minimapMode]);
+  }, [geometry.documentHeight, geometry.viewportHeight, geometry.markerPositions, minimapMode, tripCode]);
 
   // Mobile Scrubber callbacks
   const handleMobileScrubStart = useCallback(() => {
@@ -502,9 +535,7 @@ export const MiniMap = () => {
     (fraction: number) => {
       setProgressFraction(fraction);
 
-      const docHeight = document.documentElement.scrollHeight;
-      const winHeight = window.innerHeight;
-      const scrollableDist = Math.max(0, docHeight - winHeight);
+      const { maxScroll: scrollableDist, viewportHeight: winHeight } = getEffectiveScrollMetrics();
       const targetScroll = fraction * scrollableDist;
 
       window.scrollTo({

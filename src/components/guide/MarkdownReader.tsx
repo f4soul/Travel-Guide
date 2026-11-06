@@ -19,7 +19,7 @@ import { GuideEditorModal } from '../modals/GuideEditorModal';
 import { useUiStore, HeaderItem } from '../../store/useUiStore';
 import { useDataStore } from '../../store/useDataStore';
 import { useAppStore } from '../../store/useAppStore';
-import { useScrollLock } from '../../hooks/useScrollLock';
+import { useScrollLock, getEffectiveScrollMetrics } from '../../hooks/useScrollLock';
 import { copyToClipboard, showToast } from '../../lib/toast';
 import { popoverTop, headerBadgeToast } from '../../lib/motionPresets';
 
@@ -1021,7 +1021,7 @@ export const MarkdownReader = React.memo(({ content }: MarkdownReaderProps) => {
     // Cache absolute document offsets so scroll frames never trigger layout reflow via getBoundingClientRect()
     let cachedOffsets: { id: string; top: number }[] = [];
     const measureHeaderOffsets = () => {
-      const scrollY = window.scrollY;
+      const { scrollTop: scrollY } = getEffectiveScrollMetrics();
       cachedOffsets = headers.map((el) => ({
         id: el.id,
         top: el.getBoundingClientRect().top + scrollY,
@@ -1034,7 +1034,8 @@ export const MarkdownReader = React.memo(({ content }: MarkdownReaderProps) => {
     const evaluateActiveSection = () => {
       rafId = null;
       if (cachedOffsets.length === 0) return;
-      const threshold = window.scrollY + 120; // sticky header + padding
+      const { scrollTop } = getEffectiveScrollMetrics();
+      const threshold = scrollTop + 120; // sticky header + padding
       let currentActiveId = cachedOffsets[0].id;
 
       // Binary search over sorted cachedOffsets (O(log N) instead of 190 DOM reflows)
@@ -1073,11 +1074,13 @@ export const MarkdownReader = React.memo(({ content }: MarkdownReaderProps) => {
 
     window.addEventListener('scroll', handleScroll, { passive: true });
     window.addEventListener('resize', handleResize, { passive: true });
+    window.addEventListener('nomadic:scroll-unlocked', handleResize);
     evaluateActiveSection();
 
     return () => {
       window.removeEventListener('scroll', handleScroll);
       window.removeEventListener('resize', handleResize);
+      window.removeEventListener('nomadic:scroll-unlocked', handleResize);
       if (ro) ro.disconnect();
       if (rafId !== null) cancelAnimationFrame(rafId);
     };

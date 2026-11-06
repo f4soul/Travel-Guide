@@ -1,32 +1,30 @@
 import { useEffect, useRef } from 'react';
+import { useAppStore } from '../../store/useAppStore';
+import { useUiStore } from '../../store/useUiStore';
+import { getEffectiveScrollMetrics } from '../../hooks/useScrollLock';
 
 export const ReadingProgress = () => {
   const barRef = useRef<HTMLDivElement>(null);
+  const tripCode = useAppStore((s) => s.tripCode);
+  const readingFontSize = useAppStore((s) => s.readingFontSize);
+  const headers = useUiStore((s) => s.headers);
+
+  // Мгновенный сброс полосы при смене активного путеводителя
+  useEffect(() => {
+    if (barRef.current) {
+      barRef.current.style.transform = 'scaleX(0)';
+    }
+  }, [tripCode]);
 
   useEffect(() => {
     let rafId: number | null = null;
-    let cachedMaxScroll = 0;
-
-    const updateMaxScroll = () => {
-      cachedMaxScroll = Math.max(
-        0,
-        document.documentElement.scrollHeight - window.innerHeight
-      );
-    };
 
     const updateBar = () => {
       rafId = null;
       const bar = barRef.current;
       if (!bar) return;
-      if (cachedMaxScroll <= 0) {
-        updateMaxScroll();
-      }
-      const scrollTop = window.scrollY;
-      const ratio =
-        cachedMaxScroll > 0
-          ? Math.min(1, Math.max(0, scrollTop / cachedMaxScroll))
-          : 0;
-      bar.style.transform = `scaleX(${ratio})`;
+      const { fraction } = getEffectiveScrollMetrics();
+      bar.style.transform = `scaleX(${fraction})`;
     };
 
     const scheduleUpdate = () => {
@@ -35,31 +33,31 @@ export const ReadingProgress = () => {
       }
     };
 
-    const handleResize = () => {
-      updateMaxScroll();
-      scheduleUpdate();
-    };
-
-    updateMaxScroll();
     updateBar();
 
     window.addEventListener('scroll', scheduleUpdate, { passive: true });
-    window.addEventListener('resize', handleResize, { passive: true });
+    window.addEventListener('resize', scheduleUpdate, { passive: true });
+    window.addEventListener('orientationchange', scheduleUpdate, { passive: true });
+    window.addEventListener('nomadic:scroll-unlocked', scheduleUpdate);
 
-    const markdownEl = document.querySelector('.markdown-body');
     let ro: ResizeObserver | null = null;
-    if (markdownEl && typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(handleResize);
-      ro.observe(markdownEl);
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(scheduleUpdate);
+      if (document.documentElement) ro.observe(document.documentElement);
+      if (document.body) ro.observe(document.body);
+      const markdownEl = document.querySelector('.markdown-body');
+      if (markdownEl) ro.observe(markdownEl);
     }
 
     return () => {
       window.removeEventListener('scroll', scheduleUpdate);
-      window.removeEventListener('resize', handleResize);
+      window.removeEventListener('resize', scheduleUpdate);
+      window.removeEventListener('orientationchange', scheduleUpdate);
+      window.removeEventListener('nomadic:scroll-unlocked', scheduleUpdate);
       if (ro) ro.disconnect();
       if (rafId !== null) cancelAnimationFrame(rafId);
     };
-  }, []);
+  }, [tripCode, readingFontSize, headers]);
 
   return (
     <div className="reading-progress">
@@ -71,3 +69,4 @@ export const ReadingProgress = () => {
     </div>
   );
 };
+
