@@ -155,6 +155,8 @@ export function getFriendlyAuthErrorMessage(
       return 'Слишком много попыток. Подождите пару минут и попробуйте снова.';
     case 'auth/network-request-failed':
       return 'Ошибка сети. Проверьте подключение к интернету.';
+    case 'auth/argument-error':
+      return 'Ошибка параметров авторизации. Пожалуйста, попробуйте войти снова.';
     default: {
       const msg = (err?.message || '').toLowerCase();
       if (msg.includes('database is closing') || msg.includes('closing/hidden')) {

@@ -1,9 +1,5 @@
 import { FirebaseOptions, initializeApp } from 'firebase/app';
 import {
-  initializeAuth,
-  indexedDBLocalPersistence,
-  browserLocalPersistence,
-  inMemoryPersistence,
   getAuth,
   signInAnonymously,
   GoogleAuthProvider,
@@ -48,13 +44,7 @@ const db = initializeFirestore(app, {
   })
 }, import.meta.env.VITE_FIREBASE_DATABASE_ID || defaultFirebaseConfig.firestoreDatabaseId);
 
-// Initialize Auth with multi-layer persistence (IndexedDB -> LocalStorage -> Memory)
-// Prevents Safari/iPadOS "Database is closing/hidden" popup disconnect failures
-const auth = typeof window !== 'undefined'
-  ? initializeAuth(app, {
-      persistence: [indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence],
-    })
-  : getAuth(app);
+const auth = getAuth(app);
 
 // Optional App Check initialization (reCAPTCHA Enterprise)
 const recaptchaSiteKey = import.meta.env.VITE_RECAPTCHA_ENTERPRISE_SITE_KEY;
