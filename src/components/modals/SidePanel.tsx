@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
   ChevronLeft,
@@ -9,9 +9,12 @@ import {
   Bookmark,
   MessageSquare,
   Map as MapIcon,
+  MapPin,
   CloudSun,
   Maximize2,
   Minimize2,
+  ChevronsUpDown,
+  ChevronsDownUp,
   type LucideIcon,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -22,6 +25,8 @@ import { useDataStore } from '../../store/useDataStore';
 import { useIsDesktop } from '../../hooks/useIsDesktop';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import { vibrate } from '../../lib/haptics';
+import { scrollToAndHighlight } from '../../lib/scroll';
+import { resolveNoteSection } from '../../lib/sectionMatcher';
 
 interface SidePanelProps {
   title: string;
@@ -54,14 +59,69 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
   const notesSortOrder = useUiStore((s) => s.notesSortOrder);
   const setNotesSortOrder = useUiStore((s) => s.setNotesSortOrder);
   const notesSectionsCount = useUiStore((s) => s.notesSectionsCount);
+  const headers = useUiStore((s) => s.headers);
+  const tocFilterQuery = useUiStore((s) => s.tocFilterQuery);
+  const setTocFilterQuery = useUiStore((s) => s.setTocFilterQuery);
+  const tocAreAllExpanded = useUiStore((s) => s.tocAreAllExpanded);
+  const tocExpandableCount = useUiStore((s) => s.tocExpandableCount);
+  const tocToggleAll = useUiStore((s) => s.tocToggleAll);
+  const searchQuery = useUiStore((s) => s.searchQuery);
+  const setSearchQuery = useUiStore((s) => s.setSearchQuery);
   const isMapExpanded = useUiStore((s) => s.isMapExpanded);
   const toggleMapExpanded = useUiStore((s) => s.toggleMapExpanded);
   const bookmarksCount = useDataStore((s) => s.bookmarks.length);
   const mapLocationsCount = useDataStore((s) => s.notes.filter((n) => Boolean(n.location)).length);
   const isOpen = activePanel !== null;
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
+  const [openSessionId, setOpenSessionId] = useState(0);
+  if (isOpen !== prevIsOpen) {
+    setPrevIsOpen(isOpen);
+    if (isOpen) {
+      setOpenSessionId((s) => s + 1);
+    }
+  }
   const isDesktop = useIsDesktop();
   const panelRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const justOpenedRef = useRef<boolean>(false);
+
+  const threadResolution = useMemo(() => {
+    if (!activeNoteSection) return null;
+    return resolveNoteSection(
+      {
+        sectionId: activeNoteSection.id,
+        title: activeNoteSection.title,
+        parentTitle: activeNoteSection.parentTitle,
+      },
+      headers
+    );
+  }, [activeNoteSection, headers]);
+
+  const threadBreadcrumb = activeNoteSection?.breadcrumb || threadResolution?.breadcrumb;
+  const isThreadOrphan = threadResolution?.isOrphan || false;
+  const resolvedThreadSectionId = threadResolution?.resolvedId || activeNoteSection?.id;
+
+  const handleNavigateToThreadSection = () => {
+    if (!resolvedThreadSectionId) return;
+    vibrate(8);
+    if (!isDesktop) {
+      closePanel();
+      setTimeout(() => {
+        scrollToAndHighlight(resolvedThreadSectionId, 100);
+      }, 250);
+    } else {
+      scrollToAndHighlight(resolvedThreadSectionId, 100);
+    }
+  };
+
+  useEffect(() => {
+    if (activePanel === 'search') {
+      const timer = setTimeout(() => {
+        searchInputRef.current?.focus();
+      }, 100);
+      return () => clearTimeout(timer);
+    }
+  }, [activePanel]);
 
   // Keep last active content, title & panel key during closing animation to prevent blank screen or title jump
   const lastChildrenRef = useRef<React.ReactNode>(children);
@@ -389,17 +449,114 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
           )}
 
           <div
-            className={`flex items-center justify-between px-4 md:px-5 border-b border-[var(--border-color)] bg-[var(--bg-color)] shrink-0 ${
+            className={`flex items-center justify-between px-3.5 sm:px-4 border-b border-[var(--border-color)]/70 bg-[var(--bg-color)] shrink-0 ${
               isMap
                 ? 'pt-[env(safe-area-inset-top,0px)] h-[calc(var(--header-height)+env(safe-area-inset-top,0px))] md:pt-0 md:h-[56px] rounded-none'
-                : 'py-1.5 md:h-[56px] md:py-0'
+                : 'py-2 md:h-[56px] md:py-0'
             }`}
           >
-            <div className="flex items-center min-w-0 flex-1 mr-2 overflow-hidden">
-              <AnimatePresence mode="wait" initial={false}>
-                {isDesktop && currentPanelKey === 'notes' && !activeNoteSection ? (
+            <div className="flex items-center min-w-0 flex-1 mr-2 py-1 overflow-x-hidden">
+              <AnimatePresence key={openSessionId} mode="wait" initial={false}>
+                {currentPanelKey === 'toc' ? (
+                  /* Unified Command Header: TOC Filter + Expand/Collapse All */
                   <motion.div
-                    key="notes-desktop-tabs"
+                    key="toc-unified-header"
+                    {...panelSectionFade}
+                    className="flex items-center gap-2 w-full min-w-0"
+                  >
+                    <div className="relative flex-1 min-w-0">
+                      <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none opacity-75" />
+                      <input
+                        type="search"
+                        enterKeyHint="search"
+                        autoComplete="off"
+                        autoCapitalize="none"
+                        spellCheck="false"
+                        value={tocFilterQuery}
+                        onChange={(e) => setTocFilterQuery(e.target.value)}
+                        placeholder="Оглавление: главы и места…"
+                        className="w-full h-9 pl-9 pr-8 bg-[var(--surface-color)] border border-[var(--border-color)] focus:border-[var(--accent-color)] rounded-xl text-[13px] text-[var(--text-color)] placeholder:text-[var(--text-muted)] focus:outline-none transition-colors"
+                      />
+                      {tocFilterQuery && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            vibrate(8);
+                            setTocFilterQuery('');
+                          }}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[var(--text-muted)] hover:text-[var(--text-color)] bg-transparent border-none cursor-pointer flex items-center justify-center rounded-full transition-colors"
+                          aria-label="Очистить фильтр"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    {tocExpandableCount > 1 && !tocFilterQuery.trim() && tocToggleAll && (
+                      <button
+                        type="button"
+                        onClick={tocToggleAll}
+                        title={tocAreAllExpanded ? 'Свернуть все главы' : 'Развернуть все главы'}
+                        aria-label={tocAreAllExpanded ? 'Свернуть все главы' : 'Развернуть все главы'}
+                        className="w-9 h-9 rounded-xl bg-[var(--surface-color)] border border-[var(--border-color)] hover:border-[var(--border-hover)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-color)] active:scale-95 transition-all cursor-pointer shrink-0"
+                      >
+                        {tocAreAllExpanded ? (
+                          <ChevronsDownUp className="w-4 h-4 text-[var(--accent-color)]" />
+                        ) : (
+                          <ChevronsUpDown className="w-4 h-4" />
+                        )}
+                      </button>
+                    )}
+                  </motion.div>
+                ) : currentPanelKey === 'search' ? (
+                  /* Unified Command Header: Guide Full-Text Search */
+                  <motion.div
+                    key="search-unified-header"
+                    {...panelSectionFade}
+                    className="flex items-center gap-2 w-full min-w-0"
+                  >
+                    <div className="relative flex-1 min-w-0">
+                      <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none opacity-75" />
+                      <input
+                        ref={searchInputRef}
+                        type="search"
+                        enterKeyHint="search"
+                        autoComplete="off"
+                        autoCapitalize="none"
+                        spellCheck="false"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        onFocus={() => {
+                          if (!isDesktop && typeof window !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent)) {
+                            setTimeout(() => {
+                              window.scrollTo(0, 0);
+                              document.body.scrollTop = 0;
+                            }, 50);
+                          }
+                        }}
+                        placeholder="Поиск по путеводителю…"
+                        className="w-full h-9 pl-9 pr-8 bg-[var(--surface-color)] border border-[var(--border-color)] focus:border-[var(--accent-color)] rounded-xl text-[13px] text-[var(--text-color)] placeholder:text-[var(--text-muted)] focus:outline-none transition-colors"
+                      />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            vibrate(8);
+                            setSearchQuery('');
+                          }}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[var(--text-muted)] hover:text-[var(--text-color)] bg-transparent border-none cursor-pointer flex items-center justify-center rounded-full transition-colors"
+                          title="Очистить поиск"
+                          aria-label="Очистить поиск"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </motion.div>
+                ) : currentPanelKey === 'notes' && !activeNoteSection ? (
+                  /* Unified Command Header: Notes List Switcher (Mobile & Desktop) */
+                  <motion.div
+                    key="notes-list-unified-header"
                     {...panelSectionFade}
                     className="flex items-center justify-between w-full min-w-0"
                   >
@@ -418,49 +575,49 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
                       {pluralizeRu(notesSectionsCount, 'раздел', 'раздела', 'разделов')}
                     </span>
                   </motion.div>
-                ) : currentPanelKey === 'notes' ? (
-                  /* Notes Header (Mobile and Desktop Thread): Stable persistent label with smooth chevron reveal */
+                ) : currentPanelKey === 'notes' && activeNoteSection ? (
+                  /* Unified Command Header: Notes Thread (Back + Chapter Title + Jump to Guide) */
                   <motion.div
-                    key="notes-header"
+                    key={`notes-thread-header-${activeNoteSection.id}`}
                     {...panelSectionFade}
-                    className="flex items-center justify-between w-full min-w-0"
+                    className="flex items-center justify-between gap-2 w-full min-w-0"
                   >
                     <button
                       type="button"
-                      onClick={activeNoteSection ? () => { vibrate(10); openNotesList(); } : undefined}
-                      disabled={!activeNoteSection}
-                      className={`flex items-center gap-2 bg-transparent border-none p-0 text-left transition-colors duration-200 min-w-0 ${
-                        activeNoteSection
-                          ? 'cursor-pointer text-[var(--accent-color)] hover:opacity-80 active:opacity-70'
-                          : 'cursor-default text-[var(--text-color)] pointer-events-none'
-                      }`}
-                      title={activeNoteSection ? 'Вернуться к списку заметок' : undefined}
+                      onClick={() => {
+                        vibrate(10);
+                        openNotesList();
+                      }}
+                      className="flex items-center gap-2 bg-transparent border-none p-0 text-left cursor-pointer hover:opacity-85 active:opacity-75 transition-opacity min-w-0 flex-1"
+                      title="Вернуться к списку заметок"
                     >
-                      {activeNoteSection ? (
-                        <span className="w-7 h-7 rounded-lg bg-[var(--highlight-bg)] border border-[var(--accent-color)]/25 flex items-center justify-center shrink-0 text-[var(--accent-color)]">
-                          <ChevronLeft className="w-4 h-4 stroke-[2.4]" />
-                        </span>
-                      ) : (
-                        <span
-                          aria-hidden
-                          className="w-7 h-7 rounded-lg bg-[var(--highlight-bg)] border border-[var(--accent-color)]/20 flex items-center justify-center shrink-0 text-[var(--accent-color)]"
-                        >
-                          <MessageSquare className="w-3.5 h-3.5 stroke-[2.2]" />
-                        </span>
-                      )}
-                      <h2 className="text-base md:text-[15px] font-bold tracking-tight m-0 leading-none truncate flex items-center gap-2">
-                        <span>Заметки</span>
-                      </h2>
+                      <span className="w-8 h-8 rounded-xl bg-[var(--surface-color)] border border-[var(--border-color)] flex items-center justify-center shrink-0 text-[var(--accent-color)]">
+                        <ChevronLeft className="w-4 h-4 stroke-[2.4]" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] font-semibold leading-none truncate">
+                          {threadBreadcrumb || 'Заметки к главе'}
+                        </div>
+                        <div className="text-[13px] font-bold text-[var(--text-color)] truncate mt-0.5 leading-tight">
+                          {activeNoteSection.title}
+                        </div>
+                      </div>
                     </button>
 
-                    {!activeNoteSection && notesSectionsCount > 0 && (
-                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--highlight-bg)] text-[var(--accent-color)] tabular-nums shrink-0 ml-2">
-                        {notesSectionsCount}
-                      </span>
+                    {!isThreadOrphan && (
+                      <button
+                        type="button"
+                        onClick={handleNavigateToThreadSection}
+                        title="Перейти к главе в путеводителе"
+                        className="h-8 px-2.5 rounded-xl bg-[var(--accent-color)]/10 border border-[var(--accent-color)]/25 hover:bg-[var(--accent-color)]/20 text-[var(--accent-color)] text-xs font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+                      >
+                        <MapPin className="w-3.5 h-3.5 shrink-0" />
+                        <span>К главе</span>
+                      </button>
                     )}
                   </motion.div>
                 ) : (
-                  /* Other Panels: Toc, Bookmarks, Search, Map, Weather */
+                  /* Other Panels: Bookmarks, Map, Weather */
                   <motion.div
                     key={`panel-header-${currentPanelKey}`}
                     {...panelSectionFade}
@@ -476,14 +633,10 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
                       {displayTitle}
                     </h2>
                     {currentPanelKey === 'bookmarks' && bookmarksCount > 0 && (
-                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--highlight-bg)] text-[var(--accent-color)] tabular-nums shrink-0">
-                        {bookmarksCount}
-                      </span>
+                      <span className="nomadic-count-badge bg-[var(--highlight-bg)] text-[var(--accent-color)] border border-[color-mix(in_srgb,var(--accent-color)_20%,transparent)]"><span>{bookmarksCount}</span></span>
                     )}
                     {currentPanelKey === 'map' && mapLocationsCount > 0 && (
-                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--highlight-bg)] text-[var(--accent-color)] tabular-nums shrink-0">
-                        {mapLocationsCount}
-                      </span>
+                      <span className="nomadic-count-badge bg-[var(--highlight-bg)] text-[var(--accent-color)] border border-[color-mix(in_srgb,var(--accent-color)_20%,transparent)]"><span>{mapLocationsCount}</span></span>
                     )}
                   </motion.div>
                 )}
@@ -500,7 +653,7 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
                   }}
                   aria-label={isMapExpanded ? 'Компактная карта' : 'Широкая карта'}
                   title={isMapExpanded ? 'Компактный размер' : 'Расширить карту'}
-                  className="hidden md:flex w-8 h-8 items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-color)] hover:bg-[var(--highlight-bg)] active:scale-95 rounded-xl transition-all border border-transparent hover:border-[var(--border-color)] bg-transparent cursor-pointer shrink-0"
+                  className="hidden md:flex w-9 h-9 items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-color)] hover:bg-[var(--surface-color)] active:scale-95 rounded-xl transition-all border border-transparent hover:border-[var(--border-color)] bg-transparent cursor-pointer shrink-0"
                 >
                   {isMapExpanded ? (
                     <Minimize2 className="w-4 h-4 stroke-[2.1]" />
@@ -514,7 +667,7 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
                 type="button"
                 onClick={() => closePanel()}
                 aria-label="Закрыть панель"
-                className="w-8 h-8 flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-color)] hover:bg-[var(--highlight-bg)] active:scale-95 rounded-xl transition-all border border-transparent hover:border-[var(--border-color)] bg-transparent cursor-pointer shrink-0"
+                className="w-9 h-9 flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-color)] hover:bg-[var(--surface-color)] active:scale-95 rounded-xl transition-all border border-transparent hover:border-[var(--border-color)] bg-transparent cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4 stroke-[2.2]" />
               </button>

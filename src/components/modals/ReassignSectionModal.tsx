@@ -1,10 +1,11 @@
 import React, { useState, useMemo } from 'react';
-import { Search, X, Check, BookOpen, AlertCircle } from 'lucide-react';
+import { Search, X, Check, BookOpen } from 'lucide-react';
 import { useUiStore } from '../../store/useUiStore';
 import { useDataStore, Note } from '../../store/useDataStore';
 import { showToast } from '../../lib/toast';
 import { vibrate } from '../../lib/haptics';
 import { Modal } from '../ui/Modal';
+import { PanelEmptyState } from '../ui/PanelEmptyState';
 
 interface ReassignSectionModalProps {
   isOpen: boolean;
@@ -123,11 +124,12 @@ export const ReassignSectionModal: React.FC<ReassignSectionModalProps> = ({
         {/* List of Headers */}
         <div className="flex flex-col gap-1.5 min-h-[200px]">
           {filteredHeaders.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center text-[var(--text-muted)] my-auto">
-              <AlertCircle className="w-8 h-8 mb-2 opacity-30" />
-              <p className="text-sm font-medium">Разделы не найдены</p>
-              <p className="text-xs opacity-75 mt-1">Попробуйте изменить поисковый запрос</p>
-            </div>
+            <PanelEmptyState
+              icon={Search}
+              title="Разделы не найдены"
+              description="Попробуйте изменить поисковый запрос"
+              className="py-8"
+            />
           ) : (
             filteredHeaders.map((header) => {
               const isSelected = selectedHeaderId === header.id;

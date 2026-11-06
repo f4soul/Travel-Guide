@@ -33,15 +33,87 @@ export interface GroupedSectionNotes {
   headerIndex: number;
 }
 
+const normTitleCache = new Map<string, string>();
+
 /**
  * Normalizes text for resilient comparisons across punctuation, casing and extra spaces.
  */
 export function normalizeTitle(str?: string | null): string {
   if (!str) return '';
-  return str
+  const cached = normTitleCache.get(str);
+  if (cached !== undefined) return cached;
+
+  const normalized = str
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
+
+  if (normTitleCache.size > 4000) {
+    normTitleCache.clear();
+  }
+  normTitleCache.set(str, normalized);
+  return normalized;
+}
+
+interface IndexedHeader {
+  header: HeaderItem;
+  index: number;
+  normTitle: string;
+  normParent: string;
+  tokens: Set<string>;
+}
+
+interface HeaderLookupIndex {
+  byId: Map<string, HeaderItem>;
+  byFlatId: Map<string, HeaderItem>;
+  byNormTitle: Map<string, IndexedHeader[]>;
+  items: IndexedHeader[];
+}
+
+const headerIndexCache = new WeakMap<HeaderItem[], HeaderLookupIndex>();
+
+function getHeaderIndex(headers: HeaderItem[]): HeaderLookupIndex {
+  const existing = headerIndexCache.get(headers);
+  if (existing) return existing;
+
+  const byId = new Map<string, HeaderItem>();
+  const byFlatId = new Map<string, HeaderItem>();
+  const byNormTitle = new Map<string, IndexedHeader[]>();
+  const items: IndexedHeader[] = [];
+
+  for (let i = 0; i < headers.length; i++) {
+    const h = headers[i];
+    if (!byId.has(h.id)) {
+      byId.set(h.id, h);
+    }
+    if (h.flatId && !byFlatId.has(h.flatId)) {
+      byFlatId.set(h.flatId, h);
+    }
+    const normTitle = normalizeTitle(h.title);
+    const normParent = normalizeTitle(h.parentTitle);
+    const tokens = new Set(normTitle ? normTitle.split(' ').filter(Boolean) : []);
+    const indexed: IndexedHeader = {
+      header: h,
+      index: i,
+      normTitle,
+      normParent,
+      tokens,
+    };
+    items.push(indexed);
+
+    if (normTitle) {
+      const bucket = byNormTitle.get(normTitle);
+      if (bucket) {
+        bucket.push(indexed);
+      } else {
+        byNormTitle.set(normTitle, [indexed]);
+      }
+    }
+  }
+
+  const built: HeaderLookupIndex = { byId, byFlatId, byNormTitle, items };
+  headerIndexCache.set(headers, built);
+  return built;
 }
 
 /**
@@ -55,10 +127,11 @@ export function resolveNoteSection(
   const normTitle = normalizeTitle(note.title);
   const normParent = normalizeTitle(note.parentTitle);
   const isLegacyIndex = /^section-\d+$/i.test(note.sectionId);
+  const idx = getHeaderIndex(headers);
 
   // 1. Exact non-legacy ID match (highest confidence if not a displaced positional index)
   if (!isLegacyIndex && note.sectionId) {
-    const exactHeader = headers.find((h) => h.id === note.sectionId);
+    const exactHeader = idx.byId.get(note.sectionId);
     if (exactHeader) {
       return {
         header: exactHeader,
@@ -71,7 +144,7 @@ export function resolveNoteSection(
     }
 
     // Also check flatId (if saved without parent prefix)
-    const flatHeader = headers.find((h) => h.flatId && h.flatId === note.sectionId);
+    const flatHeader = idx.byFlatId.get(note.sectionId);
     if (flatHeader) {
       return {
         header: flatHeader,
@@ -86,10 +159,10 @@ export function resolveNoteSection(
 
   // 2. Title matching across all headers in the current guide
   if (normTitle) {
-    const titleMatches = headers.filter((h) => normalizeTitle(h.title) === normTitle);
+    const titleMatches = idx.byNormTitle.get(normTitle);
 
-    if (titleMatches.length === 1) {
-      const match = titleMatches[0];
+    if (titleMatches && titleMatches.length === 1) {
+      const match = titleMatches[0].header;
       return {
         header: match,
         resolvedId: match.id,
@@ -100,19 +173,18 @@ export function resolveNoteSection(
       };
     }
 
-    if (titleMatches.length > 1) {
+    if (titleMatches && titleMatches.length > 1) {
       // If multiple sections share the same title (e.g. "Где поесть", "День 1"),
       // prioritize the one whose parentTitle matches.
       if (normParent) {
-        const parentMatch = titleMatches.find(
-          (h) => normalizeTitle(h.parentTitle) === normParent
-        );
+        const parentMatch = titleMatches.find((item) => item.normParent === normParent);
         if (parentMatch) {
+          const match = parentMatch.header;
           return {
-            header: parentMatch,
-            resolvedId: parentMatch.id,
-            resolvedTitle: parentMatch.title,
-            breadcrumb: parentMatch.breadcrumb || '',
+            header: match,
+            resolvedId: match.id,
+            resolvedTitle: match.title,
+            breadcrumb: match.breadcrumb || '',
             isOrphan: false,
             matchType: 'title-and-parent',
           };
@@ -121,14 +193,18 @@ export function resolveNoteSection(
 
       // If note.sectionId matched a flatId or legacyId among duplicate titles
       const subMatch = titleMatches.find(
-        (h) => h.id === note.sectionId || h.flatId === note.sectionId || h.legacyId === note.sectionId
+        (item) =>
+          item.header.id === note.sectionId ||
+          item.header.flatId === note.sectionId ||
+          item.header.legacyId === note.sectionId
       );
       if (subMatch) {
+        const match = subMatch.header;
         return {
-          header: subMatch,
-          resolvedId: subMatch.id,
-          resolvedTitle: subMatch.title,
-          breadcrumb: subMatch.breadcrumb || '',
+          header: match,
+          resolvedId: match.id,
+          resolvedTitle: match.title,
+          breadcrumb: match.breadcrumb || '',
           isOrphan: false,
           matchType: 'title-exact',
         };
@@ -139,10 +215,7 @@ export function resolveNoteSection(
       if (dupSuffix && !isLegacyIndex) {
         const occurrence = parseInt(dupSuffix[2], 10) + 1;
         if (normalizeTitle(dupSuffix[1]) === normTitle && occurrence < titleMatches.length) {
-          const ordered = [...titleMatches].sort(
-            (a, b) => headers.indexOf(a) - headers.indexOf(b)
-          );
-          const match = ordered[occurrence];
+          const match = titleMatches[occurrence]?.header;
           if (match) {
             return {
               header: match,
@@ -157,7 +230,7 @@ export function resolveNoteSection(
       }
 
       // Default to the first occurrence if no parent disambiguation was possible
-      const firstMatch = titleMatches[0];
+      const firstMatch = titleMatches[0].header;
       return {
         header: firstMatch,
         resolvedId: firstMatch.id,
@@ -173,49 +246,58 @@ export function resolveNoteSection(
   // CRITICAL SAFEGUARD: only link by positional index IF the header title actually matches!
   if (isLegacyIndex) {
     const matchIndex = parseInt(note.sectionId.replace(/^section-/i, ''), 10);
-    const candidate = headers[matchIndex];
-    if (candidate && normalizeTitle(candidate.title) === normTitle) {
-      return {
-        header: candidate,
-        resolvedId: candidate.id,
-        resolvedTitle: candidate.title,
-        breadcrumb: candidate.breadcrumb || '',
-        isOrphan: false,
-        matchType: 'legacy-index-matched',
-      };
-    }
-    // If candidate title does NOT match, do NOT blindly attach to whatever happens
-    // to be at that position now! Proceed to fuzzy matching or orphan resolution.
-  }
-
-  // 4. Fuzzy title match (token-based, no false "День 1" ⊂ "День 12")
-  if (normTitle && normTitle.length >= 4) {
-    const tokenSubset = (small: string, big: string): boolean => {
-      const sa = new Set(small.split(' ').filter(Boolean));
-      const sb = new Set(big.split(' ').filter(Boolean));
-      const [smallSet, bigSet] = sa.size <= sb.size ? [sa, sb] : [sb, sa];
-      if (smallSet.size === 0) return false;
-      let hits = 0;
-      smallSet.forEach((t) => { if (bigSet.has(t)) hits++; });
-      return hits === smallSet.size;
-    };
-
-    const fuzzyCandidates = headers.filter((h) => {
-      const hNorm = normalizeTitle(h.title);
-      if (!hNorm || hNorm === normTitle) return false;
-      return tokenSubset(normTitle, hNorm) || tokenSubset(hNorm, normTitle);
-    });
-
-    if (fuzzyCandidates.length === 1) {
-      const match = fuzzyCandidates[0];
+    const candidate = idx.items[matchIndex];
+    if (candidate && candidate.normTitle === normTitle) {
+      const match = candidate.header;
       return {
         header: match,
         resolvedId: match.id,
         resolvedTitle: match.title,
         breadcrumb: match.breadcrumb || '',
         isOrphan: false,
-        matchType: 'fuzzy-title',
+        matchType: 'legacy-index-matched',
       };
+    }
+  }
+
+  // 4. Fuzzy title match (token-based, no false "День 1" ⊂ "День 12")
+  if (normTitle && normTitle.length >= 4) {
+    const noteTokens = new Set(normTitle.split(' ').filter(Boolean));
+    if (noteTokens.size > 0) {
+      const isSubset = (smallSet: Set<string>, bigSet: Set<string>): boolean => {
+        if (smallSet.size === 0 || smallSet.size > bigSet.size) return false;
+        for (const t of smallSet) {
+          if (!bigSet.has(t)) return false;
+        }
+        return true;
+      };
+
+      let fuzzyMatch: HeaderItem | null = null;
+      let fuzzyCount = 0;
+      for (let i = 0; i < idx.items.length; i++) {
+        const item = idx.items[i];
+        if (!item.normTitle || item.normTitle === normTitle) continue;
+        const matched =
+          noteTokens.size <= item.tokens.size
+            ? isSubset(noteTokens, item.tokens)
+            : isSubset(item.tokens, noteTokens);
+        if (matched) {
+          fuzzyMatch = item.header;
+          fuzzyCount++;
+          if (fuzzyCount > 1) break;
+        }
+      }
+
+      if (fuzzyCount === 1 && fuzzyMatch) {
+        return {
+          header: fuzzyMatch,
+          resolvedId: fuzzyMatch.id,
+          resolvedTitle: fuzzyMatch.title,
+          breadcrumb: fuzzyMatch.breadcrumb || '',
+          isOrphan: false,
+          matchType: 'fuzzy-title',
+        };
+      }
     }
   }
 
@@ -244,7 +326,7 @@ export function resolveBookmarkSection(
 /**
  * Determines the primary chapter level (H1 or H2) from the guide headers.
  */
-export function getGuideChapterLevel(headers: HeaderItem[]): { chapterLevel: number; hasSoloTitleH1: boolean } {
+function getGuideChapterLevel(headers: HeaderItem[]): { chapterLevel: number; hasSoloTitleH1: boolean } {
   const contentHeaders = headers.filter((h) => h.level <= 3);
   if (!contentHeaders || contentHeaders.length === 0) {
     return { chapterLevel: 1, hasSoloTitleH1: false };
@@ -265,7 +347,7 @@ export function getGuideChapterLevel(headers: HeaderItem[]): { chapterLevel: num
 /**
  * Resolves the root category / city name for a section based on heading hierarchy.
  */
-export function resolveSectionCategory(
+function resolveSectionCategory(
   header: HeaderItem | null | undefined,
   headers: HeaderItem[],
   parentTitle?: string | null,
@@ -330,7 +412,7 @@ export function formatCategoryLabel(rawTitle: string): string {
   let clean = rawTitle.trim();
 
   // 1. Strip leading chapter/list numbering: e.g. "8. ", "8) "
-  clean = clean.replace(/^\s*\d+[\.\)]\s*/, '');
+  clean = clean.replace(/^\s*\d+[.)]\s*/, '');
 
   // 2. Strip standard prefixes like "Город №3 — ", "Глава 1: ", "День 2 - "
   clean = clean.replace(/^(?:Город|Часть|Глава|День|Раздел)\s*(?:№\s*\d+|\d+)?\s*[-—–:]\s*/i, '');

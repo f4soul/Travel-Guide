@@ -1,21 +1,86 @@
 {
-  "trips": {
-    "__doc__": {
-      "createdAt": "timestamp"
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account and synced library metadata",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "providerId": { "type": "string" },
+        "libraryCode": { "type": "string" },
+        "userName": { "type": "string" },
+        "userColor": { "type": "string" },
+        "updatedAt": { "type": "number" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["uid", "libraryCode", "userName"]
     },
-    "notes": {
-      "__doc__": {
-        "text": "string",
-        "authorName": "string",
-        "updatedAt": "timestamp"
+    "Library": {
+      "title": "Library",
+      "description": "Personal collection of travel guides",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
       }
     },
-    "bookmarks": {
-      "__doc__": {
-        "title": "string",
-        "authorName": "string",
-        "updatedAt": "timestamp"
+    "Trip": {
+      "title": "Trip",
+      "description": "Shared travel guide trip",
+      "type": "object",
+      "properties": {
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
       }
+    },
+    "Note": {
+      "title": "Note",
+      "description": "Collaborative section note",
+      "type": "object",
+      "properties": {
+        "text": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "updatedAt": { "type": "number" }
+      }
+    },
+    "Bookmark": {
+      "title": "Bookmark",
+      "description": "Guide section bookmark",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "updatedAt": { "type": "number" }
+      }
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Private user account profile and primary libraryCode"
+    },
+    "/libraries/{libraryCode}": {
+      "schema": "Library",
+      "description": "Personal trip library"
+    },
+    "/trips/{tripCode}": {
+      "schema": "Trip",
+      "description": "Travel guide root document"
+    },
+    "/trips/{tripCode}/notes/{noteId}": {
+      "schema": "Note",
+      "description": "Trip notes"
+    },
+    "/trips/{tripCode}/bookmarks/{bookmarkId}": {
+      "schema": "Bookmark",
+      "description": "Trip bookmarks"
     }
   }
 }

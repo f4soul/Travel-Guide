@@ -8,13 +8,19 @@ import { showToast } from '../../lib/toast';
 import { scrollToAndHighlight } from '../../lib/scroll';
 import { resolveBookmarkSection } from '../../lib/sectionMatcher';
 import { vibrate } from '../../lib/haptics';
+import { TravelerAvatar } from '../common/TravelerAvatar';
+import { auth } from '../../lib/firebase';
+import { resolveUserPhotoUrl } from '../../lib/authSync';
+import { sanitizeDisplayName } from '../../lib/nameGuard';
+import { PanelEmptyState } from '../ui/PanelEmptyState';
 
 export const BookmarksPanel = () => {
-  const { bookmarks, toggleBookmark } = useDataStore();
+  const { bookmarks, notes, toggleBookmark } = useDataStore();
   const headers = useUiStore((s) => s.headers);
   const setActivePanel = useUiStore((s) => s.setActivePanel);
-  const { userUid, userName, userColor } = useAppStore();
+  const { userUid, userName, userPhotoUrl, userAvatarPreset } = useAppStore();
   const isDesktop = useIsDesktop();
+  const effectiveUserPhotoUrl = userPhotoUrl || resolveUserPhotoUrl(auth.currentUser);
 
   const handleScrollTo = (sectionId: string) => {
     vibrate(8);
@@ -30,13 +36,11 @@ export const BookmarksPanel = () => {
 
   if (bookmarks.length === 0) {
     return (
-      <div className="text-center py-12 px-6 text-[var(--text-muted)] flex flex-col items-center justify-center my-auto">
-        <Bookmark className="w-12 h-12 mb-3.5 opacity-20" />
-        <p className="text-sm font-semibold text-[var(--text-color)]">У вас пока нет закладок</p>
-        <p className="text-xs opacity-75 mt-1.5 max-w-[240px] leading-relaxed">
-          Нажмите на иконку закладки рядом с заголовком в тексте.
-        </p>
-      </div>
+      <PanelEmptyState
+        icon={Bookmark}
+        title="У вас пока нет закладок"
+        description="Нажмите на иконку закладки рядом с заголовком в тексте путеводителя"
+      />
     );
   }
 
@@ -44,13 +48,48 @@ export const BookmarksPanel = () => {
     <ul className="list-none px-3.5 sm:px-4 pt-3 pb-[calc(24px+env(safe-area-inset-bottom,0px))] m-0 h-full overflow-y-auto panel-content-scroll flex flex-col gap-2.5">
       <AnimatePresence initial={false} mode="popLayout">
         {bookmarks.map((bookmark) => {
-          const isOwner = isItemOwner(bookmark, userUid, userName);
+          const isLegacyBookmarkWithoutAvatar =
+            bookmark.authorAvatarPreset === undefined && bookmark.authorPhotoUrl === undefined;
+          const isOwner =
+            isItemOwner(bookmark, userUid, userName) ||
+            ((!bookmark.authorId || isLegacyBookmarkWithoutAvatar) &&
+              Boolean(
+                bookmark.authorName &&
+                  userName &&
+                  bookmark.authorName.trim().toLowerCase() === userName.trim().toLowerCase()
+              ));
+
           const resolved = resolveBookmarkSection(bookmark, headers);
           const targetId = resolved.resolvedId;
           const displayTitle = resolved.resolvedTitle || bookmark.title;
-          const authorLetter = (bookmark.authorName || 'А').charAt(0).toUpperCase();
-          const avatarColor =
-            bookmark.authorColor || (isOwner ? userColor || 'var(--accent-gold)' : '#9ca3af');
+
+          // Для попутчиков, чьи старые закладки ещё не содержат поля аватара, подтягиваем аватар из их заметок в этой же поездке
+          const bmAuthorKey = (bookmark.authorKey || bookmark.authorName || '').trim().toLowerCase();
+          const matchingAuthorNote = !isOwner
+            ? notes.find(
+                (n) =>
+                  (bookmark.authorId && n.authorId === bookmark.authorId) ||
+                  (bmAuthorKey && (n.authorKey || n.authorName || '').trim().toLowerCase() === bmAuthorKey)
+              )
+            : undefined;
+
+          const displayPhotoUrl = isOwner
+            ? effectiveUserPhotoUrl || bookmark.authorPhotoUrl
+            : bookmark.authorPhotoUrl || matchingAuthorNote?.authorPhotoUrl;
+          const displayPreset = isOwner
+            ? userAvatarPreset || bookmark.authorAvatarPreset
+            : bookmark.authorAvatarPreset || matchingAuthorNote?.authorAvatarPreset;
+          const rawAuthorName =
+            isOwner && userName
+              ? userName
+              : bookmark.authorName || (isOwner ? 'Вы' : 'Попутчик');
+          const displayAuthorName = sanitizeDisplayName(
+            rawAuthorName,
+            isOwner ? 'Вы' : 'Попутчик'
+          );
+          const bookmarkAvatarSeed = isOwner
+            ? userUid || bookmark.authorId || displayAuthorName
+            : matchingAuthorNote?.authorId || bookmark.authorId || displayAuthorName;
 
           return (
             <motion.li
@@ -138,17 +177,23 @@ export const BookmarksPanel = () => {
 
               {/* Нижняя строка метаданных: Аватар + Имя автора слева, Дата/время справа */}
               <div className="flex items-center justify-between gap-2 pt-2 mt-0.5 border-t border-[var(--border-color)]/50 text-[11px] text-[var(--text-muted)]">
-                <div className="flex items-center gap-2 min-w-0">
-                  <div
-                    className="w-5 h-5 rounded-full text-white font-bold text-[10px] flex items-center justify-center shrink-0 shadow-2xs select-none"
-                    style={{ backgroundColor: avatarColor }}
-                    title={bookmark.authorName}
-                  >
-                    {authorLetter}
-                  </div>
-                  <span className="font-medium text-[var(--text-color)]/85 truncate">
-                    {bookmark.authorName}
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <TravelerAvatar
+                    photoUrl={displayPhotoUrl}
+                    preset={displayPreset}
+                    seed={bookmarkAvatarSeed}
+                    alt={displayAuthorName}
+                    className="w-5 h-5 shadow-2xs shrink-0"
+                    roundedClassName="rounded-md"
+                  />
+                  <span className="font-semibold text-[var(--text-color)]/90 truncate">
+                    {displayAuthorName}
                   </span>
+                  {isOwner && (
+                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-[var(--accent-color)]/15 text-[var(--accent-color)] font-semibold shrink-0">
+                      Вы
+                    </span>
+                  )}
                 </div>
 
                 <span className="tabular-nums whitespace-nowrap shrink-0">
@@ -167,3 +212,4 @@ export const BookmarksPanel = () => {
     </ul>
   );
 };
+

@@ -69,15 +69,14 @@ export const bannerTop: MotionPreset = {
 };
 
 export const selectList: MotionPreset = {
-  initial: { opacity: 0, scale: 0.98, y: -8 },
-  animate: { opacity: 1, scale: 1, y: 0 },
+  initial: { opacity: 0, y: -6 },
+  animate: { opacity: 1, y: 0 },
   exit: {
     opacity: 0,
-    scale: 0.98,
-    y: -8,
-    transition: { duration: 0.15, ease: 'easeInOut' },
+    y: -4,
+    transition: { duration: 0.14, ease: 'easeInOut' },
   },
-  transition: { type: 'spring', stiffness: 500, damping: 35, mass: 0.7 },
+  transition: { duration: 0.16, ease: [0.16, 1, 0.3, 1] },
 };
 
 export const segmentedSpring: Transition = {
@@ -153,5 +152,58 @@ export const noteMessageItem: MotionPreset = {
   },
   transition: { type: 'spring', stiffness: 420, damping: 32, mass: 0.8 },
 };
+
+export const toastBottom: MotionPreset = {
+  initial: { opacity: 0, y: 28 },
+  animate: { opacity: 1, y: 0 },
+  exit: {
+    opacity: 0,
+    y: 20,
+    transition: { duration: 0.15, ease: 'easeIn' },
+  },
+  transition: { type: 'spring', stiffness: 460, damping: 34, mass: 0.8 },
+};
+
+export const toastTop: MotionPreset = {
+  initial: { opacity: 0, y: -24 },
+  animate: { opacity: 1, y: 0 },
+  exit: {
+    opacity: 0,
+    y: -16,
+    transition: { duration: 0.15, ease: 'easeIn' },
+  },
+  transition: { type: 'spring', stiffness: 460, damping: 34, mass: 0.8 },
+};
+
+export const headerBadgeToast: MotionPreset = {
+  initial: { opacity: 0, scale: 0.65 },
+  animate: { opacity: 1, scale: 1 },
+  exit: {
+    opacity: 0,
+    scale: 0.65,
+    transition: { duration: 0.13, ease: 'easeOut' },
+  },
+  transition: { type: 'spring', stiffness: 500, damping: 30, mass: 0.7 },
+};
+
+export const mobileActionTray: MotionPreset = {
+  initial: { opacity: 0, y: 10, scale: 0.95 },
+  animate: { opacity: 1, y: 0, scale: 1 },
+  exit: {
+    opacity: 0,
+    y: 6,
+    scale: 0.95,
+    transition: { duration: 0.14, ease: 'easeIn' },
+  },
+  transition: { type: 'spring', stiffness: 450, damping: 32, mass: 0.8 },
+};
+
+export const tabCrossfade: MotionPreset = {
+  initial: { opacity: 0 },
+  animate: { opacity: 1 },
+  exit: { opacity: 0 },
+  transition: { duration: 0.16, ease: 'easeOut' },
+};
+
 
 

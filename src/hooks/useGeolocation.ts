@@ -9,7 +9,7 @@ export type GeolocationResult = {
   source: 'gps' | 'ip';
 };
 
-export async function getIpLocation(): Promise<{ lat: number; lng: number; name?: string } | null> {
+async function getIpLocation(): Promise<{ lat: number; lng: number; name?: string } | null> {
   try {
     const res = await fetch('https://ipapi.co/json/', { signal: AbortSignal.timeout(3000) });
     if (res.ok) {
@@ -70,34 +70,6 @@ export async function checkGeolocationPermission(): Promise<'granted' | 'denied'
     // Permissions API not available for geolocation
   }
   return 'prompt';
-}
-
-/**
- * Request geolocation permission by calling getCurrentPosition.
- * This will trigger the browser permission prompt ONLY if the current
- * state is 'prompt' (never asked before). If already denied, the prompt
- * will NOT appear and the function returns 'denied'.
- * 
- * Returns the permission state after the attempt.
- */
-export async function requestGeolocationPermission(): Promise<'granted' | 'denied' | 'prompt' | 'unsupported'> {
-  if (!navigator.geolocation) return 'denied';
-
-  return new Promise<'granted' | 'denied' | 'prompt' | 'unsupported'>((resolve) => {
-    navigator.geolocation.getCurrentPosition(
-      () => resolve('granted'),
-      (err) => {
-        if (err.code === 1) {
-          resolve('denied');
-        } else {
-          // Not a permission denial — could be timeout or unavailable
-          // Check actual permission state
-          checkGeolocationPermission().then(res => resolve(res as 'granted' | 'denied' | 'prompt' | 'unsupported'));
-        }
-      },
-      { enableHighAccuracy: false, timeout: 5000, maximumAge: 300000 }
-    );
-  });
 }
 
 export function useGeolocation() {

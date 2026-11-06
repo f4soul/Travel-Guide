@@ -31,6 +31,12 @@ import {
 } from '@vis.gl/react-google-maps';
 import { scrollToAndHighlight } from '../../lib/scroll';
 import { vibrate } from '../../lib/haptics';
+import { useIsDesktop } from '../../hooks/useIsDesktop';
+import { TravelerAvatar } from '../common/TravelerAvatar';
+import { auth } from '../../lib/firebase';
+import { resolveUserPhotoUrl } from '../../lib/authSync';
+import { sanitizeDisplayName } from '../../lib/nameGuard';
+import { isItemOwner } from '../../store/useDataStore';
 
 const GOOGLE_MAPS_LIBRARIES: ('places')[] = ['places'];
 
@@ -51,6 +57,9 @@ function QuickJumpChipsBar({
   const chipRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
+  const isDesktop = useIsDesktop();
+  const activePanel = useUiStore((s) => s.activePanel);
+  const isMapExpanded = useUiStore((s) => s.isMapExpanded);
 
   // Mouse drag-to-scroll state for PC
   const dragStateRef = useRef<{
@@ -68,7 +77,7 @@ function QuickJumpChipsBar({
   const updateScrollButtons = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const maxScrollLeft = el.scrollWidth - el.clientWidth;
+    const maxScrollLeft = Math.max(0, el.scrollWidth - el.clientWidth);
     setCanScrollLeft(el.scrollLeft > 4);
     setCanScrollRight(maxScrollLeft - el.scrollLeft > 4);
   }, []);
@@ -82,14 +91,65 @@ function QuickJumpChipsBar({
     return () => ro.disconnect();
   }, [notesWithLocation.length, updateScrollButtons]);
 
-  // Keep active chip scrolled into view when selected via map marker
+  // Пересчитываем границы прокрутки при показе вкладки «Карта» и расширении панели
   useEffect(() => {
-    if (!selectedNoteId) return;
-    const btn = chipRefs.current[selectedNoteId];
-    if (btn) {
-      btn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+    if (activePanel !== 'map') return;
+    updateScrollButtons();
+    const t = window.setTimeout(updateScrollButtons, 260);
+    return () => window.clearTimeout(t);
+  }, [activePanel, isMapExpanded, updateScrollButtons]);
+
+  // Локальная прокрутка исключительно внутри scrollRef (без нативного scrollIntoView,
+  // который может сдвигать родительские overflow-hidden контейнеры за пределы экрана)
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (!container) return;
+
+    if (!selectedNoteId) {
+      container.scrollTo({ left: 0, behavior: 'smooth' });
+      return;
     }
-  }, [selectedNoteId]);
+
+    const btn = chipRefs.current[selectedNoteId];
+    if (!btn) return;
+
+    const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
+    if (maxScroll <= 0) {
+      if (container.scrollLeft !== 0) {
+        container.scrollTo({ left: 0, behavior: 'auto' });
+      }
+      return;
+    }
+
+    // Если выбрана первая точка в списке — возвращаем карусель строго в начало (0px),
+    // чтобы чип «Все» и первая точка были полностью видны без левой стрелки
+    if (notesWithLocation[0]?.id === selectedNoteId) {
+      container.scrollTo({ left: 0, behavior: 'smooth' });
+      return;
+    }
+
+    // Если выбрана последняя точка — докручиваем строго до правого края
+    if (notesWithLocation[notesWithLocation.length - 1]?.id === selectedNoteId) {
+      container.scrollTo({ left: maxScroll, behavior: 'smooth' });
+      return;
+    }
+
+    const containerRect = container.getBoundingClientRect();
+    const btnRect = btn.getBoundingClientRect();
+    const btnCenterInContainer =
+      btnRect.left - containerRect.left + container.scrollLeft + btnRect.width / 2;
+    const rawTarget = btnCenterInContainer - container.clientWidth / 2;
+
+    const snappedTarget =
+      rawTarget < 48
+        ? 0
+        : maxScroll - rawTarget < 48
+          ? maxScroll
+          : rawTarget;
+
+    const targetScroll = Math.max(0, Math.min(maxScroll, snappedTarget));
+    container.scrollTo({ left: targetScroll, behavior: 'smooth' });
+  }, [selectedNoteId, notesWithLocation]);
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     e.stopPropagation();
@@ -137,16 +197,45 @@ function QuickJumpChipsBar({
     const el = scrollRef.current;
     if (!el) return;
     vibrate(6);
-    el.scrollBy({ left: dir * Math.max(160, el.clientWidth * 0.65), behavior: 'smooth' });
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    const step = Math.max(150, el.clientWidth * 0.6);
+    const rawNext = el.scrollLeft + dir * step;
+    const nextScroll =
+      dir < 0 && rawNext < 48
+        ? 0
+        : dir > 0 && maxScroll - rawNext < 48
+          ? maxScroll
+          : Math.max(0, Math.min(maxScroll, rawNext));
+    el.scrollTo({ left: nextScroll, behavior: 'smooth' });
   };
+
+  // Динамическая маска краёв: на ПК/планшетах (где видны стрелки 28px) полностью освобождает
+  // 30px зону под кнопкой стрелки и плавно растворяет чипы за 18px до неё, исключая наслаивание.
+  const scrollMaskImage = (() => {
+    if (!canScrollLeft && !canScrollRight) return 'none';
+    if (isDesktop) {
+      const leftStop = canScrollLeft
+        ? 'transparent 0px, transparent 30px, black 48px'
+        : 'black 0px';
+      const rightStop = canScrollRight
+        ? 'black calc(100% - 48px), transparent calc(100% - 30px), transparent 100%'
+        : 'black 100%';
+      return `linear-gradient(to right, ${leftStop}, ${rightStop})`;
+    }
+    const leftMobile = canScrollLeft ? 'transparent 0px, black 16px' : 'black 0px';
+    const rightMobile = canScrollRight
+      ? 'black calc(100% - 16px), transparent 100%'
+      : 'black 100%';
+    return `linear-gradient(to right, ${leftMobile}, ${rightMobile})`;
+  })();
 
   return (
     <div
-      className="absolute top-[60px] left-0 right-0 z-[450] pointer-events-none"
+      className="absolute top-[60px] left-0 right-0 z-[450] pointer-events-none overflow-hidden"
       data-no-swipe="true"
     >
       <div
-        className="relative max-w-md md:max-w-full mx-auto px-3 flex items-center pointer-events-auto"
+        className="relative w-full max-w-md md:max-w-full mx-auto px-3 flex items-center pointer-events-auto min-w-0"
         onPointerDown={(e) => e.stopPropagation()}
         onTouchStart={(e) => e.stopPropagation()}
         onTouchMove={(e) => e.stopPropagation()}
@@ -156,7 +245,7 @@ function QuickJumpChipsBar({
             type="button"
             onClick={() => scrollByStep(-1)}
             aria-label="Прокрутить точки влево"
-            className="hidden md:flex absolute left-2 z-10 w-7 h-7 rounded-lg bg-[var(--surface-color)]/95 backdrop-blur-md border border-[var(--border-color)] hover:border-[var(--border-hover)] text-[var(--text-color)] shadow-md items-center justify-center cursor-pointer active:scale-95 transition-all"
+            className="hidden md:flex absolute left-3 z-10 w-7 h-7 rounded-lg bg-[var(--surface-color)]/95 backdrop-blur-md border border-[var(--border-color)] hover:border-[var(--border-hover)] text-[var(--text-color)] shadow-md items-center justify-center cursor-pointer active:scale-95 transition-all"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
           </button>
@@ -174,62 +263,67 @@ function QuickJumpChipsBar({
             touchAction: 'pan-x',
             WebkitOverflowScrolling: 'touch',
             scrollbarWidth: 'none',
+            msOverflowStyle: 'none',
+            maskImage: scrollMaskImage,
+            WebkitMaskImage: scrollMaskImage,
           }}
-          className="flex items-center gap-1.5 overflow-x-auto overscroll-x-contain py-1 w-full select-none cursor-grab active:cursor-grabbing"
+          className="w-full min-w-0 overflow-x-auto overflow-y-hidden overscroll-x-contain no-scrollbar py-1 select-none cursor-grab active:cursor-grabbing"
         >
-          {notesWithLocation.length > 1 && (
-            <button
-              type="button"
-              onClick={() => {
-                if (dragStateRef.current.hasDragged) {
-                  dragStateRef.current.hasDragged = false;
-                  return;
-                }
-                onSelectAll();
-              }}
-              className={`shrink-0 h-7 px-2.5 rounded-lg text-xs font-medium flex items-center gap-1.5 border transition-all shadow-sm cursor-pointer ${
-                selectedNoteId === null
-                  ? 'bg-[var(--surface-color)]/95 text-[var(--text-color)] border-[var(--accent-color)]/50'
-                  : 'bg-[var(--surface-color)]/90 backdrop-blur-md text-[var(--text-muted)] hover:text-[var(--text-color)] border-[var(--border-color)]'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5 text-[var(--accent-color)] shrink-0" />
-              <span>Все ({notesWithLocation.length})</span>
-            </button>
-          )}
-
-          {notesWithLocation.map((note) => {
-            const isSelected = selectedNoteId === note.id;
-            const label = note.location?.name || note.title || 'Точка';
-            return (
+          <div className="inline-flex items-center gap-1.5 min-w-max">
+            {notesWithLocation.length > 1 && (
               <button
-                key={note.id}
-                ref={(el) => {
-                  chipRefs.current[note.id] = el;
-                }}
                 type="button"
                 onClick={() => {
                   if (dragStateRef.current.hasDragged) {
                     dragStateRef.current.hasDragged = false;
                     return;
                   }
-                  onSelectNote(note);
+                  onSelectAll();
                 }}
-                className={`shrink-0 h-7 px-2.5 rounded-lg text-xs font-medium flex items-center gap-1.5 border transition-all shadow-sm cursor-pointer max-w-[190px] ${
-                  isSelected
-                    ? 'bg-[var(--accent-color)] text-white border-[var(--accent-color)] shadow-md'
-                    : 'bg-[var(--surface-color)]/92 backdrop-blur-md text-[var(--text-color)] border-[var(--border-color)] hover:border-[var(--border-hover)]'
+                className={`shrink-0 h-7 px-2.5 rounded-lg text-xs font-medium flex items-center gap-1.5 border transition-all shadow-sm cursor-pointer ${
+                  selectedNoteId === null
+                    ? 'bg-[var(--surface-color)]/95 text-[var(--text-color)] border-[var(--accent-color)]/50'
+                    : 'bg-[var(--surface-color)]/90 backdrop-blur-md text-[var(--text-muted)] hover:text-[var(--text-color)] border-[var(--border-color)]'
                 }`}
               >
-                <MapPin
-                  className={`w-3 h-3 shrink-0 ${
-                    isSelected ? 'text-white' : 'text-[var(--accent-color)]'
-                  }`}
-                />
-                <span className="truncate">{label}</span>
+                <Layers className="w-3.5 h-3.5 text-[var(--accent-color)] shrink-0" />
+                <span>Все ({notesWithLocation.length})</span>
               </button>
-            );
-          })}
+            )}
+
+            {notesWithLocation.map((note) => {
+              const isSelected = selectedNoteId === note.id;
+              const label = note.location?.name || note.title || 'Точка';
+              return (
+                <button
+                  key={note.id}
+                  ref={(el) => {
+                    chipRefs.current[note.id] = el;
+                  }}
+                  type="button"
+                  onClick={() => {
+                    if (dragStateRef.current.hasDragged) {
+                      dragStateRef.current.hasDragged = false;
+                      return;
+                    }
+                    onSelectNote(note);
+                  }}
+                  className={`shrink-0 h-7 px-2.5 rounded-lg text-xs font-medium flex items-center gap-1.5 border transition-all shadow-sm cursor-pointer max-w-[190px] ${
+                    isSelected
+                      ? 'bg-[var(--accent-color)] text-white border-[var(--accent-color)] shadow-md'
+                      : 'bg-[var(--surface-color)]/92 backdrop-blur-md text-[var(--text-color)] border-[var(--border-color)] hover:border-[var(--border-hover)]'
+                  }`}
+                >
+                  <MapPin
+                    className={`w-3 h-3 shrink-0 ${
+                      isSelected ? 'text-white' : 'text-[var(--accent-color)]'
+                    }`}
+                  />
+                  <span className="truncate">{label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {canScrollRight && (
@@ -237,7 +331,7 @@ function QuickJumpChipsBar({
             type="button"
             onClick={() => scrollByStep(1)}
             aria-label="Прокрутить точки вправо"
-            className="hidden md:flex absolute right-2 z-10 w-7 h-7 rounded-lg bg-[var(--surface-color)]/95 backdrop-blur-md border border-[var(--border-color)] hover:border-[var(--border-hover)] text-[var(--text-color)] shadow-md items-center justify-center cursor-pointer active:scale-95 transition-all"
+            className="hidden md:flex absolute right-3 z-10 w-7 h-7 rounded-lg bg-[var(--surface-color)]/95 backdrop-blur-md border border-[var(--border-color)] hover:border-[var(--border-hover)] text-[var(--text-color)] shadow-md items-center justify-center cursor-pointer active:scale-95 transition-all"
           >
             <ChevronRight className="w-3.5 h-3.5" />
           </button>
@@ -507,6 +601,11 @@ export const MapPanel = () => {
   const [fitBoundsTrigger, setFitBoundsTrigger] = useState(0);
 
   const theme = useAppStore((state) => state.theme);
+  const userUid = useAppStore((state) => state.userUid);
+  const userName = useAppStore((state) => state.userName);
+  const userPhotoUrl = useAppStore((state) => state.userPhotoUrl);
+  const userAvatarPreset = useAppStore((state) => state.userAvatarPreset);
+  const effectiveUserPhotoUrl = userPhotoUrl || resolveUserPhotoUrl(auth.currentUser);
   const setGlobalLocation = useAppStore((state) => state.setGlobalLocation);
   const globalLocation = useAppStore((state) => state.globalLocation);
   const [position, setPosition] = useState<{ lat: number; lng: number } | null>(() => {
@@ -867,19 +966,55 @@ export const MapPanel = () => {
 
                 <div className="mt-3 pt-2.5 border-t border-[var(--border-color)]/70 flex items-center justify-between gap-2">
                   {/* Author info */}
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span
-                      className="w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-bold text-white shrink-0"
-                      style={{
-                        backgroundColor: selectedNote.authorColor || 'var(--accent-color)',
-                      }}
-                    >
-                      {(selectedNote.authorName || 'П').charAt(0).toUpperCase()}
-                    </span>
-                    <span className="text-[11px] font-medium text-[var(--text-muted)] truncate">
-                      {selectedNote.authorName || 'Путешественник'}
-                    </span>
-                  </div>
+                  {(() => {
+                    const isSelectedOwner =
+                      isItemOwner(selectedNote, userUid, userName) ||
+                      (!selectedNote.authorId &&
+                        Boolean(
+                          selectedNote.authorName &&
+                            userName &&
+                            selectedNote.authorName.trim().toLowerCase() ===
+                              userName.trim().toLowerCase()
+                        ));
+                    const displayPhotoUrl = isSelectedOwner
+                      ? effectiveUserPhotoUrl || selectedNote.authorPhotoUrl
+                      : selectedNote.authorPhotoUrl;
+                    const displayPreset = isSelectedOwner
+                      ? userAvatarPreset || selectedNote.authorAvatarPreset
+                      : selectedNote.authorAvatarPreset;
+                    const rawName =
+                      isSelectedOwner && userName
+                        ? userName
+                        : selectedNote.authorName || (isSelectedOwner ? 'Вы' : 'Путешественник');
+                    const displayAuthorName = sanitizeDisplayName(
+                      rawName,
+                      isSelectedOwner ? 'Вы' : 'Путешественник'
+                    );
+                    const avatarSeed = isSelectedOwner
+                      ? userUid || selectedNote.authorId || displayAuthorName
+                      : selectedNote.authorId || displayAuthorName;
+
+                    return (
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <TravelerAvatar
+                          photoUrl={displayPhotoUrl}
+                          preset={displayPreset}
+                          seed={avatarSeed}
+                          alt={displayAuthorName}
+                          className="w-5 h-5 shadow-2xs shrink-0"
+                          roundedClassName="rounded-md"
+                        />
+                        <span className="text-[11px] font-semibold text-[var(--text-color)]/90 truncate">
+                          {displayAuthorName}
+                        </span>
+                        {isSelectedOwner && (
+                          <span className="text-[10px] px-1.5 py-0.2 rounded bg-[var(--accent-color)]/15 text-[var(--accent-color)] font-semibold shrink-0">
+                            Вы
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* Actions */}
                   <div className="flex items-center gap-1.5 shrink-0">

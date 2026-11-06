@@ -9,6 +9,7 @@ export const ScrollToTop = () => {
   const isDesktop = useIsDesktop();
   const minimapRightOffset = useUiStore((s) => s.minimapRightOffset);
   const isMobileScrubbing = useUiStore((s) => s.isMobileScrubbing);
+  const isFloatingOpen = Boolean(useUiStore((s) => s.floatingSection));
 
   useEffect(() => {
     let rafId: number | null = null;
@@ -37,6 +38,7 @@ export const ScrollToTop = () => {
 
   const scrollToTop = () => {
     vibrate(8);
+    useUiStore.getState().setFloatingSection(null);
     const startY = window.scrollY;
     if (startY === 0) return;
 
@@ -67,10 +69,14 @@ export const ScrollToTop = () => {
     <div
       style={isDesktop ? { right: `${desktopButtonRight}px` } : undefined}
       className={`fixed z-[80] flex items-center justify-center
-        left-1/2 -translate-x-1/2 bottom-[calc(var(--bottom-nav-height)+env(safe-area-inset-bottom,0px)+10px)]
+        left-1/2 -translate-x-1/2 bottom-[calc(82px+env(safe-area-inset-bottom,0px))]
         md:left-auto md:translate-x-0 md:bottom-6
         transition-[opacity,transform,visibility] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]
-        ${effectiveVisible ? 'opacity-100 visible pointer-events-auto translate-y-0' : 'opacity-0 invisible pointer-events-none translate-y-2'}`}
+        ${!effectiveVisible
+          ? 'opacity-0 invisible pointer-events-none translate-y-2'
+          : !isDesktop && isFloatingOpen
+          ? 'opacity-100 visible pointer-events-auto -translate-y-[95px]'
+          : 'opacity-100 visible pointer-events-auto translate-y-0'}`}
     >
       <button
         type="button"

@@ -3,16 +3,20 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { Clock, Calendar, Plane, ArrowRight } from 'lucide-react';
 import {
   TripInfo,
+  formatShortTripTitle,
   formatTripDates,
   getTripCountdown,
   getTripPhase,
   getTripDurationDays,
   formatTripDuration,
   formatRoutePointsCount,
+  buildMobileRouteRows,
+  buildDesktopRouteRows,
 } from '../../lib/tripInfo';
 import { useAppStore } from '../../store/useAppStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { useReadingProgress } from '../../hooks/useReadingProgress';
+import { RouteSerpentineRows } from '../ui/RouteSerpentineRows';
 
 export interface TripHeroProps {
   tripInfo: TripInfo;
@@ -28,10 +32,8 @@ export const TripHero = React.memo(({ tripInfo, estimatedTime, firstH1Title }: T
   );
   const { percent, savedPercent, canResume, resume } = useReadingProgress(tripCode);
 
-  const accentColor = currentTrip?.meta.accentColor || '';
-  const accentDark = currentTrip?.meta.accentColorDark || accentColor;
-
-  const displayTitle = currentTrip?.meta.title || tripInfo.title || firstH1Title;
+  const rawTitle = currentTrip?.meta.title || tripInfo.title || firstH1Title;
+  const displayTitle = rawTitle ? formatShortTripTitle(rawTitle, rawTitle) : null;
 
   // Расчёт дат и длительности через единый канонический форматтер
   const datesLabel = useMemo(() => {
@@ -48,28 +50,31 @@ export const TripHero = React.memo(({ tripInfo, estimatedTime, firstH1Title }: T
   const route = tripInfo.route && tripInfo.route.length > 0 ? tripInfo.route : null;
   const routeCount = route ? route.length : 0;
 
-  const desktopGridCols =
-    routeCount === 2
-      ? 'sm:grid-cols-2'
-      : routeCount === 3
-      ? 'sm:grid-cols-3'
-      : 'sm:grid-cols-4';
+  const mobileRouteRows = useMemo(
+    () => (route ? buildMobileRouteRows(route) : []),
+    [route]
+  );
+
+  const desktopRouteRows = useMemo(
+    () => (route ? buildDesktopRouteRows(route) : []),
+    [route]
+  );
+
+  // Если пользователь в самом верху страницы (percent === 0), но есть сохранённый прогресс (canResume),
+  // отображаем на треке сохранённый прогресс, чтобы полоса и кнопка «Продолжить с N%» были синхронны.
+  const displayPercent = canResume && percent === 0 ? savedPercent : percent;
 
   return (
     <div
       id="trip-hero-section"
-      className="w-full max-w-[600px] md:max-w-[580px] lg:max-w-[720px] mx-auto px-4 sm:px-5 md:px-[20px] lg:px-[28px] pt-2.5 pb-1.5"
+      className="w-full max-w-[640px] md:max-w-[640px] lg:max-w-[720px] mx-auto px-[18px] sm:px-5 md:px-[24px] lg:px-[28px] pt-2.5 pb-1"
     >
       <motion.article
         aria-label="Карточка поездки"
         initial={shouldReduceMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: shouldReduceMotion ? 0 : 0.24, ease: 'easeOut' }}
-        className="lib-accent relative overflow-hidden rounded-[1.5rem] sm:rounded-[1.75rem] bg-[var(--surface-color)] border border-[color-mix(in_srgb,var(--ta)_22%,var(--border-color))] shadow-sm"
-        style={{
-          ...(accentColor ? { '--trip-accent': accentColor } : {}),
-          ...(accentDark ? { '--trip-accent-dark': accentDark } : {}),
-        } as React.CSSProperties}
+        className="lib-accent relative overflow-hidden rounded-[1.35rem] sm:rounded-[1.75rem] bg-[var(--surface-color)] border border-[color-mix(in_srgb,var(--ta)_22%,var(--border-color))] shadow-sm"
       >
         {/* Мягкое радиальное свечение в цвет акцента поездки */}
         <div
@@ -78,48 +83,48 @@ export const TripHero = React.memo(({ tripInfo, estimatedTime, firstH1Title }: T
           style={{ background: 'color-mix(in srgb, var(--ta) 16%, transparent)' }}
         />
 
-        <div className="relative p-4 sm:p-6">
-          {/* Верхняя строка шапки: Крупный журнальный заголовок Literata слева + Бейдж статуса справа */}
-          <div className="flex items-center justify-between gap-3">
+        <div className="relative px-4 pt-3.5 pb-3 sm:p-6">
+          {/* Верхняя строка шапки: Крупный журнальный заголовок Literata слева + Бейдж статуса справа вверху */}
+          <div className="flex items-start justify-between gap-2.5 sm:gap-3">
             {displayTitle ? (
-              <h2 className="font-serif text-2xl sm:text-[32px] font-bold tracking-tight leading-[1.12] text-[var(--text-color)] min-w-0 truncate">
+              <h2 className="font-serif text-[20px] sm:text-[24px] lg:text-[28px] font-bold tracking-tight leading-[1.16] text-[var(--text-color)] min-w-0">
                 {displayTitle}
               </h2>
             ) : (
               <div />
             )}
 
-            {/* Календарный статус по датам в правом верхнем углу */}
+            {/* Календарный статус по датам в правом верхнем углу (выровнен по первой строке заголовка) */}
             {phase === 'active' && (
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 select-none shrink-0">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span>{countdown.label || 'В пути'}</span>
+              <div className="mt-0.5 sm:mt-1 inline-flex items-center justify-center gap-1.5 h-5 sm:h-6 px-2 sm:px-2.5 rounded-full text-[10px] sm:text-[11px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 select-none shrink-0 box-border leading-none">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                <span className="leading-none tabular-nums translate-y-[-0.5px]">{countdown.label || 'В пути'}</span>
               </div>
             )}
             {phase === 'upcoming' && (
               <div
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border select-none shrink-0"
+                className="mt-0.5 sm:mt-1 inline-flex items-center justify-center gap-1.5 h-5 sm:h-6 px-2 sm:px-2.5 rounded-full text-[10px] sm:text-[11px] font-bold border select-none shrink-0 box-border leading-none"
                 style={{
                   backgroundColor: 'color-mix(in srgb, var(--ta) 12%, transparent)',
                   color: 'var(--tad)',
                   borderColor: 'color-mix(in srgb, var(--ta) 30%, transparent)',
                 }}
               >
-                <Plane className="w-3 h-3" />
-                <span>{countdown.label || 'Скоро'}</span>
+                <Plane className="w-3 h-3 shrink-0" />
+                <span className="leading-none tabular-nums translate-y-[-0.5px]">{countdown.label || 'Скоро'}</span>
               </div>
             )}
             {phase === 'past' && (
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--highlight-bg)] text-[var(--text-muted)] border border-[var(--border-color)] select-none shrink-0">
-                <span className="w-1.5 h-1.5 rounded-full bg-[var(--text-muted)]/60" />
-                <span>Завершена</span>
+              <div className="mt-1 sm:mt-1.5 inline-flex items-center justify-center gap-1.5 h-5 sm:h-6 px-2 sm:px-2.5 rounded-full text-[10px] sm:text-[11px] font-semibold bg-[var(--highlight-bg)] text-[var(--text-muted)] border border-[var(--border-color)] select-none shrink-0 box-border leading-none">
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--text-muted)]/60 shrink-0" />
+                <span className="leading-none translate-y-[-0.5px]">Завершена</span>
               </div>
             )}
           </div>
 
           {/* Вычисленная формула поездки на всю ширину карточки: Даты · Дни · Точки маршрута */}
           {(datesLabel || durationDays || routeCount > 0) && (
-            <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs sm:text-[13px] font-medium text-[var(--text-muted)] tabular-nums">
+            <div className="mt-1.5 sm:mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs sm:text-[13px] font-medium text-[var(--text-muted)] tabular-nums">
               {datesLabel && (
                 <span className="inline-flex items-center gap-1.5 text-[var(--text-color)] font-semibold whitespace-nowrap">
                   <Calendar
@@ -148,97 +153,32 @@ export const TripHero = React.memo(({ tripInfo, estimatedTime, firstH1Title }: T
             </div>
           )}
 
-          {/* Блок маршрута (Гибрид 01 + 02: соединённый трек с узлами 01..N) */}
+          {/* Блок маршрута: Сквозная пунктирная акцентная «змейка» + чипы с бубликом старта и точкой финиша */}
           {route && routeCount > 0 && (
-            <div className="mt-3.5 pt-3.5 border-t border-[var(--border-color)]/80">
-              <div
-                className={`grid grid-cols-2 ${desktopGridCols} gap-y-2.5 gap-x-3 sm:gap-x-0 relative`}
-              >
-                {/* Горизонтальная соединительная нить (на десктопе при <= 4 узлах в ряду) */}
-                {routeCount <= 4 && (
-                  <div
-                    aria-hidden="true"
-                    className="hidden sm:block absolute top-[9px] left-4 right-4 h-px bg-[var(--border-color)]"
-                  />
-                )}
+            <div className="mt-2.5 pt-2.5 sm:mt-3.5 sm:pt-3.5 border-t border-[var(--border-color)]/80">
+              {/* Мобильный вид (< sm): 2–3 города в строке со змейкой */}
+              <RouteSerpentineRows
+                rows={mobileRouteRows}
+                routeCount={routeCount}
+                keyPrefix="mob"
+                size="compact"
+                className="sm:hidden"
+              />
 
-                {route.map((city, idx) => {
-                  const isFirst = idx === 0;
-                  const isLast = idx === routeCount - 1;
-                  const isRightAligned = routeCount <= 4 && isLast;
-                  const stepNum = String(idx + 1).padStart(2, '0');
-
-                  return (
-                    <div
-                      key={`${city}-${idx}`}
-                      className={`relative flex sm:flex-col items-baseline sm:items-start gap-1.5 sm:gap-1 min-w-0 ${
-                        isRightAligned
-                          ? 'sm:items-end sm:text-right sm:pl-2'
-                          : 'sm:items-start pr-1'
-                      }`}
-                    >
-                      <div
-                        className={`inline-flex items-baseline gap-1.5 bg-[var(--surface-color)] z-10 shrink-0 ${
-                          isFirst
-                            ? 'sm:pr-2'
-                            : isRightAligned
-                            ? 'sm:pl-2'
-                            : 'sm:px-1.5'
-                        }`}
-                      >
-                        {isFirst ? (
-                          <span
-                            className="w-2 h-2 rounded-full ring-4 ring-[var(--surface-color)] shrink-0 self-center"
-                            style={{ background: 'var(--ta)' }}
-                          />
-                        ) : isLast ? (
-                          <span
-                            className="w-2 h-2 rounded-full border-2 shrink-0 self-center"
-                            style={{
-                              borderColor: 'var(--ta)',
-                              background: 'var(--surface-color)',
-                            }}
-                          />
-                        ) : (
-                          <span className="w-2 h-2 rounded-full bg-[var(--text-muted)]/50 shrink-0 self-center" />
-                        )}
-
-                        <span
-                          className={`text-[10px] leading-none uppercase tracking-wider tabular-nums whitespace-nowrap ${
-                            isFirst
-                              ? 'font-bold'
-                              : 'font-semibold text-[var(--text-muted)]'
-                          }`}
-                          style={isFirst ? { color: 'var(--ta)' } : undefined}
-                        >
-                          {isFirst
-                            ? `${stepNum} · Старт`
-                            : isLast
-                            ? `${stepNum} · Финиш`
-                            : stepNum}
-                        </span>
-                      </div>
-
-                      <span
-                        className={`text-[13px] sm:text-sm leading-snug truncate max-w-full ${
-                          isFirst || isLast
-                            ? 'font-semibold text-[var(--text-color)]'
-                            : 'font-medium text-[var(--text-color)]/90'
-                        }`}
-                        title={city}
-                      >
-                        {city}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
+              {/* Планшетный и десктопный вид (>= sm): до 4 городов в 1 ряд, при 5+ — по 3 в ряд со змейкой */}
+              <RouteSerpentineRows
+                rows={desktopRouteRows}
+                routeCount={routeCount}
+                keyPrefix="desk"
+                size="desktop"
+                className="hidden sm:flex"
+              />
             </div>
           )}
         </div>
 
         {/* Заземлённый футер в одну строку: Время чтения + Прогресс + CTA */}
-        <div className="relative px-3.5 sm:px-6 py-2.5 sm:py-3 bg-[var(--highlight-bg)]/55 border-t border-[var(--border-color)]/80 flex items-center justify-between gap-2 sm:gap-3 flex-nowrap">
+        <div className="relative px-3.5 sm:px-6 py-2 sm:py-3 bg-[var(--highlight-bg)]/55 border-t border-[var(--border-color)]/80 flex items-center justify-between gap-2.5 sm:gap-3 flex-nowrap">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-medium text-[var(--text-muted)] shrink-0 tabular-nums whitespace-nowrap">
               <Clock className="w-3.5 h-3.5 opacity-75 shrink-0" />
@@ -253,7 +193,7 @@ export const TripHero = React.memo(({ tripInfo, estimatedTime, firstH1Title }: T
               <div
                 className="flex-1 min-w-[36px] h-1.5 rounded-full bg-[var(--border-color)] overflow-hidden"
                 role="progressbar"
-                aria-valuenow={percent}
+                aria-valuenow={displayPercent}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-label="Прогресс чтения"
@@ -261,13 +201,17 @@ export const TripHero = React.memo(({ tripInfo, estimatedTime, firstH1Title }: T
                 <div
                   className="h-full w-full rounded-full origin-left will-change-transform"
                   style={{
-                    transform: `scaleX(${percent / 100})`,
+                    transform: `scaleX(${displayPercent / 100})`,
                     background: 'var(--ta)',
                   }}
                 />
               </div>
-              <span className="text-[11px] font-semibold text-[var(--text-muted)] tabular-nums whitespace-nowrap shrink-0">
-                {percent === 100 ? '✓ 100%' : `${percent}%`}
+              <span
+                className={`${
+                  canResume ? 'hidden sm:inline' : 'inline'
+                } text-[11px] font-semibold text-[var(--text-muted)] tabular-nums whitespace-nowrap shrink-0`}
+              >
+                {displayPercent === 100 ? '✓ 100%' : `${displayPercent}%`}
               </span>
             </div>
           </div>

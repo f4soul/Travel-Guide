@@ -14,7 +14,7 @@ export interface ModalProps {
   children: React.ReactNode;
   footer?: React.ReactNode;
   footerContent?: React.ReactNode;
-  maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl';
+  maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl' | '4xl' | '5xl';
   showCloseButton?: boolean;
   showHandle?: boolean;
   initialFocus?: React.RefObject<HTMLElement | null>;
@@ -23,6 +23,8 @@ export interface ModalProps {
   bodyClassName?: string;
   zIndex?: string;
   headerContent?: React.ReactNode;
+  headerActions?: React.ReactNode;
+  subtitleClassName?: string;
   onSubmit?: (e: React.FormEvent) => void;
   /** @deprecated Используйте обертку AnimateHeight для динамического содержимого */
   animateHeight?: boolean;
@@ -34,6 +36,9 @@ const maxWidthMap: Record<NonNullable<ModalProps['maxWidth']>, string> = {
   lg: 'sm:max-w-lg',
   xl: 'sm:max-w-xl',
   '2xl': 'sm:max-w-2xl',
+  '3xl': 'sm:max-w-3xl',
+  '4xl': 'sm:max-w-4xl',
+  '5xl': 'sm:max-w-5xl',
 };
 
 export const Modal: React.FC<ModalProps> = ({
@@ -54,6 +59,8 @@ export const Modal: React.FC<ModalProps> = ({
   bodyClassName = '',
   zIndex = 'z-[500]',
   headerContent,
+  headerActions,
+  subtitleClassName = '',
   onSubmit,
 }) => {
   useScrollLock(isOpen);
@@ -123,11 +130,11 @@ export const Modal: React.FC<ModalProps> = ({
                 {/* Шапка модального окна */}
                 {headerContent ? (
                   headerContent
-                ) : title || icon || showCloseButton ? (
-                  <div className="px-5 py-4 sm:px-6 sm:py-4.5 border-b border-[var(--border-color)] flex items-center justify-between shrink-0 bg-inherit">
-                    <div className="flex items-center gap-3 min-w-0 pr-2">
+                ) : title || icon || showCloseButton || headerActions ? (
+                  <div className="px-4 py-3 sm:px-6 sm:py-4.5 border-b border-[var(--border-color)] flex items-center justify-between shrink-0 bg-inherit">
+                    <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 pr-2">
                       {icon && (
-                        <div className="w-10 h-10 rounded-xl bg-[var(--highlight-bg)] border border-[var(--border-color)] flex items-center justify-center text-[var(--accent-color)] shrink-0">
+                        <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-[var(--highlight-bg)] border border-[var(--border-color)] flex items-center justify-center text-[var(--accent-color)] shrink-0 [&>svg]:w-4 [&>svg]:h-4 sm:[&>svg]:w-5 sm:[&>svg]:h-5">
                           {icon}
                         </div>
                       )}
@@ -136,33 +143,36 @@ export const Modal: React.FC<ModalProps> = ({
                           (typeof title === 'string' ? (
                             <DialogTitle
                               as="h2"
-                              className="text-lg sm:text-[19px] font-bold tracking-tight leading-snug text-[var(--text-color)] truncate"
+                              className="text-base sm:text-[19px] font-bold tracking-tight leading-snug text-[var(--text-color)] truncate"
                             >
                               {title}
                             </DialogTitle>
                           ) : (
-                            <div className="text-lg sm:text-[19px] font-bold tracking-tight leading-snug text-[var(--text-color)] truncate">
+                            <div className="text-base sm:text-[19px] font-bold tracking-tight leading-snug text-[var(--text-color)] truncate">
                               {title}
                             </div>
                           ))}
                         {subtitle && (
-                          <p className="text-[var(--text-muted)] text-xs font-medium mt-0.5 leading-snug truncate">
+                          <p className={`text-[var(--text-muted)] text-[11px] sm:text-xs font-medium mt-0.5 leading-snug line-clamp-1 sm:line-clamp-2 ${subtitleClassName}`}>
                             {subtitle}
                           </p>
                         )}
                       </div>
                     </div>
-                    {showCloseButton && (
-                      <button
-                        type="button"
-                        onClick={handleDialogClose}
-                        disabled={preventBackdropClose}
-                        className="p-2 hover:bg-[var(--highlight-bg)] text-[var(--text-muted)] hover:text-[var(--text-color)] rounded-xl transition-colors active:scale-90 cursor-pointer shrink-0 -mr-2 border-none bg-transparent disabled:opacity-40"
-                        aria-label="Закрыть"
-                      >
-                        <X className="w-5 h-5" />
-                      </button>
-                    )}
+                    <div className="flex items-center gap-1 shrink-0 -mr-2">
+                      {headerActions}
+                      {showCloseButton && (
+                        <button
+                          type="button"
+                          onClick={handleDialogClose}
+                          disabled={preventBackdropClose}
+                          className="p-2 hover:bg-[var(--highlight-bg)] text-[var(--text-muted)] hover:text-[var(--text-color)] rounded-xl transition-colors active:scale-90 cursor-pointer shrink-0 border-none bg-transparent disabled:opacity-40"
+                          aria-label="Закрыть"
+                        >
+                          <X className="w-5 h-5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ) : null}
 

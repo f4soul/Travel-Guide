@@ -1,15 +1,18 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { cardItem, popoverTop } from '../../lib/motionPresets';
+import { cardItem, popoverTop, popoverBottom } from '../../lib/motionPresets';
 import { LibraryTrip } from '../../store/useLibraryStore';
 import {
   TripInfo,
+  formatShortTripTitle,
   formatTripDates,
   getTripCountdown,
   getTripPhase,
   getTripDurationDays,
   formatTripDuration,
   formatRoutePointsCount,
+  buildMobileRouteRows,
+  buildCardDesktopRouteRows,
 } from '../../lib/tripInfo';
 import {
   Share2,
@@ -19,14 +22,17 @@ import {
   KeyRound,
   Trash2,
   FileEdit,
+  RefreshCw,
   Download,
   Shield,
   Copy,
   ArrowRight,
   CloudOff,
   Plane,
+  Calendar,
 } from 'lucide-react';
 import { copyToClipboard } from '../../lib/toast';
+import { RouteSerpentineRows } from '../ui/RouteSerpentineRows';
 
 interface TripPassportCardProps {
   trip: LibraryTrip;
@@ -41,6 +47,7 @@ interface TripPassportCardProps {
   onOpenNotes: (code: string) => void;
   onShare: (trip: LibraryTrip) => void;
   onDownload: (trip: LibraryTrip) => void;
+  onEditGuide?: (code: string) => void;
   onUpdateGuide: (code: string) => void;
   onOpenSecurity: (trip: LibraryTrip) => void;
   onDelete: (trip: LibraryTrip) => void;
@@ -49,7 +56,7 @@ interface TripPassportCardProps {
   onCloseMenu: () => void;
 }
 
-const MENU_SPACE_PX = 320;
+const MENU_SPACE_PX = 190;
 
 export const TripPassportCard = React.memo(({
   trip,
@@ -61,6 +68,7 @@ export const TripPassportCard = React.memo(({
   onOpenNotes,
   onShare,
   onDownload,
+  onEditGuide,
   onUpdateGuide,
   onOpenSecurity,
   onDelete,
@@ -78,16 +86,23 @@ export const TripPassportCard = React.memo(({
 
   const accentColor = trip.meta.accentColor || '';
   const accentDark = trip.meta.accentColorDark || accentColor;
-  const displayTitle = trip.meta.title || info?.title || 'Новая поездка';
+  const rawTitle = trip.meta.title || info?.title || 'Новая поездка';
+  const displayTitle = formatShortTripTitle(rawTitle, rawTitle);
   const routeList = info?.route && info.route.length > 0 ? info.route : null;
   const routeCount = routeList ? routeList.length : 0;
 
-  // Компактный срез для 1-строчной связанной нити маршрута (до 4 узлов)
-  const displayRouteNodes = useMemo(() => {
-    if (!routeList) return null;
-    if (routeList.length <= 4) return routeList;
-    return [routeList[0], routeList[1], '…', routeList[routeList.length - 1]];
-  }, [routeList]);
+  // Разбивка маршрута с учётом реальной ширины карточки в сетке:
+  // - < lg (мобильные и портретный планшет в 2 колонки ~320-350px): по 2–3 города в ряд без обрезаний
+  // - >= lg (широкий планшет и ПК в 2 колонки ~420-440px): 4 города в 1 ряд при компактных названиях («Китай») или 2+2 («Кения»), 5+ по 3 в ряд
+  const mobileRouteRows = useMemo(
+    () => (routeList ? buildMobileRouteRows(routeList) : []),
+    [routeList]
+  );
+
+  const desktopGridRouteRows = useMemo(
+    () => (routeList ? buildCardDesktopRouteRows(routeList) : []),
+    [routeList]
+  );
 
   const tripDates = info?.dateFrom && info?.dateTo
     ? formatTripDates(info.dateFrom, info.dateTo)
@@ -95,13 +110,13 @@ export const TripPassportCard = React.memo(({
 
   const clampedPercent = Math.min(100, Math.max(0, Math.round(readingPercent || 0)));
 
-  // Меню «…»: флип вверх, если снизу меньше ~320px
+  // Меню «…»: открывается вниз, флипает вверх только если в самом низу окна нет места
   const handleToggleMenu = (e: React.MouseEvent) => {
     if (!isMenuOpen) {
       const rect = menuBtnRef.current?.getBoundingClientRect();
       if (rect) {
         const spaceBottom = window.innerHeight - rect.bottom;
-        setMenuUp(spaceBottom < MENU_SPACE_PX && rect.top > MENU_SPACE_PX);
+        setMenuUp(spaceBottom < MENU_SPACE_PX && rect.top > 300);
       }
     }
     onToggleMenu(e);
@@ -173,7 +188,7 @@ export const TripPassportCard = React.memo(({
           ref={menuBtnRef}
           type="button"
           onClick={handleToggleMenu}
-          className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors duration-150 border ${
+          className={`w-9 h-9 sm:w-8 sm:h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors duration-150 border ${
             isMenuOpen
               ? 'bg-[var(--highlight-bg)] border-[var(--border-color)] text-[var(--text-color)] shadow-xs'
               : 'bg-transparent hover:bg-[var(--highlight-bg)] border-transparent hover:border-[var(--border-color)] text-[var(--text-muted)] hover:text-[var(--text-color)]'
@@ -194,14 +209,14 @@ export const TripPassportCard = React.memo(({
           <AnimatePresence>
             {isMenuOpen && (
               <motion.div
-                {...popoverTop}
-                className="pointer-events-auto isolate transform-gpu will-change-[transform,opacity] w-52 p-1.5 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl shadow-xl flex flex-col gap-0.5"
+                {...(menuUp ? popoverBottom : popoverTop)}
+                className="pointer-events-auto isolate transform-gpu will-change-[transform,opacity] w-56 sm:w-52 p-1.5 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl shadow-xl flex flex-col gap-0.5"
                 onClick={(e) => e.stopPropagation()}
               >
                 <button
                   type="button"
                   onClick={(e) => { e.stopPropagation(); onCloseMenu(); onShare(trip); }}
-                  className="w-full text-left px-3 py-2 text-xs md:text-sm rounded-xl flex items-center gap-2.5 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium"
+                  className="w-full text-left px-3.5 py-2.5 sm:py-2 min-h-[40px] sm:min-h-[36px] text-xs sm:text-sm rounded-xl flex items-center gap-2.5 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium box-border"
                 >
                   <Share2 className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
                   <span>Поделиться</span>
@@ -210,7 +225,7 @@ export const TripPassportCard = React.memo(({
                 <button
                   type="button"
                   onClick={(e) => { e.stopPropagation(); onCloseMenu(); copyToClipboard(trip.tripCode, `Код поездки скопирован: ${trip.tripCode}`); }}
-                  className="w-full text-left px-3 py-2 text-xs md:text-sm rounded-xl flex items-center gap-2.5 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium"
+                  className="w-full text-left px-3.5 py-2.5 sm:py-2 min-h-[40px] sm:min-h-[36px] text-xs sm:text-sm rounded-xl flex items-center gap-2.5 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium box-border"
                 >
                   <Copy className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
                   <span>Копировать код</span>
@@ -219,25 +234,36 @@ export const TripPassportCard = React.memo(({
                 <button
                   type="button"
                   onClick={(e) => { e.stopPropagation(); onCloseMenu(); onDownload(trip); }}
-                  className="w-full text-left px-3 py-2 text-xs md:text-sm rounded-xl flex items-center gap-2.5 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium"
+                  className="w-full text-left px-3.5 py-2.5 sm:py-2 min-h-[40px] sm:min-h-[36px] text-xs sm:text-sm rounded-xl flex items-center gap-2.5 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium box-border"
                 >
                   <Download className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
                   <span>Скачать (.md)</span>
                 </button>
 
+                {onEditGuide && (
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); onCloseMenu(); onEditGuide(trip.tripCode); }}
+                    className="w-full text-left px-3.5 py-2.5 sm:py-2 min-h-[40px] sm:min-h-[36px] text-xs sm:text-sm rounded-xl flex items-center gap-2.5 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium box-border"
+                  >
+                    <FileEdit className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                    <span>Редактировать гайд</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={(e) => { e.stopPropagation(); onCloseMenu(); onUpdateGuide(trip.tripCode); }}
-                  className="w-full text-left px-3 py-2 text-xs md:text-sm rounded-xl flex items-center gap-2.5 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium"
+                  className="w-full text-left px-3.5 py-2.5 sm:py-2 min-h-[40px] sm:min-h-[36px] text-xs sm:text-sm rounded-xl flex items-center gap-2.5 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium box-border"
                 >
-                  <FileEdit className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                  <RefreshCw className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
                   <span>Обновить гайд</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={(e) => { e.stopPropagation(); onCloseMenu(); onOpenSecurity(trip); }}
-                  className="w-full text-left px-3 py-2 text-xs md:text-sm rounded-xl flex items-center gap-2.5 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium"
+                  className="w-full text-left px-3.5 py-2.5 sm:py-2 min-h-[40px] sm:min-h-[36px] text-xs sm:text-sm rounded-xl flex items-center gap-2.5 hover:bg-[var(--highlight-bg)] text-[var(--text-color)] transition-colors cursor-pointer border-none font-medium box-border"
                 >
                   <Shield className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
                   <span>Безопасность</span>
@@ -248,7 +274,7 @@ export const TripPassportCard = React.memo(({
                 <button
                   type="button"
                   onClick={(e) => { e.stopPropagation(); onCloseMenu(); onDelete(trip); }}
-                  className="w-full text-left px-3 py-2 text-xs md:text-sm rounded-xl flex items-center gap-2.5 hover:bg-red-500/10 text-red-500 hover:text-red-600 transition-colors cursor-pointer border-none font-medium"
+                  className="w-full text-left px-3.5 py-2.5 sm:py-2 min-h-[40px] sm:min-h-[36px] text-xs sm:text-sm rounded-xl flex items-center gap-2.5 hover:bg-red-500/10 text-red-500 hover:text-red-600 transition-colors cursor-pointer border-none font-medium box-border"
                 >
                   <Trash2 className="w-4 h-4 text-red-500 shrink-0" />
                   <span>Убрать из списка</span>
@@ -265,35 +291,53 @@ export const TripPassportCard = React.memo(({
         <div className="flex items-center justify-between gap-2 pr-9 min-h-[24px]">
           <div className="flex items-center gap-2 flex-wrap">
             {badge === 'current' && (
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[var(--accent-color)]/15 text-[var(--accent-color)] border border-[var(--accent-color)]/30 select-none">
-                <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-color)] animate-pulse" />
-                <span>Сейчас открыта</span>
+              <span className="inline-flex items-center justify-center gap-1.5 text-[11px] font-bold h-6 px-2.5 rounded-full bg-[var(--accent-color)]/15 text-[var(--accent-color)] border border-[var(--accent-color)]/30 select-none box-border leading-none">
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-color)] animate-pulse shrink-0" />
+                <span className="leading-none translate-y-[-0.5px]">Сейчас открыта</span>
               </span>
             )}
             {badge === 'active' && (
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 select-none">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span>{countdown?.label || 'В пути'}</span>
+              <span className="inline-flex items-center justify-center gap-1.5 text-[11px] font-bold h-6 px-2.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 select-none box-border leading-none">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                <span className="leading-none tabular-nums translate-y-[-0.5px]">{countdown?.label || 'В пути'}</span>
               </span>
             )}
             {badge === 'upcoming' && (
               <span
-                className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-full border select-none"
+                className="inline-flex items-center justify-center gap-1.5 text-[11px] font-bold h-6 px-2.5 rounded-full border select-none box-border leading-none"
                 style={{
                   backgroundColor: 'color-mix(in srgb, var(--ta) 12%, transparent)',
                   color: 'var(--tad)',
                   borderColor: 'color-mix(in srgb, var(--ta) 30%, transparent)',
                 }}
               >
-                <Plane className="w-3 h-3" />
-                <span>{countdown?.label || 'Скоро'}</span>
+                <Plane className="w-3 h-3 shrink-0" />
+                <span className="leading-none tabular-nums translate-y-[-0.5px]">{countdown?.label || 'Скоро'}</span>
               </span>
             )}
             {badge === 'past' && (
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[var(--highlight-bg)] text-[var(--text-muted)] border border-[var(--border-color)] select-none">
-                <span>Завершена</span>
+              <span className="inline-flex items-center justify-center gap-1.5 text-[11px] font-semibold h-6 px-2.5 rounded-full bg-[var(--highlight-bg)] text-[var(--text-muted)] border border-[var(--border-color)] select-none box-border leading-none">
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--text-muted)]/60 shrink-0" />
+                <span className="leading-none translate-y-[-0.5px]">Завершена</span>
               </span>
             )}
+
+            {/* Чип с кодом поездки для быстрой навигации и копирования в 1 клик */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                copyToClipboard(trip.tripCode, `Код поездки скопирован: ${trip.tripCode}`);
+              }}
+              title="Нажмите, чтобы скопировать код поездки"
+              className="inline-flex items-center justify-center gap-1.5 h-6 px-2.5 rounded-full bg-[var(--highlight-bg)]/80 hover:bg-[var(--highlight-bg)] border border-[var(--border-color)] hover:border-[var(--accent-color)]/40 text-[11px] font-mono font-bold tracking-[0.12em] uppercase text-[var(--text-color)] cursor-pointer active:scale-95 transition-all select-none box-border leading-none"
+            >
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: accentColor || 'var(--accent-color)' }}
+              />
+              <span className="leading-none translate-y-[-0.5px]">{trip.tripCode}</span>
+            </button>
 
             {(isOfflineReady || trip.meta.isLocked || trip.meta.hasPin) && (
               <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]/75">
@@ -328,26 +372,38 @@ export const TripPassportCard = React.memo(({
 
         {/* Заголовок Literata + Формула метаданных на всю ширину карточки */}
         <div className="mt-2.5 min-w-0">
-          <h3 className="font-serif text-xl md:text-2xl font-bold text-[var(--text-color)] tracking-tight leading-snug truncate">
+          <h3 className="font-serif text-xl md:text-[21px] lg:text-2xl font-bold text-[var(--text-color)] tracking-tight leading-snug line-clamp-2">
             {displayTitle}
           </h3>
 
           {hasMetaFormula ? (
-            <p className="mt-1 text-xs font-medium text-[var(--text-muted)] tabular-nums truncate">
-              {tripDates && <span className="text-[var(--text-color)]/90">{tripDates}</span>}
+            <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs font-medium text-[var(--text-muted)] tabular-nums">
+              {tripDates && (
+                <span className="inline-flex items-center gap-1.5 text-[var(--text-color)] font-semibold whitespace-nowrap">
+                  <Calendar
+                    className="w-3.5 h-3.5 shrink-0"
+                    style={{ color: 'var(--ta)' }}
+                  />
+                  <span>{tripDates}</span>
+                </span>
+              )}
               {tripDates && durationDays && (
-                <span className="opacity-40 mx-1.5" aria-hidden="true">
+                <span className="opacity-40 select-none" aria-hidden="true">
                   ·
                 </span>
               )}
-              {durationDays && <span>{formatTripDuration(durationDays, true)}</span>}
+              {durationDays && (
+                <span className="whitespace-nowrap">{formatTripDuration(durationDays, true)}</span>
+              )}
               {(tripDates || durationDays) && routeCount > 0 && (
-                <span className="opacity-40 mx-1.5" aria-hidden="true">
+                <span className="opacity-40 select-none" aria-hidden="true">
                   ·
                 </span>
               )}
-              {routeCount > 0 && <span>{formatRoutePointsCount(routeCount, true)}</span>}
-            </p>
+              {routeCount > 0 && (
+                <span className="whitespace-nowrap">{formatRoutePointsCount(routeCount, true)}</span>
+              )}
+            </div>
           ) : trip.meta.subtitle ? (
             <p className="mt-1 text-xs font-medium text-[var(--text-muted)] truncate">
               {trip.meta.subtitle}
@@ -355,46 +411,35 @@ export const TripPassportCard = React.memo(({
           ) : null}
         </div>
 
-        {/* Связанная нить маршрута для компактной карточки */}
-        {displayRouteNodes && displayRouteNodes.length > 0 && (
-          <div className="mt-3.5 pt-3 border-t border-[var(--border-color)]/70 flex items-center gap-1.5 text-xs font-medium text-[var(--text-color)]/90 overflow-hidden">
-            <span
-              className="w-1.5 h-1.5 rounded-full shrink-0"
-              style={{ background: 'var(--ta)' }}
-              aria-hidden="true"
+        {/* Связанная нить маршрута (сквозная пунктирная акцентная «змейка» + чипы строго по левой/правой направляющим карточки) */}
+        {routeCount > 0 && (
+          <div className="mt-3 pt-2.5 sm:pt-3 border-t border-[var(--border-color)]/70">
+            {/* Мобильный и портретно-планшетный вид (< lg): 2–3 города в строке со змейкой без троеточий */}
+            <RouteSerpentineRows
+              rows={mobileRouteRows}
+              routeCount={routeCount}
+              keyPrefix="card-mob"
+              size="compact"
+              className="lg:hidden"
             />
-            {displayRouteNodes.map((city, idx) => {
-              const isEndpoint = idx === 0 || idx === displayRouteNodes.length - 1;
-              return (
-                <React.Fragment key={`${city}-${idx}`}>
-                  <span
-                    className={`truncate ${
-                      isEndpoint
-                        ? 'font-semibold text-[var(--text-color)]'
-                        : 'text-[var(--text-muted)]'
-                    }`}
-                    title={city}
-                  >
-                    {city}
-                  </span>
-                  {idx < displayRouteNodes.length - 1 && (
-                    <span
-                      className="h-px flex-1 min-w-[10px] bg-[var(--border-color)]"
-                      aria-hidden="true"
-                    />
-                  )}
-                </React.Fragment>
-              );
-            })}
+
+            {/* Десктопный вид в 2 колонки (>= lg): до 4 коротких городов в 1 ряд («Китай») или 2+2 («Кения»), 5+ по 3 в ряд */}
+            <RouteSerpentineRows
+              rows={desktopGridRouteRows}
+              routeCount={routeCount}
+              keyPrefix="card-desk"
+              size="compact"
+              className="hidden lg:flex"
+            />
           </div>
         )}
 
-        {/* Тонкий прогресс-бар с подписью */}
+        {/* Тонкий прогресс-бар с подписью (единый стиль с TripHero) */}
         <div
           className="mt-auto pt-3.5 flex items-center gap-2.5"
           title={`Прочитано ${clampedPercent}%`}
         >
-          <div className="flex-1 h-1 rounded-full bg-[var(--highlight-bg)] overflow-hidden">
+          <div className="flex-1 h-1.5 rounded-full bg-[var(--border-color)] overflow-hidden">
             <div
               className="h-full w-full origin-left transition-transform rounded-full"
               style={{
@@ -404,7 +449,7 @@ export const TripPassportCard = React.memo(({
             />
           </div>
           <span className="text-[11px] font-semibold text-[var(--text-muted)] tabular-nums shrink-0">
-            {clampedPercent}%
+            {clampedPercent === 100 ? '✓ 100%' : `${clampedPercent}%`}
           </span>
         </div>
       </div>
@@ -415,20 +460,20 @@ export const TripPassportCard = React.memo(({
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); onShare(trip); }}
-            className="w-8 h-8 rounded-full bg-[var(--surface-color)] hover:bg-[var(--highlight-bg)] text-[var(--text-muted)] hover:text-[var(--text-color)] flex items-center justify-center transition-colors border border-[var(--border-color)] cursor-pointer shrink-0"
+            className="w-9 h-9 sm:w-8 sm:h-8 rounded-full bg-[var(--surface-color)] hover:bg-[var(--highlight-bg)] text-[var(--text-muted)] hover:text-[var(--text-color)] flex items-center justify-center transition-colors border border-[var(--border-color)] cursor-pointer shrink-0"
             title="Поделиться поездкой"
             aria-label="Поделиться поездкой"
           >
-            <Share2 className="w-3.5 h-3.5" />
+            <Share2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
           </button>
 
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); onOpenNotes(trip.tripCode); }}
-            className="h-8 px-3 rounded-full bg-[var(--surface-color)] hover:bg-[var(--highlight-bg)] text-[var(--text-muted)] hover:text-[var(--text-color)] text-xs font-medium inline-flex items-center gap-1.5 transition-colors border border-[var(--border-color)] cursor-pointer shrink-0"
+            className="h-9 sm:h-8 px-3.5 sm:px-3 rounded-full bg-[var(--surface-color)] hover:bg-[var(--highlight-bg)] text-[var(--text-muted)] hover:text-[var(--text-color)] text-xs sm:text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors border border-[var(--border-color)] cursor-pointer shrink-0"
             title="Открыть заметки"
           >
-            <FileText className="w-3.5 h-3.5" />
+            <FileText className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
             <span>Заметки</span>
           </button>
         </div>
@@ -437,10 +482,10 @@ export const TripPassportCard = React.memo(({
           type="button"
           onClick={(e) => { e.stopPropagation(); onOpen(trip.tripCode); }}
           style={{ background: 'var(--tad)' }}
-          className="h-8 px-3.5 rounded-full text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs hover:brightness-110 active:scale-[0.98] transition-all cursor-pointer shrink-0"
+          className="h-9 sm:h-8 px-4 sm:px-3.5 rounded-full text-white text-xs sm:text-[13px] font-semibold inline-flex items-center gap-1.5 shadow-xs hover:brightness-110 active:scale-[0.98] transition-all cursor-pointer shrink-0"
         >
           <span>{isCurrent ? 'Читать' : 'Открыть'}</span>
-          <ArrowRight className="w-3.5 h-3.5" />
+          <ArrowRight className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
         </button>
       </div>
     </motion.div>

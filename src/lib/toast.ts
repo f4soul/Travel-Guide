@@ -6,6 +6,7 @@ export interface ToastItem {
 
 type ToastListener = (toasts: ToastItem[]) => void;
 let currentToasts: ToastItem[] = [];
+let activeTimer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<ToastListener>();
 
 function notify() {
@@ -22,17 +23,24 @@ export function subscribeToasts(listener: ToastListener): () => void {
 }
 
 export function removeToast(id: string): void {
-  currentToasts = currentToasts.filter((t) => t.id !== id);
+  const next = currentToasts.filter((t) => t.id !== id);
+  if (next.length === currentToasts.length) return;
+  currentToasts = next;
   notify();
 }
 
-export const showToast = (message: string, duration = 2400): void => {
+export const showToast = (message: string, duration = 2600): void => {
+  if (activeTimer) {
+    clearTimeout(activeTimer);
+    activeTimer = null;
+  }
   const id = Math.random().toString(36).slice(2, 9);
   // Keep the latest toast active, cleanly replacing previous one
   currentToasts = [{ id, message, duration }];
   notify();
 
-  setTimeout(() => {
+  activeTimer = setTimeout(() => {
+    activeTimer = null;
     removeToast(id);
   }, duration);
 };

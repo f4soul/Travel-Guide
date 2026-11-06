@@ -321,11 +321,16 @@ export const MiniMap = () => {
     if (docHeight <= 0) return;
 
     const newPositions: MarkerPosition[] = [];
+    let fallbackHeaders: HTMLElement[] | null = null;
     headers.forEach((header) => {
       let el = document.getElementById(header.id);
       if (!el) {
-        const allHeaders = Array.from(document.querySelectorAll('.markdown-body h1, .markdown-body h2, .markdown-body h3'));
-        el = allHeaders.find(h => (h as HTMLElement).innerText?.includes(header.title) || h.textContent?.includes(header.title)) as HTMLElement | null;
+        if (!fallbackHeaders) {
+          fallbackHeaders = Array.from(
+            document.querySelectorAll('.markdown-body h1, .markdown-body h2, .markdown-body h3')
+          );
+        }
+        el = fallbackHeaders.find((h) => h.textContent?.includes(header.title)) ?? null;
       }
       if (!el) return;
       const rect = el.getBoundingClientRect();
@@ -366,9 +371,12 @@ export const MiniMap = () => {
     }
   }, [headers, setMinimapRightOffset, minimapMode]);
 
-  // Synchronous offset recalculation when side panels toggle push layout
-  useLayoutEffect(() => {
-    recalculateGeometry();
+  // Offset recalculation when side panels toggle push layout
+  useEffect(() => {
+    const rafId = requestAnimationFrame(() => {
+      recalculateGeometry();
+    });
+    return () => cancelAnimationFrame(rafId);
   }, [activePanel, recalculateGeometry]);
 
   // Multi-trigger geometry observation (Headers, RAF, ResizeObserver, Fonts, Orientation)

@@ -11,6 +11,20 @@ service cloud.firestore {
              request.auth.uid in get(/databases/$(database)/documents/trips/$(tripCode)/authors/$(key)).data.uids;
     }
 
+    function isTripOwner(tripCode) {
+      let info = get(/databases/$(database)/documents/trips/$(tripCode)/meta/info).data;
+      return request.auth != null &&
+             exists(/databases/$(database)/documents/trips/$(tripCode)/meta/info) && (
+               info.get('ownerUid', null) == request.auth.uid ||
+               info.get('authorId', null) == request.auth.uid ||
+               ('ownerUids' in info && info.ownerUids is list && request.auth.uid in info.ownerUids)
+             );
+    }
+
+    match /users/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
     match /libraries/{libraryCode} {
       allow read, write: if true;
       
@@ -54,7 +68,8 @@ service cloud.firestore {
           resource.data.authorId == request.auth.uid || 
           !('authorId' in resource.data) ||
           resource.data.authorId == null ||
-          isLinkedAuthor(tripCode, resource.data.get('authorKey', null), resource.data.get('authorName', null))
+          isLinkedAuthor(tripCode, resource.data.get('authorKey', null), resource.data.get('authorName', null)) ||
+          isTripOwner(tripCode)
         );
       }
       
@@ -65,7 +80,8 @@ service cloud.firestore {
           resource.data.authorId == request.auth.uid || 
           !('authorId' in resource.data) ||
           resource.data.authorId == null ||
-          isLinkedAuthor(tripCode, resource.data.get('authorKey', null), resource.data.get('authorName', null))
+          isLinkedAuthor(tripCode, resource.data.get('authorKey', null), resource.data.get('authorName', null)) ||
+          isTripOwner(tripCode)
         );
       }
       
@@ -76,7 +92,8 @@ service cloud.firestore {
           resource.data.authorId == request.auth.uid || 
           !('authorId' in resource.data) ||
           resource.data.authorId == null ||
-          isLinkedAuthor(tripCode, resource.data.get('authorKey', null), resource.data.get('authorName', null))
+          isLinkedAuthor(tripCode, resource.data.get('authorKey', null), resource.data.get('authorName', null)) ||
+          isTripOwner(tripCode)
         );
         
         match /chunks/{chunkId} {
@@ -86,7 +103,8 @@ service cloud.firestore {
             resource.data.authorId == request.auth.uid || 
             !('authorId' in resource.data) ||
             resource.data.authorId == null ||
-            isLinkedAuthor(tripCode, resource.data.get('authorKey', null), resource.data.get('authorName', null))
+            isLinkedAuthor(tripCode, resource.data.get('authorKey', null), resource.data.get('authorName', null)) ||
+            isTripOwner(tripCode)
           );
         }
       }

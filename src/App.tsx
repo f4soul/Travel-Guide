@@ -3,15 +3,15 @@ import { Loader2, AlertCircle, X } from 'lucide-react';
 import { CompassLoader } from './components/common/CompassLoader';
 import { vibrate } from './lib/haptics';
 import { onAuthStateChanged } from 'firebase/auth';
-import { doc, setDoc, getDoc, collection, getDocs } from 'firebase/firestore';
+import { doc, setDoc, getDoc, collection, getDocs, arrayUnion } from 'firebase/firestore';
 import { auth, db, signInAnonymously } from './lib/firebase';
 import { defaultTripConfig, loadTripConfig, TripConfig } from './lib/tripConfig';
-import { useAppStore, registerAuthor } from './store/useAppStore';
+import { useAppStore, registerAuthor, persistTripAccentsSync, applyStoredTripAccentsSync } from './store/useAppStore';
 import { useUiStore, PanelType } from './store/useUiStore';
 import { useDataStore } from './store/useDataStore';
-import { useLibraryStore } from './store/useLibraryStore';
+import { useLibraryStore, isDeletedTripCode, isTripOwnerByMeta } from './store/useLibraryStore';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
-import { getCachedGuide, setCachedGuide } from './lib/guideCache';
+import { getCachedGuide, getCachedGuideSync, setCachedGuide } from './lib/guideCache';
 import { showToast } from './lib/toast';
 import { TopNav } from './components/layout/TopNav';
 import { InstallBanner } from './components/layout/InstallBanner';
@@ -19,26 +19,27 @@ import { ToastContainer } from './components/layout/ToastContainer';
 import { BottomNav } from './components/layout/BottomNav';
 import { MiniMap } from './components/layout/MiniMap';
 import { ScrollToTop } from './components/layout/ScrollToTop';
-import { MarkdownReader } from './components/guide/MarkdownReader';
+import { FloatingSectionToast } from './components/layout/FloatingSectionToast';
+import { MarkdownReader, preparseGuideContent } from './components/guide/MarkdownReader';
 import { SidePanel } from './components/modals/SidePanel';
 import { TocPanel } from './components/modals/TocPanel';
 import { BookmarksPanel } from './components/modals/BookmarksPanel';
+import { NotesPanel } from './components/modals/NotesPanel';
+import { SearchPanel } from './components/modals/SearchPanel';
+import { WeatherPanel } from './components/modals/WeatherPanel';
 
 const PANEL_CHUNK_WARMERS: Record<Exclude<PanelType, null>, Promise<unknown>> = {
   toc: Promise.resolve(),
   bookmarks: Promise.resolve(),
-  notes: import('./components/modals/NotesPanel'),
-  search: import('./components/modals/SearchPanel'),
+  notes: Promise.resolve(),
+  search: Promise.resolve(),
   map: import('./components/modals/MapPanel'),
-  weather: import('./components/modals/WeatherPanel'),
+  weather: Promise.resolve(),
 };
 
 const MapPanel = lazy(() => import('./components/modals/MapPanel').then(m => ({ default: m.MapPanel })));
-const WeatherPanel = lazy(() => import('./components/modals/WeatherPanel').then(m => ({ default: m.WeatherPanel })));
-const NotesPanel = lazy(() => import('./components/modals/NotesPanel').then(m => ({ default: m.NotesPanel })));
 const libraryScreenPromise = import('./components/library/LibraryScreen');
 const LibraryScreen = lazy(() => libraryScreenPromise.then(m => ({ default: m.LibraryScreen })));
-const SearchPanel = lazy(() => import('./components/modals/SearchPanel').then(m => ({ default: m.SearchPanel })));
 
 import { LibrarySetupModal } from './components/modals/LibrarySetupModal';
 import { WelcomeScreen } from './components/modals/WelcomeScreen';
@@ -62,6 +63,15 @@ const PANEL_TITLES: Record<NonNullable<PanelType>, string> = {
 
 import { generateSecureCode, isTripUnlocked } from './lib/security';
 import { TripPinModal } from './components/modals/TripPinModal';
+import { AuthModal } from './components/modals/AuthModal';
+import {
+  syncUserAccountAndLibrary,
+  syncAuthorNotesAcrossTrips,
+  detectPrimaryProvider,
+  resolveUserPhotoUrl,
+  resolveUserEmail,
+  applyEmailVerificationCode,
+} from './lib/authSync';
 
 const generateTripCode = () => generateSecureCode(6);
 
@@ -108,9 +118,24 @@ function App() {
   const [hasMapBeenOpened, setHasMapBeenOpened] = useState(false);
 
   // Контент панели живёт на 380мс дольше, чем activePanel, —
-  // чтобы тело панели не пустело во время анимации закрытия,
-  // а при переключении панелей старая панель сохраняется до готовности чанка новой.
-  const [displayPanel, setDisplayPanel] = useState<PanelType | null>(null);
+  // чтобы тело панели не пустело во время анимации закрытия.
+  const [displayPanel, setDisplayPanel] = useState<PanelType | null>(activePanel);
+  const [prevActivePanel, setPrevActivePanel] = useState<PanelType>(activePanel);
+  const [panelSessionId, setPanelSessionId] = useState(0);
+
+  if (activePanel !== prevActivePanel) {
+    const wasClosed = prevActivePanel === null;
+    setPrevActivePanel(activePanel);
+    if (activePanel !== null) {
+      setDisplayPanel(activePanel);
+      if (wasClosed) {
+        setPanelSessionId((s) => s + 1);
+      }
+      if (activePanel === 'map' && !hasMapBeenOpened) {
+        setHasMapBeenOpened(true);
+      }
+    }
+  }
 
   useEffect(() => {
     if (!tripCode) return;
@@ -135,32 +160,9 @@ function App() {
   }, [tripCode]);
 
   useEffect(() => {
-    if (activePanel !== null) {
-      if (activePanel === displayPanel) return;
-      let cancelled = false;
-      const flip = () => {
-        if (!cancelled) setDisplayPanel(activePanel);
-      };
-      const chunk = PANEL_CHUNK_WARMERS[activePanel];
-      const safety = setTimeout(flip, 400); // страховка: никогда не ждём дольше 400 мс
-      if (chunk) {
-        chunk.then(flip, flip);
-      } else {
-        flip();
-      }
-      return () => {
-        cancelled = true;
-        clearTimeout(safety);
-      };
-    }
-    const timer = setTimeout(() => setDisplayPanel(null), 380); // закрытие: как было
+    if (activePanel !== null) return;
+    const timer = setTimeout(() => setDisplayPanel(null), 380);
     return () => clearTimeout(timer);
-  }, [activePanel]);
-
-  useEffect(() => {
-    if (activePanel === 'map') {
-      setHasMapBeenOpened(true);
-    }
   }, [activePanel]);
 
   // Global Hotkeys for Desktop
@@ -204,9 +206,29 @@ function App() {
 
   const { subscribeToTripData } = useDataStore();
   const { fetchTripMeta, addTripToLibrary, libraryTrips } = useLibraryStore();
-  const [guideContent, setGuideContent] = useState('');
-  const [isLoadingGuide, setIsLoadingGuide] = useState(false);
+  const [contentTripCode, setContentTripCode] = useState<string | null>(() => tripCode);
+  const [guideContent, setGuideContent] = useState<string>(() => getCachedGuideSync(tripCode) || '');
+  const [isLoadingGuide, setIsLoadingGuide] = useState<boolean>(() =>
+    Boolean(tripCode && !getCachedGuideSync(tripCode))
+  );
   const [guideLoadError, setGuideLoadError] = useState(false);
+
+  // Синхронное переключение текста гайда в том же кадре рендера при смене tripCode,
+  // чтобы новая шапка TripHero никогда не рендерилась поверх старого текста предыдущей поездки
+  if (tripCode !== contentTripCode) {
+    setContentTripCode(tripCode);
+    const syncCached = getCachedGuideSync(tripCode);
+    if (syncCached) {
+      setGuideContent(syncCached);
+      setIsLoadingGuide(false);
+      setGuideLoadError(false);
+    } else {
+      setGuideContent('');
+      setIsLoadingGuide(Boolean(tripCode));
+      setGuideLoadError(false);
+    }
+  }
+
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
@@ -304,7 +326,7 @@ function App() {
           
           if (meta) {
             const currentUid = userUid || auth.currentUser?.uid;
-            const isOwner = meta.ownerUid && meta.ownerUid === currentUid;
+            const isOwner = isTripOwnerByMeta(meta, currentUid, useAppStore.getState().linkedUids, userName);
 
             if (meta.isLocked && !isOwner) {
               import('./lib/toast').then(({ showToast }) => {
@@ -380,23 +402,14 @@ function App() {
     }
   }, [isAuthReady, userName, tripCode, libraryCode, isMigrating, tripConfig, setLibraryCode, addTripToLibrary, userUid]);
 
-  // Keep library owner metadata up to date in Firestore
+  // Keep library owner metadata up to date in Firestore (strictly after Firebase Auth state is resolved)
   useEffect(() => {
-    if (!libraryCode) return;
+    if (!isAuthReady || !libraryCode) return;
 
     let isCancelled = false;
     const syncLibraryMeta = async () => {
       try {
-        let currentUid = auth.currentUser?.uid || userUid;
-        if (!currentUid) {
-          try {
-            const cred = await signInAnonymously(auth);
-            currentUid = cred.user.uid;
-            if (!isCancelled) setUserUid(currentUid);
-          } catch (e) {
-            console.warn("Auth initialization in metadata sync:", e);
-          }
-        }
+        const currentUid = auth.currentUser?.uid || userUid;
         if (currentUid && !isCancelled) {
           const libraryRef = doc(db, 'libraries', libraryCode);
           const libSnap = await getDoc(libraryRef);
@@ -415,9 +428,26 @@ function App() {
             }
           }
 
-          const currentName = userName || useAppStore.getState().userName;
+          const libData = libSnap.exists() ? libSnap.data() : {};
+          const existingOwnerUid = typeof libData?.ownerUid === 'string' ? libData.ownerUid : null;
+          const existingLinked = Array.isArray(libData?.linkedUids) ? (libData.linkedUids as string[]) : [];
+          const appStore = useAppStore.getState();
+          const mergedUids = Array.from(
+            new Set(
+              [
+                ...(appStore.linkedUids || []),
+                ...existingLinked,
+                ...(existingOwnerUid ? [existingOwnerUid] : []),
+                currentUid,
+              ].filter((id): id is string => typeof id === 'string' && id.length > 0)
+            )
+          );
+          appStore.setLinkedUids(mergedUids);
+
+          const currentName = userName || appStore.userName;
           await setDoc(libraryRef, {
-            ownerUid: currentUid,
+            ownerUid: existingOwnerUid || currentUid,
+            linkedUids: arrayUnion(...mergedUids),
             ...(currentName ? { ownerName: currentName } : {}),
             updatedAt: Date.now()
           }, { merge: true });
@@ -434,8 +464,24 @@ function App() {
   }, [isAuthReady, libraryCode, userName, userUid, setLibraryCode]);
 
   useEffect(() => {
-    if (isAuthReady && tripCode && userName && (userUid || auth.currentUser?.uid)) {
-      registerAuthor(userName, tripCode);
+    const activeUid = auth.currentUser?.uid || userUid;
+    if (isAuthReady && tripCode && userName && activeUid) {
+      registerAuthor(userName, tripCode)
+        .then((ok) => {
+          if (ok) {
+            const st = useAppStore.getState();
+            return syncAuthorNotesAcrossTrips({
+              uid: activeUid,
+              linkedUids: st.linkedUids,
+              rebindAuthorIdToUid: !st.isAnonymous,
+              userName,
+              photoUrl: st.userPhotoUrl || resolveUserPhotoUrl(auth.currentUser),
+              avatarPreset: st.userAvatarPreset,
+              tripCodes: [tripCode],
+            });
+          }
+        })
+        .catch(() => {});
     }
   }, [isAuthReady, tripCode, userName, userUid]);
 
@@ -449,11 +495,11 @@ function App() {
   // Self-healing: if tripCode is active but absent from libraryTrips (e.g. after cloud library cleanup), automatically re-link it
   const isLibraryLoading = useLibraryStore((s) => s.isLibraryLoading);
   useEffect(() => {
-    if (isAuthReady && libraryCode && tripCode && !isLibraryLoading) {
+    if (isAuthReady && libraryCode && tripCode && !isLibraryLoading && !isDeletedTripCode(tripCode)) {
       const exists = libraryTrips.some(t => t.tripCode === tripCode);
       if (!exists) {
         fetchTripMeta(tripCode).then(meta => {
-          if (meta) {
+          if (meta && !isDeletedTripCode(tripCode)) {
             addTripToLibrary(libraryCode, tripCode, meta);
           }
         }).catch(() => {});
@@ -607,32 +653,143 @@ function App() {
     loadTripConfig().then((config) => {
       if (!active) return;
       setTripConfig(config);
-      document.title = config.title;
-      document.documentElement.style.setProperty('--accent-color-light', config.accentColor);
-      document.documentElement.style.setProperty('--accent-color-dark', config.accentColorDark);
+      // Применяем глобальный конфиг по умолчанию (Китай) ТОЛЬКО если сейчас не открыта конкретная поездка
+      const currentCode = useAppStore.getState().tripCode;
+      if (!currentCode) {
+        document.title = config.title;
+        document.documentElement.style.setProperty('--accent-color-light', config.accentColor);
+        document.documentElement.style.setProperty('--accent-color-dark', config.accentColorDark);
+        document.documentElement.style.setProperty('--trip-accent', config.accentColor);
+        document.documentElement.style.setProperty('--trip-accent-dark', config.accentColorDark);
+      }
     });
     return () => { active = false; };
   }, []);
 
-
   useEffect(() => {
-    if (tripCode) {
-      const activeTrip = libraryTrips.find(t => t.tripCode === tripCode);
-      if (activeTrip && activeTrip.meta) {
-        document.title = activeTrip.meta.title || tripConfig.title;
-        document.documentElement.style.setProperty('--accent-color-light', activeTrip.meta.accentColor || tripConfig.accentColor);
-        document.documentElement.style.setProperty('--accent-color-dark', activeTrip.meta.accentColorDark || tripConfig.accentColorDark);
-      }
+    if (!tripCode) return;
+
+    const hasRestoredAccents = applyStoredTripAccentsSync(tripCode);
+    const activeTrip = libraryTrips.find((t) => t.tripCode === tripCode);
+    const cachedInfo = getCachedTripInfo(tripCode) || (guideContent ? extractTripInfo(guideContent) : null);
+    const tripTitle = activeTrip?.meta.title || cachedInfo?.title;
+    if (tripTitle) {
+      document.title = tripTitle;
     }
-  }, [tripCode, libraryTrips, tripConfig]);
+
+    const setCssAccents = (light: string, dark: string) => {
+      document.documentElement.style.setProperty('--accent-color-light', light);
+      document.documentElement.style.setProperty('--accent-color-dark', dark);
+      document.documentElement.style.setProperty('--trip-accent', light);
+      document.documentElement.style.setProperty('--trip-accent-dark', dark);
+      persistTripAccentsSync(tripCode, light, dark);
+    };
+
+    const light = activeTrip?.meta.accentColor;
+    const dark = activeTrip?.meta.accentColorDark;
+
+    if (light && dark) {
+      setCssAccents(light, dark);
+      // Если в метаданных случайно остался дефолтный терракотовый (#c1440e) при создании гайда другой страны (например, Италия),
+      // проверяем палитру страны и автоматически исправляем цвет на фирменный
+      if (light.toLowerCase() === '#c1440e' && (tripTitle || cachedInfo?.route?.length)) {
+        import('./lib/countryPalette').then(({ detectCountryPalette }) => {
+          const match = detectCountryPalette({ title: tripTitle, route: cachedInfo?.route || undefined });
+          if (match && match.light.toLowerCase() !== '#c1440e') {
+            setCssAccents(match.light, match.dark);
+            useLibraryStore.getState().updateTripMeta(tripCode, {
+              accentColor: match.light,
+              accentColorDark: match.dark,
+            }).catch(() => {});
+          }
+        }).catch(() => {});
+      }
+      return;
+    }
+
+    // Если есть light, но нет dark — НЕ подставляем дефолтный терракотовый Китай!
+    if (light && !dark) {
+      setCssAccents(light, light);
+      import('./lib/countryPalette').then(({ detectCountryPalette }) => {
+        const match = detectCountryPalette({ title: tripTitle, route: cachedInfo?.route || undefined });
+        if (match?.dark) {
+          setCssAccents(light, match.dark);
+        }
+      }).catch(() => {});
+      return;
+    }
+
+    // Пока метаданные поездки и текст ещё грузятся из облака, не перебиваем тему дефолтным терракотовым Китаем
+    if (!tripTitle && (!cachedInfo?.route || cachedInfo.route.length === 0)) {
+      return;
+    }
+
+    // Ни light, ни dark не заданы в meta: распознаём по названию страны или маршруту
+    import('./lib/countryPalette').then(({ detectCountryPalette }) => {
+      const match = detectCountryPalette({ title: tripTitle, route: cachedInfo?.route || undefined });
+      if (match) {
+        setCssAccents(match.light, match.dark);
+      } else if (!hasRestoredAccents) {
+        setCssAccents(tripConfig.accentColor, tripConfig.accentColorDark);
+      }
+    }).catch(() => {
+      if (!hasRestoredAccents) {
+        setCssAccents(tripConfig.accentColor, tripConfig.accentColorDark);
+      }
+    });
+  }, [tripCode, libraryTrips, tripConfig, guideContent]);
+
+  // Подтверждение email по обратной ссылке (?mode=verifyEmail&oobCode=...): применяем код один раз при старте
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const oobCode = params.get('oobCode');
+    if (params.get('mode') === 'verifyEmail' && oobCode) {
+      window.history.replaceState({}, '', window.location.pathname);
+      applyEmailVerificationCode(oobCode).then((ok) => {
+        showToast(
+          ok
+            ? 'Email подтверждён — спасибо!'
+            : 'Ссылка подтверждения недействительна или устарела. Отправьте письмо заново в настройках аккаунта.'
+        );
+      });
+    }
+  }, []);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (user) {
         setUserUid(user.uid);
-        setAuthReady(true);
+        useAppStore.getState().setAuthAccount({
+          uid: user.uid,
+          email: resolveUserEmail(user),
+          photoUrl: resolveUserPhotoUrl(user),
+          provider: detectPrimaryProvider(user),
+          isAnonymous: user.isAnonymous,
+          emailVerified: user.isAnonymous ? null : user.emailVerified,
+        });
+        if (!user.isAnonymous) {
+          // If libraryCode is already hydrated locally, mark auth ready immediately and sync in background
+          if (useAppStore.getState().libraryCode) {
+            setAuthReady(true);
+            syncUserAccountAndLibrary(user).catch(() => {});
+          } else {
+            syncUserAccountAndLibrary(user).finally(() => {
+              setAuthReady(true);
+            });
+          }
+        } else {
+          setAuthReady(true);
+        }
       } else {
         setUserUid(null);
+        useAppStore.getState().setAuthAccount({
+          uid: null,
+          email: null,
+          photoUrl: null,
+          provider: null,
+          isAnonymous: true,
+          emailVerified: null,
+        });
         signInAnonymously(auth).catch((error) => {
           console.warn('Auth error:', error);
           if (error.code === 'auth/admin-restricted-operation' || error.code === 'auth/operation-not-allowed') {
@@ -662,12 +819,14 @@ function App() {
     const loadContent = async () => {
       setGuideLoadError(false);
 
-        // 1. Fast path: load cached guide if available (offline-first)
-      let cached: string | null = null;
+      // 1. Fast path: load cached guide if available (offline-first)
+      let cached: string | null = getCachedGuideSync(tripCode);
       try {
-        cached = await getCachedGuide(tripCode);
+        if (!cached) {
+          cached = await getCachedGuide(tripCode);
+        }
         if (!isCancelled && cached) {
-          setGuideContent(cached);
+          setGuideContent((prev) => (prev === cached ? prev : cached!));
           setIsLoadingGuide(false);
           setCachedOfflineReady(tripCode, true);
           if (!getCachedTripInfo(tripCode)) {
@@ -686,13 +845,18 @@ function App() {
         if (isCancelled) return;
 
         if (remoteContent) {
-          if (cached && remoteContent !== cached) {
+          const hasChanged = !cached || remoteContent !== cached;
+          if (cached && hasChanged) {
             showToast('Путеводитель обновлён');
           }
-          setGuideContent(remoteContent);
-          await setCachedGuide(tripCode, remoteContent);
+          if (hasChanged) {
+            setGuideContent((prev) => (prev === remoteContent ? prev : remoteContent));
+            await setCachedGuide(tripCode, remoteContent);
+          }
           setCachedOfflineReady(tripCode, true);
-          cacheTripInfo(tripCode, extractTripInfo(remoteContent));
+          if (hasChanged || !getCachedTripInfo(tripCode)) {
+            cacheTripInfo(tripCode, extractTripInfo(remoteContent));
+          }
         } else if (!cached) {
           throw new Error('Guide content not found in database');
         }
@@ -714,20 +878,67 @@ function App() {
     };
   }, [isAuthReady, tripCode, fetchGuideContent, guideRefreshTrigger]);
 
-  // Фоновый прогрев кэша метаданных поездок (tripInfoCache), чтобы первый переход
-  // в «Библиотеку» рендерил карточки сразу в целевых секциях без перескока.
+  // Фоновый ленивый прогрев текстов, метаданных и распарсенных React-деревьев всех путеводителей библиотеки,
+  // чтобы переключение даже на самые объёмные поездки (например, «Китай» 92 КБ / 190 заголовков) происходило мгновенно без фризов.
   useEffect(() => {
-    if (libraryTrips.length === 0) return;
-    libraryTrips.forEach((t) => {
-      const code = t.tripCode;
-      getCachedGuide(code).then((md) => {
-        setCachedOfflineReady(code, !!md);
-        if (md && !getCachedTripInfo(code)) {
-          cacheTripInfo(code, extractTripInfo(md));
-        }
-      }).catch(() => {});
-    });
-  }, [libraryTrips]);
+    if (!isAuthReady || libraryTrips.length === 0) return;
+    let isCancelled = false;
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const warmAllGuides = async () => {
+      const codesToPreload: string[] = [];
+
+      // 1. Быстрый проход по локальному IndexedDB (поднимает все сохранённые гайды в memoryGuideCache)
+      await Promise.all(
+        libraryTrips.map(async (t) => {
+          const code = t.tripCode;
+          try {
+            const md = await getCachedGuide(code);
+            if (md) {
+              setCachedOfflineReady(code, true);
+              if (!getCachedTripInfo(code)) {
+                cacheTripInfo(code, extractTripInfo(md));
+              }
+            }
+            if (code !== tripCode) {
+              codesToPreload.push(code);
+            }
+          } catch {
+            if (code !== tripCode) codesToPreload.push(code);
+          }
+        })
+      );
+
+      if (isCancelled || codesToPreload.length === 0) return;
+
+      // 2. Поочерёдная фоновая подгрузка и пре-парсинг (marked + DOMPurify + html-react-parser) в idle-окнах
+      const preloadNext = (index: number) => {
+        if (isCancelled || index >= codesToPreload.length) return;
+        idleTimer = setTimeout(async () => {
+          if (isCancelled) return;
+          const code = codesToPreload[index];
+          try {
+            const md = await useLibraryStore.getState().prefetchGuideContent(code);
+            if (!isCancelled && md) {
+              preparseGuideContent(md, true);
+            }
+          } catch {
+            // ignore background prefetch errors
+          }
+          preloadNext(index + 1);
+        }, 180);
+      };
+
+      preloadNext(0);
+    };
+
+    warmAllGuides();
+
+    return () => {
+      isCancelled = true;
+      if (idleTimer) clearTimeout(idleTimer);
+    };
+  }, [isAuthReady, libraryTrips, tripCode]);
 
   // Prefetch dynamic chunks: immediately prefetch the library chunk, and defer heavier panels
   useEffect(() => {
@@ -753,8 +964,12 @@ function App() {
             {...backdropFade}
             className="min-h-[100dvh] flex flex-col items-center justify-center bg-[var(--bg-color)] text-[var(--text-color)] p-6 z-10 transform-gpu will-change-[transform,opacity]"
           >
-            <CompassLoader size="lg" className="mb-4" />
-            <p className="text-[var(--text-muted)] font-medium">Синхронизация…</p>
+            <div className="relative mb-5 flex items-center justify-center">
+              <div className="absolute w-20 h-20 rounded-full bg-[var(--accent-color)]/10 blur-xl animate-pulse" />
+              <CompassLoader size="xl" className="relative z-10 drop-shadow-sm" />
+            </div>
+            <h2 className="font-serif font-bold text-xl tracking-tight text-[var(--text-color)] mb-1">Nomadic</h2>
+            <p className="text-xs font-medium text-[var(--text-muted)] tracking-wide">Подключение к библиотеке…</p>
           </motion.div>
         ) : libraryCode && !tripCode ? (
           <motion.div
@@ -775,6 +990,7 @@ function App() {
           >
             <MiniMap />
             <ScrollToTop />
+            <FloatingSectionToast />
             {tripCode && (
               <>
                 <TopNav />
@@ -782,12 +998,12 @@ function App() {
                 <SidePanel title={activePanel ? PANEL_TITLES[activePanel] : ''}>
                   <ErrorBoundary>
                     <Suspense fallback={<div className="flex-1 flex items-center justify-center bg-[var(--bg-color)] h-full"><CompassLoader size="md" /></div>}>
-                      <AnimatePresence mode="wait" initial={false}>
+                      <AnimatePresence key={panelSessionId} mode="wait" initial={false}>
                         {displayPanel && displayPanel !== 'map' && (
                           <motion.div
                             key={displayPanel}
                             {...panelSectionFade}
-                            className="flex-1 flex flex-col min-h-0 overflow-hidden"
+                            className="absolute inset-0 z-10 flex flex-col min-h-0 overflow-hidden bg-[var(--bg-color)]"
                           >
                             {displayPanel === 'toc' && <TocPanel />}
                             {displayPanel === 'search' && <SearchPanel />}
@@ -798,7 +1014,14 @@ function App() {
                         )}
                       </AnimatePresence>
                       {hasMapBeenOpened && (
-                        <div style={{ display: displayPanel === "map" ? 'flex' : 'none', flex: 1, minHeight: 0 }}>
+                        <div
+                          aria-hidden={displayPanel !== 'map'}
+                          className={`absolute inset-0 flex flex-col min-h-0 bg-[var(--bg-color)] transition-opacity duration-150 ease-out ${
+                            displayPanel === 'map'
+                              ? 'opacity-100 visible pointer-events-auto z-20'
+                              : 'opacity-0 invisible pointer-events-none z-0'
+                          }`}
+                        >
                           <MapPanel />
                         </div>
                       )}
@@ -854,9 +1077,13 @@ function App() {
                 </AnimatePresence>
               </div>
               {isLoadingGuide ? (
-                <div className="flex flex-col items-center justify-center py-20">
-                  <CompassLoader size="lg" className="mb-4" />
-                  <p className="text-[var(--text-muted)] font-medium">Загрузка путеводителя…</p>
+                <div className="flex flex-col items-center justify-center min-h-[60vh] py-24 px-4 text-center">
+                  <div className="relative mb-5 flex items-center justify-center">
+                    <div className="absolute w-20 h-20 rounded-full bg-[var(--accent-color)]/10 blur-xl animate-pulse" />
+                    <CompassLoader size="xl" className="relative z-10" />
+                  </div>
+                  <h3 className="font-serif font-bold text-lg text-[var(--text-color)] mb-1">Загрузка путеводителя</h3>
+                  <p className="text-xs font-medium text-[var(--text-muted)] tracking-wide">Подготовка маршрута и заметок…</p>
                 </div>
               ) : guideLoadError && !guideContent ? (
                 <div className="flex flex-col items-center justify-center py-20 px-4 text-center">
@@ -874,7 +1101,7 @@ function App() {
                   </button>
                 </div>
               ) : (
-                <MarkdownReader content={guideContent} />
+                <MarkdownReader key={tripCode || 'default'} content={guideContent} />
               )}
             </main>
 
@@ -946,6 +1173,7 @@ function App() {
           </div>
         )}
       </AnimatePresence>
+      <AuthModal />
       <ToastContainer />
     </div>
   );

@@ -1,33 +1,47 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { subscribeToasts, removeToast, ToastItem } from '../../lib/toast';
-import { popoverBottom } from '../../lib/motionPresets';
+import { toastBottom, toastTop } from '../../lib/motionPresets';
+import { useIsDesktop } from '../../hooks/useIsDesktop';
 
 export const ToastContainer = () => {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const isDesktop = useIsDesktop();
+  const activeToast = toasts[toasts.length - 1] ?? null;
 
   useEffect(() => {
     return subscribeToasts(setToasts);
   }, []);
 
-  return (
-    // 1. Positioning layer: fixed, coordinates, pointer-events-none, zero CSS transitions
-    <div className="fixed bottom-[calc(24px+env(safe-area-inset-bottom,0px))] md:bottom-8 left-1/2 -translate-x-1/2 z-[350] pointer-events-none flex flex-col items-center gap-2 max-w-sm w-full px-4">
-      {/* mode="popLayout" pulls exiting elements out of normal flow into absolute positioning during exit */}
-      <AnimatePresence mode="popLayout">
-        {toasts.map((toast) => (
-          // 2. Animation layer: pointer-events-auto, GPU-isolated, spring physics, solid surface (eliminates backdrop-blur reset lag)
+  // Рендерим тосты напрямую в document.body через Portal на z-[750],
+  // чтобы они всегда оставались поверх любых модальных окон (Modal z-[500], ConfirmDialog z-[600]).
+  // На мобильных (< 768px) — сверху по центру (toastTop, чистая вертикаль y).
+  // На планшетах и десктопах (≥ 768px) — справа снизу (toastBottom, чистая вертикаль y без layout-проекции и диагональных скачков).
+  const content = (
+    <div
+      className={`fixed z-[750] pointer-events-none flex flex-col ${
+        isDesktop
+          ? 'bottom-6 right-6 lg:bottom-8 lg:right-8 items-end'
+          : 'top-[calc(16px+env(safe-area-inset-top,0px))] inset-x-0 items-center px-4'
+      }`}
+    >
+      <AnimatePresence mode="wait" initial={false}>
+        {activeToast && (
           <motion.div
-            key={toast.id}
-            layout="position"
-            {...popoverBottom}
-            onClick={() => removeToast(toast.id)}
-            className="pointer-events-auto isolate transform-gpu will-change-[transform,opacity] bg-[var(--surface-color)] text-[var(--text-color)] border border-[var(--border-color)] px-5 py-2.5 rounded-full text-sm font-medium shadow-xl dark:shadow-[0_8px_24px_rgba(0,0,0,0.5)] text-center max-w-[calc(100vw-32px)] break-words select-none cursor-pointer"
+            key={activeToast.id}
+            {...(isDesktop ? toastBottom : toastTop)}
+            onClick={() => removeToast(activeToast.id)}
+            className="pointer-events-auto isolate antialiased bg-[var(--surface-color)] text-[var(--text-color)] border border-[var(--border-color)] px-5 py-2.5 rounded-full text-sm font-medium shadow-xl dark:shadow-[0_8px_24px_rgba(0,0,0,0.5)] text-center max-w-[min(28rem,calc(100vw-32px))] break-words select-none cursor-pointer"
           >
-            {toast.message}
+            {activeToast.message}
           </motion.div>
-        ))}
+        )}
       </AnimatePresence>
     </div>
   );
+
+  if (typeof document === 'undefined') return null;
+  return createPortal(content, document.body);
 };
+

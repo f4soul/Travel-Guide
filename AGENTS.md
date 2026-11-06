@@ -1,6 +1,6 @@
 # Инструкции для ИИ-агентов (AGENTS.md)
 
-Обязательное руководство для моделей и разработчиков перед внесением изменений (строгий лимит размера файла: ≤ 14 КБ).
+Обязательное руководство перед изменениями (строгий лимит файла: ≤ 14 КБ).
 
 ## О проекте
 **"Nomadic"** — PWA-платформа для самостоятельных путешественников с совместным чтением путеводителей (Markdown), созданием заметок и закладок в реальном времени.
@@ -10,7 +10,7 @@
 - **Framer Motion** (`framer-motion`) — пружинные анимации, плавающие элементы, модальные оверлеи.
 - **Tailwind CSS** (v4) с CSS-переменными для динамической темы (светлая/тёмная).
 - **Zustand** — стейт-менеджмент (`useAppStore`, `useDataStore`, `useUiStore`, `useLibraryStore`).
-- **Firebase** (Firestore + Anonymous Auth) — БД и авторизация.
+- **Firebase** (Firestore + Auth) — БД, авторизация, профили `users/{uid}`.
 - **Marked + DOMPurify + html-react-parser** — безопасный рендеринг Markdown (`trips/{tripCode}/guideContent`).
 - **Vite PWA Plugin** — офлайн-режим и манифест; **lucide-react** — иконки.
 
@@ -18,7 +18,7 @@
 
 ## Архитектура UI и модальных окон (Monolithic Spring Pattern)
 
-Все модальные окна (`Modal.tsx`), диалоги (`ConfirmDialog.tsx`), системные промпты (`GeolocationPermissionPrompt.tsx`) и лайтбоксы (`ImageLightbox.tsx`) следуют **Monolithic Spring Pattern**:
+Все модальные окна (`Modal.tsx`), диалоги (`ConfirmDialog.tsx`) и лайтбоксы (`ImageLightbox.tsx`) следуют **Monolithic Spring Pattern**:
 
 ### 1. Движок доступности (`@headlessui/react` + `framer-motion`)
 - Все модалки строятся на базе `@headlessui/react` (`Dialog`, `DialogPanel`, `DialogTitle`, `Description` с `static` и `open={isOpen}`) внутри `<AnimatePresence>`.
@@ -28,7 +28,7 @@
 - Внутри `<DialogPanel as={Fragment}>` рендерится **ровно ОДИН корневой `<motion.div>`** (`rounded-t-[2rem] sm:rounded-[2rem]`, `max-h-[90dvh] sm:max-h-[88vh]`, `overflow-hidden`, `flex flex-col`, `antialiased`). Двойные карточки запрещены.
 - **КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО** добавлять проп `layout` на корневой `<motion.div>` модальной карточки.
 - **Двустороннее плавное изменение высоты (`src/components/ui/AnimateHeight.tsx`):**
-  - Измеряет `offsetHeight` в `useLayoutEffect` и `ResizeObserver`. Первое измерение (`prev === 'auto'`) применяется мгновенно (`duration: 0`), а пружина `modalSpring` включается (`shouldAnimateRef.current = true`) только при последующих изменениях высоты.
+  - Измеряет `offsetHeight` в `useLayoutEffect` + `ResizeObserver`; первое измерение (`prev === 'auto'`) — мгновенно (`duration: 0`), пружина `modalSpring` включается только при последующих изменениях высоты.
   - Модалки с табами (`AddTripModal`) сбрасывают активный таб синхронно во время рендера при `isOpen: false -> true`.
   - Переключение вкладок внутри `<AnimateHeight>` использует `<AnimatePresence mode="popLayout" initial={false}>` с чистой анимацией `opacity` (`0 -> 1 -> 0`) без `scale`.
 
@@ -39,35 +39,25 @@
 ### 4. Пресеты анимаций (`src/lib/motionPresets.ts`) и Retina-типографика
 Все анимации централизованы в `src/lib/motionPresets.ts` (хардкод литералов запрещён):
 - **`backdropFade`:** `opacity: 0 -> 1 -> 0` (`duration: 0.2, ease: 'easeOut'`), `backdrop-blur-sm`.
-- **`modalPanel` / `screenOverlay` / `cardItem` (без дробного `scale`):** чистая трансляция `y` + `opacity` без `scale: 0.98/0.99`, что гарантирует рендеринг глифов 1:1 без скачка хинтинга.
+- **`modalPanel` / `screenOverlay` / `cardItem`:** чистая трансляция `y` + `opacity` без дробного `scale` — глифы рендерятся 1:1 без скачка хинтинга.
 - **`panelSectionFade`:** кроссфейд шапки и контента `SidePanel` (`opacity: 0 -> 1`, `y: 4 -> 0`, `160ms easeOut`).
 - **`popoverTop` / `popoverBottom` / `bannerTop` / `selectList`:** пружина `stiffness: 450–500, damping: 32–35`.
-- **Retina & HiDPI Typography Standard (`index.html` + `src/index.css`):**
-  - В `index.html` подключены вариативные Google Fonts **Inter** (`wght@400..700`) и **Literata** (`opsz,wght`).
-  - На `body` заданы `font-optical-sizing: auto; font-synthesis: none; text-rendering: optimizeLegibility;`.
-  - Сглаживание адаптивно: на 1x дисплеях в светлой теме — `subpixel-antialiased` (резкий ClearType), а на `@media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi)` и в `.dark` — `-webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;`.
-  - На статичных контейнерах с текстом (`LibraryScreen`, `TripPassportCard`, `App`) запрещено постоянно удерживать `will-change-[transform,opacity]`, чтобы GPU не превращал векторный текст в размытый битмап.
+- **Retina & HiDPI Typography Standard (`src/index.css`):** шрифты — только `@fontsource` в `main.tsx` (Inter 400–700; Literata 400/600/700/900 + italic); CDN Google Fonts в `index.html` запрещён (дубль загрузки, офлайн-риск). На `body`: `font-optical-sizing: auto; font-synthesis: none; text-rendering: optimizeLegibility;`. Сглаживание: 1x светлая — `subpixel-antialiased`; на `min-resolution: 192dpi` и в `.dark` — `antialiased`/`grayscale`. На статичных текстовых контейнерах (`LibraryScreen`, `TripPassportCard`, `App`) запрещён постоянный `will-change-[transform,opacity]`.
 
 ### 5. Диалог подтверждения (`ConfirmDialog.tsx`) и `SegmentedTabs.tsx`
 - **`ConfirmDialog.tsx`** (`z-[600]`): монолитная карточка `max-w-sm rounded-t-[2rem] sm:rounded-[2.5rem]`, центрированный бейдж `w-12 h-12 rounded-2xl mb-4 self-center` (`'danger' | 'warning' | 'info'`), кнопки `h-[42px]`, `initialFocus={cancelButtonRef}`, защита через `useSafeModalClose`.
 - **`SegmentedTabs.tsx`:** измерение через `offsetLeft`/`offsetTop`/`offsetWidth`/`offsetHeight` с `ResizeObserver`. При маунте пилюля встаёт мгновенно (`duration: 0`), пружина `segmentedSpring` включается только при смене вкладки. Для 3+ вкладок — `flex-auto`.
 
 ### 6. Журнальная обложка путеводителя (`TripHero.tsx`) — Editorial + Expedition
-Гибрид `01 Editorial + 02 Expedition Route`:
-1. Верхняя строка шапки: крупный заголовок **Literata** слева и календарный статус по датам (`В пути`, `Скоро`, `Завершена`) справа, с мягким радиальным свечением (`--ta`, `blur-3xl`).
-2. Формула масштаба на всю ширину (`formatTripDates · N дней · M точек маршрута`).
-3. Связанный трек маршрута с узлами этапов (`01 · Старт`, `02..N`, `Финиш`), единым выравниванием по базовой линии (`items-baseline` с точками `w-2 h-2 self-center`) и соединительной линией на `sm:`.
-4. Однострочный заземлённый футер (`bg-[var(--highlight-bg)]/55`, `flex-nowrap`): время чтения `~N мин`, трек прогресса с `%` и акцентная пилюля «Продолжить с N% →».
+Гибрид `01 Editorial + 02 Expedition Route`: шапка — заголовок **Literata** слева и календарный статус (`В пути`, `Скоро`, `Завершена`) справа со свечением (`--ta`, `blur-3xl`); формула масштаба (`formatTripDates · N дней · M точек`); связанный трек маршрута с узлами (`01 · Старт`, `02..N`, `Финиш`, выравнивание `items-baseline`, точки `w-2 h-2 self-center`); заземлённый футер (`bg-[var(--highlight-bg)]/55`, `flex-nowrap`): `~N мин`, трек прогресса с `%`, акцентная пилюля «Продолжить с N% →».
 
 ### 7. Рельса-навигатор (`MiniMap.tsx`)
-- В `opacity: 0` имеет `pointer-events: none`; интерактив только у `.visible` / `.active`.
-- На `< 768px` скраббинг через пилюлю `% ⇅`; на десктопе клик по маркеру вызывает `vibrate(8)` + `scrollToAndHighlight(id, 120)`.
-- Прогресс обновляется через `transform: scaleX()` с `origin-left` без `transition`.
+- В `opacity: 0` — `pointer-events: none`; интерактив только у `.visible`/`.active`. На `< 768px` скраббинг пилюлей `% ⇅`; на десктопе клик по маркеру — `vibrate(8)` + `scrollToAndHighlight(id, 120)`. Прогресс — `transform: scaleX()` `origin-left` без `transition`.
 
 ### 8. Боковая панель (`SidePanel.tsx`), Карта (`MapPanel.tsx`) и навигация (`BottomNav.tsx`)
-- **Ширина `SidePanel`:** `< 768px` — `100vw` (шторка снизу, для карты `.is-map` — `100dvh`); `768–1023px` — `360px` (оверлей); `1024–1399px` — `360px` (push `460px`); `≥ 1400px` — `420px` (push `520px`). В разделе «Карта» на `≥ 768px` доступна кнопка расширения (`isMapExpanded`: до `min(600px..680px, 48vw)` со сдвигом `.guide-main-content.panel-open.map-expanded`).
-- **Жест `drag-to-dismiss` (`< 768px`):** свайп вниз за `.mobile-pull-bar` и шапку смещает шторку (`translate3d`, `.is-dragging`) и при `> 72px` или `> 0.55 px/ms` закрывает панель.
-- **Кроссфейд и Карта:** шапка и контент секций сменяются через `<AnimatePresence mode="wait">` (`panelSectionFade`), а `MapPanel` остаётся смонтированным (`hasMapBeenOpened`) и включает поиск `h-[42px]`, ленту чипсов точек (`fitBounds`), кнопки `40x40px` и нативную нижнюю карточку локации (`popoverBottom`).
+- **Ширина `SidePanel`:** `< 768px` — `100vw` (шторка снизу; для карты `.is-map` — `100dvh`); `768–1399px` — `360px` (оверлей → push `460px` от `1024px`); `≥ 1400px` — `420px` (push `520px`). На `≥ 768px` в «Карте» — расширение `isMapExpanded` до `min(600px..680px, 48vw)` (`.map-expanded`).
+- **`drag-to-dismiss` (`< 768px`):** свайп за `.mobile-pull-bar` и шапку смещает шторку (`translate3d`); закрытие при `> 72px` или `> 0.55 px/ms`.
+- **Кроссфейд:** шапка/контент — `<AnimatePresence mode="wait">` (`panelSectionFade`); `MapPanel` не размонтируется (`hasMapBeenOpened`): поиск `h-[42px]`, чипсы (`fitBounds`), кнопки `40x40px`, карточка локации (`popoverBottom`).
 
 ---
 
@@ -88,8 +78,8 @@
 
 ### 1. Мгновенная инициализация (`lib/tripInfo.ts` + `LibraryScreen.tsx`)
 - **`getTripPhase(info)`** и **`formatTripDates`** — единственные источники истины для фаз и дат.
-- **Zero-Lag Cache (`tripInfoCache` + `localStorage`):** `cacheTripInfo` сохраняет разобранные метаданные в ОЗУ и `localStorage` (`nomadic_trip_info_v1_${tripCode}`), а `App.tsx` прогревает кэш в фоне при загрузке списка поездок.
-- В `LibraryScreen.tsx` стейты `tripInfos` и `offlineReady` инициализируются **синхронно внутри `useState(() => ...)`** из `getCachedTripInfo` и `getCachedOfflineReady`, поэтому уже в **1-м кадре** карточки рендерятся в своих целевых секциях (`В пути`, `Предстоящие`, `Без дат`, `Прошедшие`) без перескока во время анимации.
+- **Zero-Lag Cache:** `cacheTripInfo` пишет метаданные в ОЗУ и `localStorage` (`nomadic_trip_info_v1_${tripCode}`); `App.tsx` прогревает кэш в фоне.
+- В `LibraryScreen.tsx` стейты `tripInfos`/`offlineReady` инициализируются **синхронно (`useState(() => ...)`)** из `getCachedTripInfo`/`getCachedOfflineReady` — уже в **1-м кадре** карточки стоят в своих секциях без перескока.
 
 ### 2. Карточка поездки (`TripPassportCard.tsx`)
 - Единый стиль с `TripHero`: статус-бейдж + индикаторы (`CloudOff`, `Lock`, `KeyRound`) сверху слева, меню `…` справа, заголовок **Literata** + формула (`даты · дн. · точки`) на всю ширину, 1-строчная связанная нить маршрута, трек прогресса с `%` и заземлённый подвал быстрых действий. Корень без `overflow-hidden` (свечение вынесено во внутренний `rounded-[inherit] overflow-hidden` слой для авто-флипа меню `…` вверх).
@@ -98,3 +88,16 @@
 - Пути: `trips/{tripCode}/guideContent`, `/notes/{noteId}`, `/bookmarks/{id}`, `/files/{fileId}`, `/meta/info` (`ownerUid`, `isLocked`, `hasPin`, `pinHash`).
 - Любая запись содержит `authorId: auth.currentUser?.uid || null`; изменение/удаление — только автору. Коды генерируются через `generateSecureCode(6)`.
 
+
+### 4. Стандарты среды (нарушение ломает сборку AI Studio)
+- TypeScript `~5.9.3` — не обновлять до 7.x (несовместим с typescript-eslint и тулчейном). `prop-types`/`@types/prop-types` не добавлять.
+- После любых изменений зависимостей запускать `npm install` (обновляет `package-lock.json`): `npm ci` обязан проходить.
+- Служебные медиа не размещать в `public/assets` (попадают в precache SW); ассеты AI Studio держать вне `public/`.
+- Линт: `npm run lint` = `tsc --noEmit && eslint .`; новый код не должен добавлять ошибок линта.
+
+### 5. Данные, аккаунты и безопасность
+- Auth — единая точка `src/lib/authSync.ts` (`syncUserAccountAndLibrary`: профиль `users/{uid}`, библиотека `libraries/{code}`). Email-верификация: `emailVerified` в `useAppStore`, повтор `sendVerificationEmail` (cooldown 60с), `?mode=verifyEmail` в `App.tsx`.
+- Заметки: мэтч и владение — только по `authorId`/`previousUid` (`isItemOwner`, `isOwner` NotesPanel); имя — отображение и одноразовый бэкфилл гостевых заметок; прав по совпадению имён нет.
+- Массовые записи — `writeBatch` (≤450/коммит): синк заметок, `registerAuthorsInTrips`, перенос библиотеки; циклы `setDoc`/`updateDoc` на каждый документ запрещены.
+- Конвертер (`guideConverter.ts`): парсинг — только `textContent`; рендер гайдов — только DOMPurify; внешних API-ключей нет.
+- `countryPalette.ts` подключать динамически (`await import`) — не в критическом пути рендера.

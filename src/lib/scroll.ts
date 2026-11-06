@@ -14,7 +14,7 @@ export const getLastNavigatedElement = (): HTMLElement | null => {
   return null;
 };
 
-export const setLastNavigatedElement = (el: HTMLElement | null) => {
+const setLastNavigatedElement = (el: HTMLElement | null) => {
   lastNavigatedElement = el;
   lastNavigatedTime = el ? Date.now() : 0;
 };
@@ -22,7 +22,7 @@ export const setLastNavigatedElement = (el: HTMLElement | null) => {
 /**
  * Triggers an eye-catching, smooth pulse highlight on the target element once it has arrived in view.
  */
-export const triggerHighlight = (el: HTMLElement | null) => {
+const triggerHighlight = (el: HTMLElement | null) => {
   if (!el || typeof document === 'undefined' || !document.body.contains(el)) return;
 
   // Clear any existing active highlights in the document
@@ -31,6 +31,7 @@ export const triggerHighlight = (el: HTMLElement | null) => {
   });
 
   // Force reflow to ensure the CSS keyframe animation restarts reliably
+  // eslint-disable-next-line @typescript-eslint/no-meaningless-void-operator
   void el.offsetWidth;
   el.classList.add('target-highlight');
 

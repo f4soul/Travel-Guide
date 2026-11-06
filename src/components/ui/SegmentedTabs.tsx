@@ -8,7 +8,7 @@ interface SegmentedTabsProps<T extends string> {
   value: T;
   onChange: (value: T) => void;
   className?: string;
-  size?: 'md' | 'sm';
+  size?: 'md' | 'sm' | 'xs';
   fullWidth?: boolean;
 }
 
@@ -30,6 +30,7 @@ export function SegmentedTabs<T extends string>({
   const containerRef = useRef<HTMLDivElement>(null);
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const isSm = size === 'sm';
+  const isXs = size === 'xs';
 
   const [indicator, setIndicator] = useState<IndicatorPos | null>(null);
   const shouldAnimateIndicatorRef = useRef(false);
@@ -94,14 +95,18 @@ export function SegmentedTabs<T extends string>({
   return (
     <div
       ref={containerRef}
-      className={`bg-[var(--highlight-bg)] p-1 rounded-xl relative isolate select-none items-stretch ${
+      className={`bg-[var(--highlight-bg)] ${
+        isXs ? 'p-0.5 rounded-lg' : 'p-1 rounded-xl'
+      } relative isolate select-none items-stretch ${
         fullWidth ? 'flex w-full' : 'inline-flex'
       } ${className}`}
     >
-      {/* Скользящая фоновая пилюля: позиционируется строго от top-0 left-0 контейнера с симметричным отступом p-1 */}
+      {/* Скользящая фоновая пилюля: позиционируется строго от top-0 left-0 контейнера с симметричным отступом */}
       {indicator && (
         <motion.div
-          className="absolute top-0 left-0 bg-[var(--surface-color)] rounded-lg shadow-sm z-10 pointer-events-none transform-gpu will-change-transform"
+          className={`absolute top-0 left-0 bg-[var(--surface-color)] ${
+            isXs ? 'rounded-md' : 'rounded-lg'
+          } shadow-sm z-10 pointer-events-none transform-gpu will-change-transform`}
           initial={false}
           animate={{
             x: indicator.left,
@@ -126,7 +131,9 @@ export function SegmentedTabs<T extends string>({
             className={`relative self-stretch flex items-center justify-center gap-1.5 font-semibold whitespace-nowrap transition-colors duration-200 z-20 cursor-pointer border-none bg-transparent select-none ${
               fullWidth ? (options.length > 2 ? 'flex-auto' : 'flex-1') : ''
             } ${
-              isSm
+              isXs
+                ? 'px-2.5 py-0.5 text-xs leading-none rounded-md'
+                : isSm
                 ? 'px-3 py-1 text-xs rounded-lg'
                 : 'px-3.5 py-1.5 text-xs sm:text-sm rounded-lg'
             } ${

@@ -1,5 +1,22 @@
 import { FirebaseOptions, initializeApp } from 'firebase/app';
-import { getAuth, signInAnonymously } from 'firebase/auth';
+import {
+  getAuth,
+  signInAnonymously,
+  GoogleAuthProvider,
+  OAuthProvider,
+  EmailAuthProvider,
+  signInWithPopup,
+  linkWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  linkWithCredential,
+  sendPasswordResetEmail,
+  sendEmailVerification,
+  applyActionCode,
+  updateProfile,
+  signOut as firebaseSignOut,
+  type User,
+} from 'firebase/auth';
 import { 
   initializeFirestore, 
   persistentLocalCache, 
@@ -47,4 +64,24 @@ if (typeof window !== 'undefined' && recaptchaSiteKey) {
   });
 }
 
-export { app, auth, db, signInAnonymously };
+export {
+  app,
+  auth,
+  db,
+  signInAnonymously,
+  GoogleAuthProvider,
+  OAuthProvider,
+  EmailAuthProvider,
+  signInWithPopup,
+  linkWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  linkWithCredential,
+  sendPasswordResetEmail,
+  sendEmailVerification,
+  applyActionCode,
+  updateProfile,
+  firebaseSignOut,
+  type User,
+};
+

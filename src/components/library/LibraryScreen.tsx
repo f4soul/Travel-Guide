@@ -17,20 +17,27 @@ import {
   CloudOff,
   Plane,
   Footprints,
+  User,
+  KeyRound,
+  Copy,
+  Check,
   type LucideIcon,
 } from 'lucide-react';
 import { UpdateGuideModal } from '../modals/UpdateGuideModal';
+import { GuideEditorModal } from '../modals/GuideEditorModal';
 import { TripSecurityModal } from '../modals/TripSecurityModal';
 import { AddTripModal } from './AddTripModal';
 import { TripPassportCard } from './TripPassportCard';
 import { downloadMarkdownGuide } from '../../lib/downloadGuide';
 import { showToast, copyToClipboard } from '../../lib/toast';
-import { useScrollLock } from '../../hooks/useScrollLock';
+import { useScrollLock, resetScrollLockPosition } from '../../hooks/useScrollLock';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { SegmentedTabs } from '../ui/SegmentedTabs';
 import {
   TripInfo,
   extractTripInfo,
+  formatShortTripTitle,
+  invalidateTripInfo,
   getTripPhase,
   getTripCountdown,
   getCachedTripInfo,
@@ -39,6 +46,10 @@ import {
   setCachedOfflineReady,
 } from '../../lib/tripInfo';
 import { getCachedGuide } from '../../lib/guideCache';
+import { auth } from '../../lib/firebase';
+import { resolveUserPhotoUrl } from '../../lib/authSync';
+import { TravelerAvatar } from '../common/TravelerAvatar';
+import { prefetchTripAuthors } from '../../lib/authorsCache';
 
 type FilterType = 'all' | 'active' | 'past';
 type TripPhase = 'active' | 'upcoming' | 'undated' | 'past';
@@ -64,7 +75,18 @@ function readProgressPercent(tripCode: string): number {
 }
 
 export const LibraryScreen = () => {
-  const { libraryCode, setTripCode, tripCode } = useAppStore();
+  const {
+    libraryCode,
+    setTripCode,
+    tripCode,
+    userUid,
+    userName,
+    userEmail,
+    userPhotoUrl,
+    userAvatarPreset,
+    isAnonymous,
+  } = useAppStore();
+  const effectivePhotoUrl = userPhotoUrl || resolveUserPhotoUrl(auth.currentUser);
   const {
     libraryTrips,
     isLibraryLoading,
@@ -73,16 +95,37 @@ export const LibraryScreen = () => {
     removeTripFromLibrary,
     fetchGuideContent,
   } = useLibraryStore();
-  const { setShowLibrary, showLibrary, setActivePanel } = useUiStore();
+  const { setShowLibrary, showLibrary, setActivePanel, openAuthModal } = useUiStore();
 
   const [isAdding, setIsAdding] = useState(false);
   const [addTab, setAddTab] = useState<'create' | 'join'>('create');
   const [tripToDelete, setTripToDelete] = useState<LibraryTrip | null>(null);
   const [tripToUpdate, setTripToUpdate] = useState<string | null>(null);
+  const [tripToEdit, setTripToEdit] = useState<string | null>(null);
   const [tripToSecure, setTripToSecure] = useState<LibraryTrip | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterTab, setFilterTab] = useState<FilterType>('all');
+  const [copiedGuestCode, setCopiedGuestCode] = useState(false);
+  const [guestBannerDismissed, setGuestBannerDismissed] = useState<boolean>(() => {
+    if (!libraryCode) return false;
+    try {
+      return sessionStorage.getItem(`nomadic_guest_banner_session_v2_${libraryCode}`) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    if (!libraryCode) return;
+    try {
+      setGuestBannerDismissed(
+        sessionStorage.getItem(`nomadic_guest_banner_session_v2_${libraryCode}`) === '1'
+      );
+    } catch {
+      setGuestBannerDismissed(false);
+    }
+  }, [libraryCode]);
 
   // Метаданные гайдов (маршрут/даты) + признаки офлайн-доступности, по коду поездки.
   // Синхронная инициализация в useState(() => ...) гарантирует, что уже в 1-м кадре
@@ -108,8 +151,23 @@ export const LibraryScreen = () => {
   // Медленная сеть: скелетоны без ответа дольше 4 с получают объяснение и «Повторить»
   const [slowLoad, setSlowLoad] = useState(false);
   const [forceSkeleton, setForceSkeleton] = useState(false);
+  const [isNarrowScreen, setIsNarrowScreen] = useState(() =>
+    typeof window !== 'undefined'
+      ? window.innerWidth < 640 || (window.innerWidth >= 768 && window.innerWidth < 880)
+      : false
+  );
 
   useScrollLock(!!tripToDelete || (showLibrary && !!tripCode));
+
+  useEffect(() => {
+    const handleResize = () => {
+      setIsNarrowScreen(
+        window.innerWidth < 640 || (window.innerWidth >= 768 && window.innerWidth < 880)
+      );
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   useEffect(() => {
     const handleClickOutside = () => setOpenMenuId(null);
@@ -133,14 +191,19 @@ export const LibraryScreen = () => {
     setSlowLoad(false);
   }, [isLibraryLoading, libraryTrips.length]);
 
+  // Фиксируем код активной поездки на время жизни экрана Библиотеки,
+  // чтобы при клике на другую карточку список не пересортировывался прямо во время анимации закрытия
+  const sortAnchorTripCodeRef = useRef(tripCode);
+
   const sortedTrips = useMemo(() => {
+    const anchorCode = sortAnchorTripCodeRef.current;
     return [...libraryTrips].sort((a, b) => {
       // Активную (открытую) поездку поднимаем наверх списка
-      if (a.tripCode === tripCode) return -1;
-      if (b.tripCode === tripCode) return 1;
+      if (a.tripCode === anchorCode) return -1;
+      if (b.tripCode === anchorCode) return 1;
       return b.addedAt - a.addedAt;
     });
-  }, [libraryTrips, tripCode]);
+  }, [libraryTrips]);
 
   // Загрузка и парсинг гайдов для карточек: один проход, общий кэш в lib/tripInfo.
   // infoEpoch инкрементируется после закрытия «Обновить гайд» — кэш уже инвалидирован
@@ -160,29 +223,43 @@ export const LibraryScreen = () => {
       return changed ? next : prev;
     });
 
-    // Асинхронная фаза: читаем IndexedDB для распарсивания (если нет в кэше) и офлайн-флага
+    // Асинхронная фаза: читаем IndexedDB (или подгружаем из облака при холодном кэше) для распарсивания и офлайн-флага
     sortedTrips.forEach((t) => {
       const code = t.tripCode;
       if (getCachedTripInfo(code) && infoParsedRef.current.has(code)) return;
       if (infoPendingRef.current.has(code)) return;
       infoPendingRef.current.add(code);
 
-      getCachedGuide(code).then((markdown) => {
-        infoPendingRef.current.delete(code);
-        infoParsedRef.current.add(code);
-        let info = getCachedTripInfo(code);
-        if (markdown && !info) {
-          info = extractTripInfo(markdown);
-          cacheTripInfo(code, info);
-        }
-        const isOffline = !!markdown;
-        setCachedOfflineReady(code, isOffline);
-        setTripInfos((prev) => (prev[code] === info ? prev : { ...prev, [code]: info }));
-        setOfflineReady((prev) => (prev[code] === isOffline ? prev : { ...prev, [code]: isOffline }));
-      });
+      getCachedGuide(code)
+        .then(async (cachedMarkdown) => {
+          const markdown = cachedMarkdown || (await fetchGuideContent(code));
+          infoPendingRef.current.delete(code);
+          infoParsedRef.current.add(code);
+          let info = getCachedTripInfo(code);
+          if (markdown && !info) {
+            info = extractTripInfo(markdown);
+            cacheTripInfo(code, info);
+          }
+          const isOffline = !!markdown;
+          setCachedOfflineReady(code, isOffline);
+          setTripInfos((prev) => (prev[code] === info ? prev : { ...prev, [code]: info }));
+          setOfflineReady((prev) => (prev[code] === isOffline ? prev : { ...prev, [code]: isOffline }));
+        })
+        .catch(() => {
+          infoPendingRef.current.delete(code);
+        });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sortedTrips, infoEpoch]);
+
+  // Фоновый ленивый прогрев участников поездок для мгновенного открытия модалки «Безопасность»
+  useEffect(() => {
+    if (sortedTrips.length === 0) return;
+    const timer = setTimeout(() => {
+      prefetchTripAuthors(sortedTrips.map((t) => t.tripCode));
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [sortedTrips]);
 
   // Локальный прогресс чтения по поездкам (для полосок на карточках)
   const readingProgress = useMemo(() => {
@@ -283,6 +360,7 @@ export const LibraryScreen = () => {
 
   const handleTripClick = useCallback((code: string) => {
     if (code !== tripCode) {
+      resetScrollLockPosition();
       setTripCode(code);
       window.scrollTo({ top: 0, behavior: 'instant' });
     }
@@ -291,6 +369,7 @@ export const LibraryScreen = () => {
 
   const handleOpenNotes = useCallback((code: string) => {
     if (code !== tripCode) {
+      resetScrollLockPosition();
       setTripCode(code);
       window.scrollTo({ top: 0, behavior: 'instant' });
     }
@@ -337,11 +416,10 @@ export const LibraryScreen = () => {
 
   const confirmDelete = async () => {
     if (!tripToDelete || !libraryCode) return;
+    const targetCode = tripToDelete.tripCode;
     try {
-      await removeTripFromLibrary(libraryCode, tripToDelete.tripCode);
-      if (tripCode === tripToDelete.tripCode) {
-        setTripCode(null);
-      }
+      invalidateTripInfo(targetCode);
+      await removeTripFromLibrary(libraryCode, targetCode);
       showToast('Поездка убрана из вашей библиотеки');
     } catch (e) {
       console.warn(e);
@@ -391,12 +469,13 @@ export const LibraryScreen = () => {
         trip={trip}
         info={tripInfos[trip.tripCode] ?? null}
         isCurrent={isCurrent}
-        isOfflineReady={!!offlineReady[trip.tripCode]}
+        isOfflineReady={offlineReady[trip.tripCode]}
         readingPercent={readingProgress[trip.tripCode] ?? 0}
         onOpen={handleTripClick}
         onOpenNotes={handleOpenNotes}
         onShare={handleShareTrip}
         onDownload={handleDownloadTrip}
+        onEditGuide={(code) => setTripToEdit(code)}
         onUpdateGuide={(code) => setTripToUpdate(code)}
         onOpenSecurity={(t) => setTripToSecure(t)}
         onDelete={(t) => setTripToDelete(t)}
@@ -411,7 +490,7 @@ export const LibraryScreen = () => {
   };
 
   const renderSkeletons = () => (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6" aria-hidden>
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-6" aria-hidden>
       {[0, 1].map((idx) => (
         <div
           key={idx}
@@ -460,7 +539,7 @@ export const LibraryScreen = () => {
   const showSkeletons = (isLibraryLoading && libraryTrips.length === 0) || forceSkeleton;
 
   return (
-    <div className="relative min-h-screen bg-[var(--bg-color)] p-4 pt-[calc(1.25rem+env(safe-area-inset-top,0px))] sm:p-6 sm:pt-[calc(1.5rem+env(safe-area-inset-top,0px))] md:p-10 md:pt-[calc(2.5rem+env(safe-area-inset-top,0px))] pb-32 md:pb-24 font-sans max-w-5xl mx-auto">
+    <div className="relative min-h-screen bg-[var(--bg-color)] p-4 pt-[calc(1.25rem+env(safe-area-inset-top,0px))] sm:p-6 sm:pt-[calc(1.5rem+env(safe-area-inset-top,0px))] lg:p-10 lg:pt-[calc(2.5rem+env(safe-area-inset-top,0px))] pb-32 md:pb-24 font-sans max-w-5xl mx-auto">
 
       {/* Лаконичная шапка раздела */}
       <div className="flex items-center justify-between gap-3 mb-5 sm:mb-6">
@@ -469,25 +548,69 @@ export const LibraryScreen = () => {
             <button
               type="button"
               onClick={() => setShowLibrary(false)}
-              className="w-10 h-10 rounded-xl border border-[var(--border-color)] bg-[var(--surface-color)] hover:bg-[var(--highlight-bg)] text-[var(--text-color)] flex items-center justify-center transition-colors cursor-pointer shrink-0 shadow-2xs active:scale-95"
+              className="w-9 h-9 rounded-xl border border-[var(--border-color)] bg-[var(--surface-color)] hover:bg-[var(--highlight-bg)] text-[var(--text-color)] flex items-center justify-center transition-colors cursor-pointer shrink-0 shadow-2xs active:scale-95 box-border"
               title="Назад к путеводителю"
               aria-label="Назад к путеводителю"
             >
-              <ArrowLeft className="w-5 h-5" />
+              <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
           )}
 
-          <h1 className="font-serif text-lg sm:text-2xl md:text-[30px] font-bold tracking-tight text-[var(--text-color)] m-0 truncate leading-tight">
-            Библиотека поездок
+          <h1 className="inline-flex items-center h-9 font-serif text-xl sm:text-2xl md:text-[30px] font-bold tracking-tight text-[var(--text-color)] m-0 truncate leading-none">
+            <span className="leading-none -translate-y-[2.5px] sm:-translate-y-[3px] truncate">
+              Библиотека
+            </span>
           </h1>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={openAuthModal}
+            className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-xl text-xs font-semibold bg-[var(--surface-color)] border border-[var(--border-color)] text-[var(--text-color)] hover:border-[var(--accent-color)] transition-all cursor-pointer select-none active:scale-95 shadow-2xs box-border"
+            title={
+              isAnonymous
+                ? 'Войти в аккаунт для синхронизации между устройствами'
+                : `Аккаунт: ${userName || userEmail || 'Синхронизирован'}`
+            }
+          >
+            {!isAnonymous ? (
+              <>
+                <TravelerAvatar
+                  photoUrl={effectivePhotoUrl}
+                  preset={userAvatarPreset}
+                  seed={userUid || auth.currentUser?.uid || userEmail || userName}
+                  alt={userName || 'Профиль'}
+                  className="w-5 h-5"
+                  roundedClassName="rounded-md"
+                />
+                <span className="hidden sm:inline max-w-[110px] truncate">
+                  {userName || userEmail?.split('@')[0] || 'Профиль'}
+                </span>
+              </>
+            ) : (
+              <>
+                <User className="w-3.5 h-3.5 text-[var(--accent-color)] shrink-0" />
+                <span>Войти</span>
+              </>
+            )}
+          </button>
+
           {libraryCode && (
             <button
               type="button"
-              onClick={() => copyToClipboard(libraryCode, `Код библиотеки скопирован: ${libraryCode}`)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:px-3 rounded-xl text-xs font-mono font-semibold bg-[var(--surface-color)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-[var(--text-color)] hover:border-[var(--accent-color)] transition-all cursor-pointer select-none active:scale-95 shadow-2xs"
+              onClick={() => {
+                copyToClipboard(libraryCode, `Код библиотеки скопирован: ${libraryCode}`);
+                if (isAnonymous && guestBannerDismissed) {
+                  setGuestBannerDismissed(false);
+                  try {
+                    sessionStorage.removeItem(`nomadic_guest_banner_session_v2_${libraryCode}`);
+                  } catch {
+                    // ignore
+                  }
+                }
+              }}
+              className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-xl text-xs font-mono font-semibold bg-[var(--surface-color)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-[var(--text-color)] hover:border-[var(--accent-color)] transition-all cursor-pointer select-none active:scale-95 shadow-2xs box-border"
               title="Нажмите, чтобы скопировать ваш код библиотеки"
             >
               <span className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]" />
@@ -507,6 +630,88 @@ export const LibraryScreen = () => {
         </div>
       </div>
 
+      {/* Информационный блок для гостей: важность сохранения кода библиотеки или входа в аккаунт */}
+      <AnimatePresence initial={false}>
+        {isAnonymous && libraryCode && !guestBannerDismissed && (
+          <motion.div
+            key={`guest-banner-${libraryCode}`}
+            {...cardItem}
+            className="relative bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl p-3.5 sm:p-4 mb-5 shadow-2xs flex flex-col gap-2.5"
+          >
+            {/* Верхняя строка: Иконка + Заголовок + Кнопка закрытия */}
+            <div className="flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <KeyRound className="w-4 h-4" />
+                </div>
+                <div className="text-xs sm:text-sm font-bold text-[var(--text-color)] leading-snug truncate">
+                  Сохраните код или привяжите аккаунт
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setGuestBannerDismissed(true);
+                  try {
+                    sessionStorage.setItem(`nomadic_guest_banner_session_v2_${libraryCode}`, '1');
+                  } catch {
+                    // ignore storage error
+                  }
+                }}
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors cursor-pointer bg-transparent border-none shrink-0 -mr-1"
+                title="Скрыть подсказку"
+                aria-label="Скрыть подсказку"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Контент на всю ширину на мобильных + кнопки в один ряд (слева и справа на ПК) */}
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 md:gap-4">
+              <p className="text-xs text-[var(--text-muted)] m-0 leading-relaxed md:max-w-[560px]">
+                Код{' '}
+                <span className="font-mono font-bold tracking-wider text-[var(--text-color)]">
+                  {libraryCode}
+                </span>{' '}
+                синхронизирует поездки, заметки и права создателя между устройствами. Сохраните его или
+                войдите в аккаунт, чтобы не потерять доступ.
+              </p>
+
+              <div className="grid sm:grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    copyToClipboard(libraryCode, `Код библиотеки скопирован: ${libraryCode}`);
+                    setCopiedGuestCode(true);
+                    setTimeout(() => setCopiedGuestCode(false), 2000);
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl bg-[var(--highlight-bg)] hover:bg-[var(--border-color)] border border-[var(--border-color)] text-xs font-semibold text-[var(--text-color)] transition-colors cursor-pointer active:scale-95 box-border whitespace-nowrap"
+                >
+                  {copiedGuestCode ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 text-[var(--accent-color)] shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {copiedGuestCode ? 'Скопировано' : `Код ${libraryCode}`}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={openAuthModal}
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl bg-[var(--accent-color)] hover:opacity-90 text-white text-xs font-semibold transition-all cursor-pointer active:scale-95 border-none shadow-2xs box-border whitespace-nowrap"
+                >
+                  <User className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Привязать аккаунт</span>
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Объединённый логический блок: поиск и фильтры в одной плашке */}
       {libraryTrips.length > 0 && (
         <div className="bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl p-2 md:p-2.5 mb-6 shadow-2xs flex flex-col md:flex-row md:items-center gap-2 md:gap-3">
@@ -519,8 +724,12 @@ export const LibraryScreen = () => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Поиск по названию, городу или коду..."
-              className="w-full h-[42px] pl-9 pr-8 rounded-xl text-sm bg-[var(--highlight-bg)]/40 hover:bg-[var(--highlight-bg)]/60 focus:bg-[var(--surface-color)] border border-transparent focus:border-[var(--accent-color)]/40 text-[var(--text-color)] placeholder-[var(--text-muted)] focus:outline-none transition-all box-border"
+              placeholder={
+                isNarrowScreen
+                  ? 'Название, город или код...'
+                  : 'Поиск по названию, городу или коду...'
+              }
+              className="w-full h-[42px] pl-9 pr-8 rounded-xl text-xs sm:text-sm bg-[var(--highlight-bg)]/40 hover:bg-[var(--highlight-bg)]/60 focus:bg-[var(--surface-color)] border border-transparent focus:border-[var(--accent-color)]/40 text-[var(--text-color)] placeholder-[var(--text-muted)] focus:outline-none transition-all box-border"
             />
             {searchQuery && (
               <button
@@ -602,15 +811,20 @@ export const LibraryScreen = () => {
                 key={`empty-${filterTab}`}
                 layout="position"
                 {...cardItem}
-                className="isolate transform-gpu flex flex-col items-center justify-center py-16 text-center px-4 bg-[var(--surface-color)]/50 border border-[var(--border-color)] rounded-3xl"
+                className="isolate transform-gpu flex flex-col items-center justify-center py-14 text-center px-6 bg-[var(--surface-color)]/50 border border-[var(--border-color)] rounded-3xl select-none"
               >
-                <p className="text-base font-semibold text-[var(--text-color)] mb-1">
+                <Search
+                  aria-hidden="true"
+                  strokeWidth={1.75}
+                  className="w-11 h-11 mb-3.5 text-[var(--text-muted)] opacity-25 shrink-0"
+                />
+                <p className="text-sm font-semibold tracking-tight text-[var(--text-color)] leading-snug m-0">
                   Ничего не найдено
                 </p>
-                <p className="text-xs text-[var(--text-muted)] max-w-xs mb-4">
+                <p className="text-xs font-normal text-[var(--text-muted)]/85 mt-1.5 max-w-[260px] leading-relaxed m-0">
                   {searchQuery
-                    ? `По запросу «${searchQuery}» нет совпадений в выбранной вкладке.`
-                    : 'В данной вкладке пока нет подходящих путеводителей.'}
+                    ? `По запросу «${searchQuery}» нет совпадений в выбранной вкладке`
+                    : 'В данной вкладке пока нет подходящих путеводителей'}
                 </p>
                 {(searchQuery || filterTab !== 'all') && (
                   <button
@@ -619,7 +833,7 @@ export const LibraryScreen = () => {
                       setSearchQuery('');
                       setFilterTab('all');
                     }}
-                    className="text-xs font-semibold text-[var(--accent-color)] hover:underline cursor-pointer bg-transparent border-none"
+                    className="mt-3.5 text-xs font-semibold text-[var(--accent-color)] hover:underline cursor-pointer bg-transparent border-none"
                   >
                     Сбросить фильтры
                   </button>
@@ -663,7 +877,7 @@ export const LibraryScreen = () => {
                           Ближайшая поездка
                         </span>
                         <span className="block font-serif text-base md:text-lg font-semibold text-[var(--text-color)] truncate">
-                          {nextTrip.meta.title || nextTripInfo?.title || 'Поездка'}
+                          {formatShortTripTitle(nextTrip.meta.title || nextTripInfo?.title, 'Поездка')}
                         </span>
                         {/* На узких экранах отсчёт переносим под название */}
                         {nextTripCountdown?.label && (
@@ -688,24 +902,25 @@ export const LibraryScreen = () => {
                     const trips = sections[phaseKey];
                     if (trips.length === 0) return null;
                     const SectionIcon = SECTION_META[phaseKey].icon;
+                    const hasOpenMenuInSection = trips.some((t) => t.tripCode === openMenuId);
                     return (
                       <motion.section
                         key={phaseKey}
                         layout="position"
                         {...cardItem}
-                        className="isolate transform-gpu mb-8 last:mb-0"
+                        className={`relative isolate transform-gpu mb-8 last:mb-0 ${
+                          hasOpenMenuInSection ? 'z-30' : 'z-0'
+                        }`}
                       >
                         <div className="flex items-center gap-2.5 mb-3.5">
                           <SectionIcon className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" strokeWidth={2.2} />
                           <h2 className="text-xs font-bold uppercase tracking-[0.16em] text-[var(--text-muted)] m-0">
                             {SECTION_META[phaseKey].title}
                           </h2>
-                          <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-[var(--highlight-bg)] text-[var(--accent-color)] tabular-nums">
-                            {trips.length}
-                          </span>
+                          <span className="nomadic-count-badge bg-[var(--highlight-bg)] text-[var(--accent-color)] border border-[color-mix(in_srgb,var(--accent-color)_20%,transparent)]"><span>{trips.length}</span></span>
                           <span aria-hidden className="flex-1 h-px bg-[var(--border-color)]" />
                         </div>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 relative">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-6 relative">
                           <AnimatePresence mode="popLayout">
                             {trips.map(renderCard)}
                           </AnimatePresence>
@@ -742,7 +957,7 @@ export const LibraryScreen = () => {
         description={
           tripToDelete ? (
             <>
-              Убрать «<strong>{tripToDelete.meta.title}</strong>» из личного списка? Данные путеводителя и заметки сохраняются на сервере, их всегда можно вернуть по коду <strong>{tripToDelete.tripCode}</strong>.
+              Убрать «<strong>{formatShortTripTitle(tripToDelete.meta.title, tripToDelete.tripCode)}</strong>» из личного списка? Данные путеводителя и заметки сохраняются на сервере, их всегда можно вернуть по коду <strong>{tripToDelete.tripCode}</strong>.
             </>
           ) : null
         }
@@ -762,9 +977,29 @@ export const LibraryScreen = () => {
       <UpdateGuideModal
         isOpen={!!tripToUpdate}
         tripCode={tripToUpdate || ''}
+        onOpenEditor={(code) => {
+          setTripToUpdate(null);
+          setTripToEdit(code);
+        }}
         onClose={() => {
           setTripToUpdate(null);
           setInfoEpoch((e) => e + 1); // кэш уже инвалидирован в модалке — перечитываем карточки
+        }}
+      />
+
+      <GuideEditorModal
+        isOpen={!!tripToEdit}
+        tripCode={tripToEdit || ''}
+        onClose={() => setTripToEdit(null)}
+        onSaved={(newMarkdown) => {
+          if (tripToEdit) {
+            const info = extractTripInfo(newMarkdown);
+            cacheTripInfo(tripToEdit, info);
+            setCachedOfflineReady(tripToEdit, true);
+            setTripInfos((prev) => ({ ...prev, [tripToEdit]: info }));
+            setOfflineReady((prev) => ({ ...prev, [tripToEdit]: true }));
+          }
+          setInfoEpoch((e) => e + 1);
         }}
       />
 
@@ -774,6 +1009,31 @@ export const LibraryScreen = () => {
           tripCode={tripToSecure.tripCode}
           tripMeta={tripToSecure.meta}
           onClose={() => setTripToSecure(null)}
+          onCodeRotated={(newCode, newMeta, migratedInfo) => {
+            const oldCode = tripToSecure.tripCode;
+            infoParsedRef.current.delete(oldCode);
+            infoParsedRef.current.add(newCode);
+            setTripToSecure((prev) =>
+              prev ? { ...prev, tripCode: newCode, meta: newMeta } : null
+            );
+            setTripInfos((prev) => {
+              const resolvedInfo = migratedInfo ?? prev[oldCode] ?? getCachedTripInfo(newCode);
+              const next = Object.fromEntries(
+                Object.entries(prev).filter(([k]) => k !== oldCode)
+              );
+              next[newCode] = resolvedInfo;
+              return next;
+            });
+            setOfflineReady((prev) => {
+              const wasOffline = prev[oldCode] ?? getCachedOfflineReady(newCode);
+              const next = Object.fromEntries(
+                Object.entries(prev).filter(([k]) => k !== oldCode)
+              );
+              next[newCode] = wasOffline;
+              return next;
+            });
+            setInfoEpoch((e) => e + 1);
+          }}
         />
       )}
     </div>

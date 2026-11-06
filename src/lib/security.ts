@@ -84,7 +84,7 @@ export const getRateLimitCooldown = (actionKey: string): number => {
   }
 };
 
-export const setRateLimitCooldown = (actionKey: string, seconds: number): void => {
+const setRateLimitCooldown = (actionKey: string, seconds: number): void => {
   try {
     const expiresAt = Date.now() + seconds * 1000;
     localStorage.setItem(`${RATE_LIMIT_PREFIX}${actionKey}`, expiresAt.toString());

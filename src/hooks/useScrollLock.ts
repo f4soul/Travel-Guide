@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 let lockCount = 0;
 let savedScrollY = 0;
 
-export const lockScroll = () => {
+const lockScroll = () => {
   if (typeof window === 'undefined') return;
 
   if (lockCount === 0) {
@@ -28,7 +28,7 @@ export const lockScroll = () => {
   lockCount++;
 };
 
-export const unlockScroll = () => {
+const unlockScroll = () => {
   if (typeof window === 'undefined') return;
 
   if (lockCount > 0) {
@@ -49,6 +49,13 @@ export const unlockScroll = () => {
 
       window.scrollTo(0, scrollY);
     }
+  }
+};
+
+export const resetScrollLockPosition = () => {
+  savedScrollY = 0;
+  if (typeof document !== 'undefined' && lockCount > 0) {
+    document.body.style.top = '0px';
   }
 };
 

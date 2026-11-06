@@ -1,9 +1,35 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { auth, db } from '../lib/firebase';
-import { doc, setDoc, getDoc, getDocs, deleteDoc, collection, onSnapshot, query } from 'firebase/firestore';
+import {
+  doc,
+  setDoc,
+  getDoc,
+  getDocs,
+  deleteDoc,
+  collection,
+  onSnapshot,
+  query,
+  writeBatch,
+  type DocumentReference,
+} from 'firebase/firestore';
 import { useAppStore } from './useAppStore';
-import { getCachedGuide, setCachedGuide } from '../lib/guideCache';
+import {
+  getCachedGuide,
+  setCachedGuide,
+  deleteCachedGuide,
+  migrateCachedGuide,
+} from '../lib/guideCache';
+import {
+  type TripInfo,
+  extractTripInfo,
+  getCachedTripInfo,
+  cacheTripInfo,
+  invalidateTripInfo,
+  migrateTripInfoCache,
+  setCachedOfflineReady,
+} from '../lib/tripInfo';
+import { type AuthorDoc, authorsCacheByTrip } from '../lib/authorsCache';
 
 export interface TripMeta {
   title?: string;
@@ -14,9 +40,41 @@ export interface TripMeta {
   author?: string;
   authorId?: string | null;
   ownerUid?: string | null;
+  ownerUids?: string[];
   isLocked?: boolean;
   hasPin?: boolean;
   pinHash?: string | null;
+  guideNumChunks?: number;
+}
+
+/**
+ * Единая проверка владения поездкой с учётом привязанных гостевых устройств (`linkedUids`)
+ * и списка `ownerUids` в метаданных поездки.
+ */
+export function isTripOwnerByMeta(
+  meta: TripMeta | null | undefined,
+  currentUid: string | null | undefined,
+  linkedUids: string[] = [],
+  userName?: string | null
+): boolean {
+  if (!meta) return false;
+  if (!meta.ownerUid && !meta.authorId && (!meta.ownerUids || meta.ownerUids.length === 0)) {
+    return true;
+  }
+  const allMyUids = new Set(
+    [currentUid, ...linkedUids].filter((id): id is string => typeof id === 'string' && id.length > 0)
+  );
+  if (allMyUids.size > 0) {
+    if (meta.ownerUid && allMyUids.has(meta.ownerUid)) return true;
+    if (meta.authorId && allMyUids.has(meta.authorId)) return true;
+    if (Array.isArray(meta.ownerUids) && meta.ownerUids.some((id) => allMyUids.has(id))) {
+      return true;
+    }
+  }
+  if (meta.author && userName && meta.author.trim().toLowerCase() === userName.trim().toLowerCase()) {
+    return true;
+  }
+  return false;
 }
 
 export interface LibraryTrip {
@@ -38,16 +96,120 @@ interface LibraryState {
   addTripToLibrary: (libraryCode: string, tripCode: string, meta: TripMeta) => Promise<void>;
   updateTripMeta: (tripCode: string, updates: Partial<TripMeta>) => Promise<void>;
   removeTripFromLibrary: (libraryCode: string, tripCode: string) => Promise<void>;
+  rotateTripCode: (
+    libraryCode: string,
+    oldCode: string,
+    newCode: string,
+    newMeta: TripMeta,
+    fallbackAuthors?: AuthorDoc[]
+  ) => Promise<TripInfo | null>;
   subscribeToLibrary: (libraryCode: string) => () => void;
 }
 
 let currentSubscribedLibraryCode: string | null = null;
 let unsubLibrary: (() => void) | null = null;
+let unsubLibraryMetaDoc: (() => void) | null = null;
 const inFlightGuideFetches = new Map<string, Promise<string | null>>();
 // Получали ли мы уже непустой снапшот с сервера в текущей подписке.
 // Защита от «мигания» пустого состояния: пока сервер не прислал реальные данные,
 // пустой снапшот (лаг сети/прав) не затирает локальный персист-список.
 let hasServerSnapshot = false;
+
+// Набор кодов поездок, явно удалённых пользователем в текущей сессии,
+// чтобы фоновый self-healing в App.tsx не воскрешал удалённую поездку обратно в библиотеку.
+const deletedTripCodes = new Set<string>();
+
+export function isDeletedTripCode(tripCode: string | null | undefined): boolean {
+  if (!tripCode) return false;
+  return deletedTripCodes.has(tripCode);
+}
+
+const BATCH_LIMIT = 400;
+
+type BatchOp =
+  | { type: 'set'; ref: DocumentReference; data: Record<string, unknown>; merge?: boolean }
+  | { type: 'delete'; ref: DocumentReference };
+
+async function executeBatchOps(ops: BatchOp[]): Promise<void> {
+  for (let i = 0; i < ops.length; i += BATCH_LIMIT) {
+    const slice = ops.slice(i, i + BATCH_LIMIT);
+    const batch = writeBatch(db);
+    for (const op of slice) {
+      if (op.type === 'set') {
+        if (op.merge) {
+          batch.set(op.ref, op.data, { merge: true });
+        } else {
+          batch.set(op.ref, op.data);
+        }
+      } else {
+        batch.delete(op.ref);
+      }
+    }
+    await batch.commit();
+  }
+}
+
+/**
+ * Полностью очищает локальные кэши (IndexedDB, localStorage, sessionStorage, ОЗУ) для кода поездки.
+ */
+function cleanLocalTripCaches(tripCode: string): void {
+  invalidateTripInfo(tripCode);
+  authorsCacheByTrip.delete(tripCode);
+  void deleteCachedGuide(tripCode);
+  try {
+    localStorage.removeItem(`reading_pos_${tripCode}`);
+    localStorage.removeItem(`nomadic_unlocked_${tripCode.toUpperCase()}`);
+  } catch {
+    // ignore storage errors
+  }
+  try {
+    sessionStorage.removeItem(`nomadic_unlocked_${tripCode}`);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Полностью удаляет документ поездки `trips/{tripCode}` и все вложенные подколлекции из Firestore.
+ * Сначала удаляются дочерние подколлекции (пока `meta/info` существует для проверки `isTripOwner` в rules),
+ * а в финальном батче — `meta` и корневой документ `trips/{tripCode}`.
+ */
+async function purgeTripFromFirestore(tripCode: string): Promise<void> {
+  try {
+    const [guideSnap, authorsSnap, notesSnap, bookmarksSnap, filesSnap, metaSnap] = await Promise.all([
+      getDocs(collection(db, 'trips', tripCode, 'guideContent')),
+      getDocs(collection(db, 'trips', tripCode, 'authors')),
+      getDocs(collection(db, 'trips', tripCode, 'notes')),
+      getDocs(collection(db, 'trips', tripCode, 'bookmarks')),
+      getDocs(collection(db, 'trips', tripCode, 'files')),
+      getDocs(collection(db, 'trips', tripCode, 'meta')),
+    ]);
+
+    const subOps: BatchOp[] = [];
+
+    for (const fDoc of filesSnap.docs) {
+      const fileChunksSnap = await getDocs(collection(db, 'trips', tripCode, 'files', fDoc.id, 'chunks'));
+      fileChunksSnap.forEach((cDoc) => subOps.push({ type: 'delete', ref: cDoc.ref }));
+      subOps.push({ type: 'delete', ref: fDoc.ref });
+    }
+
+    guideSnap.forEach((d) => subOps.push({ type: 'delete', ref: d.ref }));
+    authorsSnap.forEach((d) => subOps.push({ type: 'delete', ref: d.ref }));
+    notesSnap.forEach((d) => subOps.push({ type: 'delete', ref: d.ref }));
+    bookmarksSnap.forEach((d) => subOps.push({ type: 'delete', ref: d.ref }));
+
+    if (subOps.length > 0) {
+      await executeBatchOps(subOps);
+    }
+
+    const finalOps: BatchOp[] = [];
+    metaSnap.forEach((d) => finalOps.push({ type: 'delete', ref: d.ref }));
+    finalOps.push({ type: 'delete', ref: doc(db, 'trips', tripCode) });
+    await executeBatchOps(finalOps);
+  } catch (e) {
+    console.warn(`Failed to purge trip ${tripCode} from Firestore:`, e);
+  }
+}
 
 /**
  * Приводит документ снапшота к LibraryTrip с защитой от битых данных.
@@ -69,7 +231,7 @@ function toSafeTrip(docData: unknown, fallbackId: string): LibraryTrip | null {
 
 export const useLibraryStore = create<LibraryState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       libraryTrips: [],
       isLibraryLoading: true,
 
@@ -80,32 +242,41 @@ export const useLibraryStore = create<LibraryState>()(
 
       const infoRef = doc(db, 'trips', tripCode, 'meta', 'info');
       const infoDoc = await getDoc(infoRef);
-      if (!infoDoc.exists()) throw new Error("Meta info not found");
-      
-      const oldNumChunks = infoDoc.data().guideNumChunks || 0;
+      const oldNumChunks = infoDoc.exists() ? (infoDoc.data().guideNumChunks || 0) : 0;
 
       // Limit chunk size to 350,000 characters to stay safely below Firestore 1MB byte limit for UTF-8 Cyrillic
       const chunkSize = 350000;
       const newNumChunks = Math.ceil(markdownText.length / chunkSize);
-      
+      const ops: BatchOp[] = [];
+
       for (let c = 0; c < newNumChunks; c++) {
         const chunkRef = doc(db, 'trips', tripCode, 'guideContent', c.toString());
-        await setDoc(chunkRef, { 
-          data: markdownText.substring(c * chunkSize, (c + 1) * chunkSize),
-          authorId: currentUid,
-          updatedAt: Date.now()
+        ops.push({
+          type: 'set',
+          ref: chunkRef,
+          data: {
+            data: markdownText.substring(c * chunkSize, (c + 1) * chunkSize),
+            authorId: currentUid,
+            updatedAt: Date.now(),
+          },
         });
       }
 
-      // Delete extra chunks
       if (oldNumChunks > newNumChunks) {
         for (let c = newNumChunks; c < oldNumChunks; c++) {
           const chunkRef = doc(db, 'trips', tripCode, 'guideContent', c.toString());
-          await deleteDoc(chunkRef);
+          ops.push({ type: 'delete', ref: chunkRef });
         }
       }
 
-      await setDoc(infoRef, { guideNumChunks: newNumChunks }, { merge: true });
+      ops.push({
+        type: 'set',
+        ref: infoRef,
+        data: { guideNumChunks: newNumChunks },
+        merge: true,
+      });
+
+      await executeBatchOps(ops);
     },
 
     uploadGuideContent: async (tripCode: string, markdownText: string) => {
@@ -116,19 +287,30 @@ export const useLibraryStore = create<LibraryState>()(
       // Limit chunk size to 350,000 characters to stay safely below Firestore 1MB byte limit for UTF-8 Cyrillic
       const chunkSize = 350000;
       const numChunks = Math.ceil(markdownText.length / chunkSize);
-      
+      const ops: BatchOp[] = [];
+
       for (let c = 0; c < numChunks; c++) {
         const chunkRef = doc(db, 'trips', tripCode, 'guideContent', c.toString());
-        await setDoc(chunkRef, { 
-          data: markdownText.substring(c * chunkSize, (c + 1) * chunkSize),
-          authorId: currentUid,
-          updatedAt: Date.now()
+        ops.push({
+          type: 'set',
+          ref: chunkRef,
+          data: {
+            data: markdownText.substring(c * chunkSize, (c + 1) * chunkSize),
+            authorId: currentUid,
+            updatedAt: Date.now(),
+          },
         });
       }
 
-      // Store numChunks in meta/info to know how many chunks to fetch
       const infoRef = doc(db, 'trips', tripCode, 'meta', 'info');
-      await setDoc(infoRef, { guideNumChunks: numChunks }, { merge: true });
+      ops.push({
+        type: 'set',
+        ref: infoRef,
+        data: { guideNumChunks: numChunks },
+        merge: true,
+      });
+
+      await executeBatchOps(ops);
     },
 
     fetchTripMeta: async (tripCode: string): Promise<TripMeta | null> => {
@@ -142,11 +324,24 @@ export const useLibraryStore = create<LibraryState>()(
 
     prefetchGuideContent: async (tripCode: string): Promise<string | null> => {
       if (!tripCode) return null;
-      // Fast check: already cached locally
+      // Fast check: already cached locally (also warms memoryGuideCache)
       const existing = await getCachedGuide(tripCode);
-      if (existing) return existing;
+      if (existing) {
+        setCachedOfflineReady(tripCode, true);
+        if (!getCachedTripInfo(tripCode)) {
+          cacheTripInfo(tripCode, extractTripInfo(existing));
+        }
+        return existing;
+      }
       // Background fetch and cache
-      return useLibraryStore.getState().fetchGuideContent(tripCode);
+      const md = await useLibraryStore.getState().fetchGuideContent(tripCode);
+      if (md) {
+        setCachedOfflineReady(tripCode, true);
+        if (!getCachedTripInfo(tripCode)) {
+          cacheTripInfo(tripCode, extractTripInfo(md));
+        }
+      }
+      return md;
     },
 
     fetchGuideContent: async (tripCode: string): Promise<string | null> => {
@@ -202,11 +397,24 @@ export const useLibraryStore = create<LibraryState>()(
     },
 
     addTripToLibrary: async (libraryCode: string, tripCode: string, meta: TripMeta) => {
+      deletedTripCodes.delete(tripCode);
+      const now = Date.now();
       const libraryTripRef = doc(db, 'libraries', libraryCode, 'trips', tripCode);
+
+      set((s) => {
+        const exists = s.libraryTrips.some((t) => t.tripCode === tripCode);
+        const nextTrip: LibraryTrip = { tripCode, meta, addedAt: now };
+        return {
+          libraryTrips: exists
+            ? s.libraryTrips.map((t) => (t.tripCode === tripCode ? nextTrip : t))
+            : [nextTrip, ...s.libraryTrips],
+        };
+      });
+
       await setDoc(libraryTripRef, {
         tripCode,
         meta,
-        addedAt: Date.now()
+        addedAt: now
       });
       
       // Also update the trip's own meta/info with these fields
@@ -245,14 +453,253 @@ export const useLibraryStore = create<LibraryState>()(
       }));
     },
 
+    rotateTripCode: async (
+      libraryCode: string,
+      oldCode: string,
+      newCode: string,
+      newMeta: TripMeta,
+      fallbackAuthors: AuthorDoc[] = []
+    ): Promise<TripInfo | null> => {
+      deletedTripCodes.add(oldCode);
+      deletedTripCodes.delete(newCode);
+      hasServerSnapshot = true;
+
+      // 1. Читаем все данные старой поездки параллельно
+      const [infoSnap, authorsSnap, guideSnap, notesSnap, bookmarksSnap, filesSnap] = await Promise.all([
+        getDoc(doc(db, 'trips', oldCode, 'meta', 'info')),
+        getDocs(collection(db, 'trips', oldCode, 'authors')),
+        getDocs(collection(db, 'trips', oldCode, 'guideContent')),
+        getDocs(collection(db, 'trips', oldCode, 'notes')),
+        getDocs(collection(db, 'trips', oldCode, 'bookmarks')),
+        getDocs(collection(db, 'trips', oldCode, 'files')),
+      ]);
+
+      const mergedMeta: TripMeta = {
+        ...(infoSnap.exists() ? (infoSnap.data() as TripMeta) : {}),
+        ...newMeta,
+      };
+
+      // 2. Мгновенная миграция локальных кэшей (IndexedDB + TripInfo + прогресс чтения + авторы)
+      let markdown = await migrateCachedGuide(oldCode, newCode);
+      if (!markdown && !guideSnap.empty) {
+        const sortedDocs = [...guideSnap.docs].sort((a, b) => parseInt(a.id, 10) - parseInt(b.id, 10));
+        markdown = sortedDocs.map((d) => d.data().data || '').join('');
+        if (markdown) {
+          await setCachedGuide(newCode, markdown);
+        }
+      }
+
+      let migratedInfo = migrateTripInfoCache(oldCode, newCode);
+      if (!migratedInfo && markdown) {
+        migratedInfo = extractTripInfo(markdown);
+        cacheTripInfo(newCode, migratedInfo);
+      }
+      if (markdown) {
+        setCachedOfflineReady(newCode, true);
+      }
+
+      const cachedAuthors = authorsCacheByTrip.get(oldCode) || fallbackAuthors;
+      if (cachedAuthors.length > 0) {
+        authorsCacheByTrip.set(newCode, cachedAuthors);
+      }
+      authorsCacheByTrip.delete(oldCode);
+
+      try {
+        const oldProgress = localStorage.getItem(`reading_pos_${oldCode}`);
+        if (oldProgress !== null) {
+          localStorage.setItem(`reading_pos_${newCode}`, oldProgress);
+          localStorage.removeItem(`reading_pos_${oldCode}`);
+        }
+        const oldLocalUnlocked = localStorage.getItem(`nomadic_unlocked_${oldCode.toUpperCase()}`);
+        if (oldLocalUnlocked !== null) {
+          localStorage.setItem(`nomadic_unlocked_${newCode.toUpperCase()}`, oldLocalUnlocked);
+          localStorage.removeItem(`nomadic_unlocked_${oldCode.toUpperCase()}`);
+        }
+      } catch {
+        // ignore storage errors
+      }
+
+      try {
+        const oldUnlocked = sessionStorage.getItem(`nomadic_unlocked_${oldCode}`);
+        if (oldUnlocked !== null) {
+          sessionStorage.setItem(`nomadic_unlocked_${newCode}`, oldUnlocked);
+          sessionStorage.removeItem(`nomadic_unlocked_${oldCode}`);
+        }
+      } catch {
+        // ignore storage errors
+      }
+
+      // 3. Обновляем карточку в сторе на месте (сохраняя addedAt), чтобы она не прыгала
+      const existingTrip = get().libraryTrips.find((t) => t.tripCode === oldCode);
+      const preservedAddedAt = existingTrip?.addedAt ?? Date.now();
+
+      set((s) => ({
+        libraryTrips: s.libraryTrips.map((t) =>
+          t.tripCode === oldCode
+            ? { tripCode: newCode, meta: mergedMeta, addedAt: preservedAddedAt }
+            : t
+        ),
+      }));
+
+      // Меняем активный tripCode ТОЛЬКО если эта поездка действительно была открыта
+      const appState = useAppStore.getState();
+      if (appState.tripCode === oldCode) {
+        appState.setTripCode(newCode);
+      }
+
+      // 4. Готовим батч-запись всех подколлекций в новый код + обновление библиотеки пользователя
+      const copyOps: BatchOp[] = [
+        {
+          type: 'set',
+          ref: doc(db, 'trips', newCode, 'meta', 'info'),
+          data: mergedMeta as Record<string, unknown>,
+        },
+        {
+          type: 'set',
+          ref: doc(db, 'libraries', libraryCode, 'trips', newCode),
+          data: {
+            tripCode: newCode,
+            meta: mergedMeta,
+            addedAt: preservedAddedAt,
+          },
+        },
+        {
+          type: 'delete',
+          ref: doc(db, 'libraries', libraryCode, 'trips', oldCode),
+        },
+      ];
+
+      if (!authorsSnap.empty) {
+        authorsSnap.forEach((aDoc) => {
+          copyOps.push({
+            type: 'set',
+            ref: doc(db, 'trips', newCode, 'authors', aDoc.id),
+            data: aDoc.data(),
+          });
+        });
+      } else {
+        for (const a of fallbackAuthors) {
+          copyOps.push({
+            type: 'set',
+            ref: doc(db, 'trips', newCode, 'authors', a.key),
+            data: {
+              name: a.name,
+              ...(a.color ? { color: a.color } : {}),
+              uids: a.uids || [],
+              ...(a.photoUrl ? { photoUrl: a.photoUrl } : {}),
+              ...(a.avatarPreset ? { avatarPreset: a.avatarPreset } : {}),
+            },
+          });
+        }
+      }
+
+      guideSnap.forEach((gDoc) => {
+        copyOps.push({
+          type: 'set',
+          ref: doc(db, 'trips', newCode, 'guideContent', gDoc.id),
+          data: gDoc.data(),
+        });
+      });
+
+      notesSnap.forEach((nDoc) => {
+        copyOps.push({
+          type: 'set',
+          ref: doc(db, 'trips', newCode, 'notes', nDoc.id),
+          data: nDoc.data(),
+        });
+      });
+
+      bookmarksSnap.forEach((bDoc) => {
+        copyOps.push({
+          type: 'set',
+          ref: doc(db, 'trips', newCode, 'bookmarks', bDoc.id),
+          data: bDoc.data(),
+        });
+      });
+
+      for (const fDoc of filesSnap.docs) {
+        copyOps.push({
+          type: 'set',
+          ref: doc(db, 'trips', newCode, 'files', fDoc.id),
+          data: fDoc.data(),
+        });
+        const fileChunksSnap = await getDocs(collection(db, 'trips', oldCode, 'files', fDoc.id, 'chunks'));
+        fileChunksSnap.forEach((cDoc) => {
+          copyOps.push({
+            type: 'set',
+            ref: doc(db, 'trips', newCode, 'files', fDoc.id, 'chunks', cDoc.id),
+            data: cDoc.data(),
+          });
+        });
+      }
+
+      await executeBatchOps(copyOps);
+
+      // 5. Полностью очищаем старую поездку из Firestore и локального кэша
+      await purgeTripFromFirestore(oldCode);
+      cleanLocalTripCaches(oldCode);
+
+      return migratedInfo;
+    },
+
     removeTripFromLibrary: async (libraryCode: string, tripCode: string) => {
+      deletedTripCodes.add(tripCode);
+      hasServerSnapshot = true;
+
+      const targetTrip = get().libraryTrips.find((t) => t.tripCode === tripCode);
+      const remaining = get().libraryTrips.filter((t) => t.tripCode !== tripCode);
+      const appState = useAppStore.getState();
+      if (appState.tripCode === tripCode) {
+        appState.setTripCode(remaining[0]?.tripCode ?? null);
+      }
+
+      // Мгновенное оптимистичное удаление локально и очистка кэшей
+      set({
+        libraryTrips: remaining,
+      });
+      cleanLocalTripCaches(tripCode);
+
       const libraryTripRef = doc(db, 'libraries', libraryCode, 'trips', tripCode);
       await deleteDoc(libraryTripRef);
-      // Оптимистичное удаление локально: снапшот может запаздывать,
-      // а пустой ответ сервера подавляется guard-ом hasServerSnapshot.
-      set((s) => ({
-        libraryTrips: s.libraryTrips.filter((t) => t.tripCode !== tripCode)
-      }));
+
+      // Умная сборка мусора в Firestore:
+      // Если поездка создана текущим пользователем и в ней нет других участников (или пользователь был последним участником),
+      // полностью удаляем документ поездки и все её подколлекции из БД.
+      try {
+        const currentUid = auth.currentUser?.uid || appState.userUid;
+        const currentName = (appState.userName || '').trim().toLowerCase();
+
+        const [infoSnap, authorsSnap] = await Promise.all([
+          getDoc(doc(db, 'trips', tripCode, 'meta', 'info')),
+          getDocs(collection(db, 'trips', tripCode, 'authors')),
+        ]);
+
+        const meta = (infoSnap.exists() ? infoSnap.data() : targetTrip?.meta) as TripMeta | undefined;
+        const isOwner = isTripOwnerByMeta(meta, currentUid, appState.linkedUids, appState.userName);
+
+        const myUids = new Set([currentUid, ...(appState.linkedUids || [])].filter(Boolean));
+        const isDocCurrentUser = (docId: string, data: Record<string, unknown>): boolean => {
+          const uids = Array.isArray(data.uids) ? (data.uids as string[]) : [];
+          if (uids.some((id) => myUids.has(id))) return true;
+          const name = typeof data.name === 'string' ? data.name.trim().toLowerCase() : '';
+          if (currentName && (name === currentName || docId.trim().toLowerCase() === currentName)) return true;
+          return false;
+        };
+
+        const otherAuthors = authorsSnap.docs.filter((d) => !isDocCurrentUser(d.id, d.data() as Record<string, unknown>));
+
+        if (isOwner && otherAuthors.length === 0) {
+          await purgeTripFromFirestore(tripCode);
+        } else if (!isOwner) {
+          // Если выходит участник — убираем его карточку из списка участников поездки
+          const ownAuthorDocs = authorsSnap.docs.filter((d) => isDocCurrentUser(d.id, d.data() as Record<string, unknown>));
+          for (const d of ownAuthorDocs) {
+            await deleteDoc(d.ref);
+          }
+        }
+      } catch (e) {
+        console.warn('Smart trip cleanup skipped:', e);
+      }
     },
 
     restartLibrarySubscription: () => {
@@ -261,6 +708,10 @@ export const useLibraryStore = create<LibraryState>()(
       if (unsubLibrary) {
         unsubLibrary();
         unsubLibrary = null;
+      }
+      if (unsubLibraryMetaDoc) {
+        unsubLibraryMetaDoc();
+        unsubLibraryMetaDoc = null;
       }
       currentSubscribedLibraryCode = null;
       useLibraryStore.getState().subscribeToLibrary(code);
@@ -275,22 +726,57 @@ export const useLibraryStore = create<LibraryState>()(
         unsubLibrary();
         unsubLibrary = null;
       }
+      if (unsubLibraryMetaDoc) {
+        unsubLibraryMetaDoc();
+        unsubLibraryMetaDoc = null;
+      }
       currentSubscribedLibraryCode = libraryCode;
       hasServerSnapshot = false;
+
+      // Live-синхронизация связанных UID гостевой/облачной библиотеки между устройствами
+      unsubLibraryMetaDoc = onSnapshot(
+        doc(db, 'libraries', libraryCode),
+        (libSnap) => {
+          if (!libSnap.exists()) return;
+          const data = libSnap.data();
+          const appState = useAppStore.getState();
+          const currentUid = auth.currentUser?.uid || appState.userUid;
+          const docUids = Array.isArray(data.linkedUids) ? (data.linkedUids as string[]) : [];
+          const ownerUid = typeof data.ownerUid === 'string' ? data.ownerUid : null;
+          const merged = Array.from(
+            new Set(
+              [
+                ...(appState.linkedUids || []),
+                ...docUids,
+                ...(ownerUid ? [ownerUid] : []),
+                ...(currentUid ? [currentUid] : []),
+              ].filter((id): id is string => typeof id === 'string' && id.length > 0)
+            )
+          );
+          if (merged.length !== (appState.linkedUids || []).length || merged.some((id) => !(appState.linkedUids || []).includes(id))) {
+            appState.setLinkedUids(merged);
+          }
+        },
+        () => {
+          // ignore doc listener errors
+        }
+      );
 
       const q = query(collection(db, 'libraries', libraryCode, 'trips'));
       unsubLibrary = onSnapshot(q, (snapshot) => {
         const trips: LibraryTrip[] = [];
         snapshot.forEach((doc) => {
           const safe = toSafeTrip(doc.data(), doc.id);
-          if (safe) trips.push(safe);
+          if (safe && !deletedTripCodes.has(safe.tripCode)) {
+            trips.push(safe);
+          }
         });
         // Sort by addedAt descending
         trips.sort((a, b) => b.addedAt - a.addedAt);
 
         // Первый пустой снапшот не должен миганием затирать локальный список:
         // держим персист-данные, пока сервер не подтвердит реальное состояние.
-        if (trips.length === 0 && !hasServerSnapshot) {
+        if (trips.length === 0 && !hasServerSnapshot && deletedTripCodes.size === 0) {
           set({ isLibraryLoading: false });
           return;
         }

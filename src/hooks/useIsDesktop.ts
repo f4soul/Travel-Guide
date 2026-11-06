@@ -36,18 +36,14 @@ export type MinimapMode = 'mobile-pill' | 'desktop-rail';
 export const useMinimapMode = (): MinimapMode => {
   const [mode, setMode] = useState<MinimapMode>(() => {
     if (typeof window === 'undefined') return 'desktop-rail';
-    const isWide = window.innerWidth >= 1024;
-    const isLandscapeTablet = window.innerWidth >= 768 && window.innerWidth > window.innerHeight;
-    return isWide || isLandscapeTablet ? 'desktop-rail' : 'mobile-pill';
+    return window.innerWidth >= 768 ? 'desktop-rail' : 'mobile-pill';
   });
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
     const checkMode = () => {
-      const isWide = window.innerWidth >= 1024;
-      const isLandscapeTablet = window.innerWidth >= 768 && window.innerWidth > window.innerHeight;
-      const nextMode: MinimapMode = isWide || isLandscapeTablet ? 'desktop-rail' : 'mobile-pill';
+      const nextMode: MinimapMode = window.innerWidth >= 768 ? 'desktop-rail' : 'mobile-pill';
       setMode(nextMode);
     };
 

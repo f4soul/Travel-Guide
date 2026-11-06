@@ -1,15 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import { Library, Loader2, Compass, ArrowRight, User, Users, AlertCircle, Lock, KeyRound } from 'lucide-react';
 import { CompassLoader } from '../common/CompassLoader';
-import { doc, getDoc, setDoc, collection, getDocs } from 'firebase/firestore';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db, signInAnonymously } from '../../lib/firebase';
 import { useAppStore, registerAuthor } from '../../store/useAppStore';
+import { useUiStore } from '../../store/useUiStore';
 import { useLibraryStore, TripMeta } from '../../store/useLibraryStore';
 import { AddTripModal } from '../library/AddTripModal';
 import { showToast } from '../../lib/toast';
 import { Modal } from '../ui/Modal';
 import { AnimateHeight } from '../ui/AnimateHeight';
 import { generateSecureCode, verifyTripPin, markTripUnlocked } from '../../lib/security';
+import { validateTravelerName } from '../../lib/nameGuard';
+import { linkGuestLibraryAndUids } from '../../lib/authSync';
 
 const generateLibraryCode = () => generateSecureCode(6);
 
@@ -40,7 +43,7 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
   const [isTripLocked, setIsTripLocked] = useState(false);
 
   // Store actions
-  const { setLibraryCode, setUserName, setTripCode, userUid, setUserUid } = useAppStore();
+  const { setLibraryCode, setUserName, setTripCode, userUid, setUserUid, setLinkedUids } = useAppStore();
   const { fetchTripMeta, addTripToLibrary, prefetchGuideContent } = useLibraryStore();
 
   useEffect(() => {
@@ -82,8 +85,13 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
   // Handler for joining a trip directly from an invite link
   const handleJoinTripSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const name = inputUserName.trim();
-    if (!name || !pendingJoinCode) return;
+    if (!pendingJoinCode) return;
+    const nameCheck = validateTravelerName(inputUserName);
+    if (!nameCheck.valid) {
+      setError(nameCheck.error || 'Укажите корректное имя');
+      return;
+    }
+    const name = nameCheck.cleaned;
 
     setIsLoading(true);
     setError(null);
@@ -125,12 +133,13 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
         }
       }
 
-      // 1. Create personal library with owner metadata
+      // 1. Create personal library with owner metadata and linkedUids
       const newLibCode = generateLibraryCode();
       const libraryRef = doc(db, 'libraries', newLibCode);
       await setDoc(libraryRef, {
         ownerName: name,
         ownerUid: currentUid || null,
+        linkedUids: currentUid ? [currentUid] : [],
         createdAt: Date.now(),
         updatedAt: Date.now()
       });
@@ -138,6 +147,7 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
       // 2. Save store state & persistence
       setLibraryCode(newLibCode);
       setUserName(name);
+      if (currentUid) setLinkedUids([currentUid]);
 
       // 3. Add trip to newly created library
       await addTripToLibrary(newLibCode, code, meta);
@@ -166,8 +176,13 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
   const handleSyncSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const code = inputLibraryCode.trim().toUpperCase();
-    const name = inputUserName.trim();
-    if (!code || !name) return;
+    if (!code) return;
+    const nameCheck = validateTravelerName(inputUserName);
+    if (!nameCheck.valid) {
+      setError(nameCheck.error || 'Укажите корректное имя');
+      return;
+    }
+    const name = nameCheck.cleaned;
 
     setIsLoading(true);
     setError(null);
@@ -179,27 +194,10 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
       const librarySnap = await getDoc(libraryRef);
 
       if (librarySnap.exists()) {
-        // Standard library sync
-        setLibraryCode(code);
-        setUserName(name);
+        // Связываем UID текущего устройства с существующей библиотекой, заметками и правами создателя
+        await linkGuestLibraryAndUids(code, name, (msg) => setSyncProgress(msg));
 
-        const tripsSnapshot = await getDocs(collection(db, 'libraries', code, 'trips'));
-        const tripCodes = tripsSnapshot.docs.map(d => d.id);
-
-        if (userUid && tripCodes.length > 0) {
-          let count = 0;
-          for (const tripCode of tripCodes) {
-            count++;
-            setSyncProgress(`Синхронизируем поездки... ${count} из ${tripCodes.length}`);
-            try {
-              await registerAuthor(name, tripCode);
-            } catch (err) {
-              console.warn(`Failed to register author for trip ${tripCode}`, err);
-            }
-          }
-        }
-
-        showToast(`Библиотека ${code} успешно синхронизирована`);
+        showToast(`Библиотека ${code} и ваши заметки синхронизированы`);
         onDismiss();
         return;
       }
@@ -224,12 +222,14 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
         await setDoc(doc(db, 'libraries', newLibCode), { 
           ownerName: name,
           ownerUid: currentUid || null,
+          linkedUids: currentUid ? [currentUid] : [],
           createdAt: Date.now(),
           updatedAt: Date.now()
         });
 
         setLibraryCode(newLibCode);
         setUserName(name);
+        if (currentUid) setLinkedUids([currentUid]);
         await addTripToLibrary(newLibCode, code, tripInfo);
         await registerAuthor(name, code);
         setTripCode(code);
@@ -250,8 +250,12 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
 
   const handleNewUserSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const name = inputUserName.trim();
-    if (!name) return;
+    const nameCheck = validateTravelerName(inputUserName);
+    if (!nameCheck.valid) {
+      setError(nameCheck.error || 'Укажите корректное имя');
+      return;
+    }
+    const name = nameCheck.cleaned;
 
     setIsLoading(true);
     setError(null);
@@ -275,12 +279,14 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
       await setDoc(libraryRef, {
         ownerName: name,
         ownerUid: currentUid || null,
+        linkedUids: currentUid ? [currentUid] : [],
         createdAt: Date.now(),
         updatedAt: Date.now()
       });
 
       setLibraryCode(newCode);
       setUserName(name);
+      if (currentUid) setLinkedUids([currentUid]);
       
       setStep('add_trip');
     } catch (err) {
@@ -474,10 +480,22 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
               Добро пожаловать
             </h2>
             <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed mb-5">
-              У вас есть код поездки или код библиотеки с другого устройства?
+              Войдите в свой аккаунт, введите код поездки с другого устройства или начните с чистого листа.
             </p>
 
             <div className="flex flex-col gap-2.5 w-full">
+              <button
+                type="button"
+                onClick={() => useUiStore.getState().openAuthModal()}
+                className="w-full h-[42px] px-4 bg-[var(--highlight-bg)] hover:bg-[var(--border-color)] text-[var(--text-color)] text-sm font-semibold rounded-xl transition-colors flex items-center justify-between group cursor-pointer border border-[var(--border-color)]"
+              >
+                <div className="flex items-center gap-2.5">
+                  <User className="w-4 h-4 text-[var(--accent-color)]" />
+                  <span>Войти в аккаунт (Google, Почта)</span>
+                </div>
+                <ArrowRight className="w-4 h-4 opacity-50 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
+              </button>
+
               <button
                 type="button"
                 onClick={() => setStep('sync')}
@@ -485,7 +503,7 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
               >
                 <div className="flex items-center gap-2.5">
                   <Library className="w-4 h-4 text-[var(--accent-color)]" />
-                  <span>Да, ввести код</span>
+                  <span>Ввести 6-значный код</span>
                 </div>
                 <ArrowRight className="w-4 h-4 opacity-50 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
               </button>
@@ -495,7 +513,7 @@ export const LibrarySetupModal = ({ onDismiss, pendingJoinCode }: LibrarySetupMo
                 onClick={() => setStep('new')}
                 className="w-full h-[42px] px-4 bg-[var(--accent-color)] text-white text-sm font-semibold rounded-xl hover:opacity-90 transition-opacity flex items-center justify-center cursor-pointer border-none shadow-sm"
               >
-                Нет, начать с нуля
+                Начать с нуля
               </button>
             </div>
           </div>

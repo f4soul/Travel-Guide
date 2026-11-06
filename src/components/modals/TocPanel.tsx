@@ -1,9 +1,10 @@
-import { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import { useUiStore, HeaderItem } from '../../store/useUiStore';
 import { useIsDesktop } from '../../hooks/useIsDesktop';
-import { List, ChevronDown, ArrowUpToLine, ArrowUpRight, Search, X, ChevronsUpDown, ChevronsDownUp } from 'lucide-react';
+import { List, Search, ChevronDown, ArrowUpRight } from 'lucide-react';
 import { scrollToAndHighlight } from '../../lib/scroll';
 import { vibrate } from '../../lib/haptics';
+import { PanelEmptyState } from '../ui/PanelEmptyState';
 
 export interface ChapterSection {
   id: string;
@@ -149,9 +150,10 @@ export const TocPanel = () => {
   const headers = useUiStore((s) => s.headers);
   const activeSectionId = useUiStore((s) => s.activeSectionId);
   const setActivePanel = useUiStore((s) => s.setActivePanel);
+  const filterQuery = useUiStore((s) => s.tocFilterQuery);
+  const setTocHeaderState = useUiStore((s) => s.setTocHeaderState);
   const isDesktop = useIsDesktop();
   const listRef = useRef<HTMLDivElement>(null);
-  const [filterQuery, setFilterQuery] = useState('');
 
   // Group headers into hierarchical chapters and nested sections
   const { groups: chapterGroups, chapterLevel } = useMemo(
@@ -358,17 +360,31 @@ export const TocPanel = () => {
     });
   };
 
-  const expandAll = () => {
-    vibrate(8);
-    setExpandedIds(
-      new Set(chapterGroups.filter((g) => g.sections.length > 0).map((g) => g.id))
-    );
-  };
+  const expandableIds = useMemo(
+    () => chapterGroups.filter((g) => g.sections.length > 0).map((g) => g.id),
+    [chapterGroups]
+  );
 
-  const collapseAll = () => {
+  const areAllExpanded =
+    expandableIds.length > 0 && expandableIds.every((id) => expandedIds.has(id));
+
+  const toggleAllChapters = useCallback(() => {
     vibrate(8);
-    setExpandedIds(new Set());
-  };
+    if (areAllExpanded) {
+      setExpandedIds(new Set());
+    } else {
+      setExpandedIds(new Set(expandableIds));
+    }
+  }, [areAllExpanded, expandableIds]);
+
+  useEffect(() => {
+    setTocHeaderState({
+      areAllExpanded,
+      expandableCount: expandableIds.length,
+      totalChaptersCount: chapterGroups.length,
+      toggleAll: toggleAllChapters,
+    });
+  }, [areAllExpanded, expandableIds.length, chapterGroups.length, toggleAllChapters, setTocHeaderState]);
 
   const handleScrollTo = (id: string) => {
     vibrate(10);
@@ -384,92 +400,30 @@ export const TocPanel = () => {
 
   if (chapterGroups.length === 0) {
     return (
-      <div className="text-center py-12 px-6 text-[var(--text-muted)] flex flex-col items-center justify-center my-auto">
-        <List className="w-12 h-12 mb-3.5 opacity-20" />
-        <p className="text-sm font-semibold text-[var(--text-color)]">Заголовки не найдены</p>
-      </div>
+      <PanelEmptyState
+        icon={List}
+        title="Заголовки не найдены"
+        description="В этом путеводителе пока нет размеченных глав и разделов"
+      />
     );
   }
 
-  const expandableIds = chapterGroups.filter((g) => g.sections.length > 0).map((g) => g.id);
-  const areAllExpanded =
-    expandableIds.length > 0 && expandableIds.every((id) => expandedIds.has(id));
-
-  const toggleAllChapters = () => {
-    if (areAllExpanded) {
-      collapseAll();
-    } else {
-      expandAll();
-    }
-  };
-
   return (
     <div className="flex flex-col h-full min-h-0">
-      {/* Non-scrolling Top Control Bar: Unified Filter + Smart Expand/Collapse */}
-      <div className="w-full px-3.5 sm:px-4 pt-3 pb-2.5 shrink-0 flex items-center gap-2 select-none">
-        <div className="relative flex-1 min-w-0">
-          <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none opacity-75" />
-          <input
-            type="search"
-            enterKeyHint="search"
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck="false"
-            value={filterQuery}
-            onChange={(e) => setFilterQuery(e.target.value)}
-            placeholder="Фильтр по главам и местам…"
-            className="w-full h-10 pl-9 pr-9 rounded-xl bg-[var(--surface-color)] border border-[var(--border-color)] focus:border-[var(--accent-color)] focus:shadow-[0_0_0_1px_var(--accent-color)] text-sm text-[var(--text-color)] placeholder:text-[var(--text-muted)] outline-none transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]"
-          />
-          {filterQuery && (
-            <button
-              type="button"
-              onClick={() => {
-                vibrate(8);
-                setFilterQuery('');
-              }}
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[var(--text-muted)] hover:text-[var(--text-color)] bg-transparent border-none cursor-pointer flex items-center justify-center rounded-full transition-colors"
-              aria-label="Очистить фильтр"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-
-        {expandableIds.length > 1 && !isFiltering && (
-          <button
-            type="button"
-            onClick={toggleAllChapters}
-            title={areAllExpanded ? 'Свернуть все главы' : 'Развернуть все главы'}
-            aria-label={areAllExpanded ? 'Свернуть все главы' : 'Развернуть все главы'}
-            className="h-10 px-3 rounded-xl bg-[var(--surface-color)] border border-[var(--border-color)] hover:border-[var(--border-hover)] text-[var(--text-muted)] hover:text-[var(--text-color)] active:scale-95 transition-all cursor-pointer flex items-center gap-1.5 shrink-0 text-xs font-medium"
-          >
-            {areAllExpanded ? (
-              <>
-                <ChevronsDownUp className="w-3.5 h-3.5 text-[var(--accent-color)] shrink-0" />
-                <span className="hidden xs:inline">Свернуть</span>
-              </>
-            ) : (
-              <>
-                <ChevronsUpDown className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
-                <span className="hidden xs:inline">Все ({chapterGroups.length})</span>
-              </>
-            )}
-          </button>
-        )}
-      </div>
-
-      {/* Scrollable Chapters Accordion List */}
+      {/* Scrollable Chapters Accordion List (Filter & Expand/Collapse live in Unified SidePanel Header) */}
       <div
         ref={listRef}
         onWheel={markUserListScroll}
         onTouchMove={markUserListScroll}
         onPointerDown={markUserListScroll}
-        className="flex-1 min-h-0 px-3.5 sm:px-4 pt-0.5 pb-[calc(20px+env(safe-area-inset-bottom,0px))] m-0 overflow-y-auto panel-content-scroll flex flex-col gap-2.5"
+        className="flex-1 min-h-0 px-3.5 sm:px-4 pt-3 pb-[calc(20px+env(safe-area-inset-bottom,0px))] m-0 overflow-y-auto panel-content-scroll flex flex-col gap-2.5"
       >
         {displayedGroups.length === 0 ? (
-          <div className="text-center py-10 px-4 text-[var(--text-muted)]">
-            <p className="text-xs font-medium">Разделы по запросу «{filterQuery}» не найдены</p>
-          </div>
+          <PanelEmptyState
+            icon={Search}
+            title="Ничего не найдено"
+            description={`Разделы по запросу «${filterQuery}» не найдены`}
+          />
         ) : (
           displayedGroups.map((group) => {
             const hasSections = group.sections.length > 0;
@@ -480,28 +434,28 @@ export const TocPanel = () => {
               <div
                 key={group.id}
                 data-chapter-id={group.id}
-                className={`shrink-0 w-full rounded-xl border transition-all duration-200 overflow-hidden bg-[var(--surface-color)] ${
+                className={`shrink-0 w-full rounded-2xl border transition-all duration-200 overflow-hidden bg-[var(--surface-color)] ${
                   isCurrentChapter
-                    ? 'border-[var(--accent-color)]/50 shadow-2xs'
+                    ? 'border-[var(--accent-color)]/45 shadow-2xs'
                     : 'border-[var(--border-color)] hover:border-[var(--border-hover)]'
                 }`}
               >
-                {/* Top Chapter Card / Trigger */}
-                <button
-                  type="button"
-                  data-item-id={!hasSections ? group.id : undefined}
-                  aria-expanded={hasSections ? isExpanded : undefined}
-                  aria-controls={hasSections ? `toc-sections-${group.id}` : undefined}
-                  onClick={() => {
-                    if (hasSections) {
-                      toggleChapter(group.id);
-                    } else {
-                      handleScrollTo(group.id);
-                    }
-                  }}
-                  className="w-full text-left p-3.5 sm:p-4 flex items-center justify-between gap-2.5 select-none hover:bg-[var(--bg-color)]/40 transition-colors cursor-pointer bg-transparent border-none"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                {/* Top Chapter Card Header */}
+                <div className="w-full p-3 sm:p-3.5 flex items-center justify-between gap-2 select-none hover:bg-[var(--bg-color)]/40 transition-colors">
+                  <button
+                    type="button"
+                    data-item-id={group.id}
+                    aria-expanded={hasSections ? isExpanded : undefined}
+                    aria-controls={hasSections ? `toc-sections-${group.id}` : undefined}
+                    onClick={() => {
+                      if (hasSections) {
+                        toggleChapter(group.id);
+                      } else {
+                        handleScrollTo(group.id);
+                      }
+                    }}
+                    className="flex items-center gap-2.5 min-w-0 flex-1 text-left bg-transparent border-none p-0 cursor-pointer"
+                  >
                     {isCurrentChapter && (
                       <span
                         className="w-2 h-2 rounded-full bg-[var(--accent-color)] shrink-0"
@@ -509,32 +463,62 @@ export const TocPanel = () => {
                       />
                     )}
                     <span
-                      className={`text-[15px] font-semibold leading-snug break-words ${
+                      className={`text-[14px] sm:text-[15px] font-bold leading-snug break-words ${
                         isCurrentChapter ? 'text-[var(--accent-color)]' : 'text-[var(--text-color)]'
                       }`}
                     >
                       {group.title}
                     </span>
-                  </div>
+                  </button>
 
-                  {/* Right Indicator: Subsections Count + Chevron OR Direct Jump Arrow */}
+                  {/* Right Indicator: Subsections Count + Jump to Chapter Start + Chevron */}
                   {hasSections ? (
-                    <div className="flex items-center gap-2 shrink-0 ml-1">
-                      <span className="text-[11px] font-medium text-[var(--text-muted)] bg-[var(--bg-color)]/90 px-2 py-0.5 rounded-md tabular-nums whitespace-nowrap">
+                    <div className="flex items-center gap-1.5 shrink-0 ml-1">
+                      <button
+                        type="button"
+                        onClick={() => toggleChapter(group.id)}
+                        className="text-[11px] font-medium text-[var(--text-muted)] bg-[var(--bg-color)]/90 px-2 py-0.5 rounded-md tabular-nums whitespace-nowrap border-none cursor-pointer"
+                      >
                         {pluralizeRu(group.totalItemsCount, 'раздел', 'раздела', 'разделов')}
-                      </span>
-                      <div
-                        className={`text-[var(--text-muted)] transition-transform duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleScrollTo(group.id);
+                        }}
+                        title="Перейти к началу главы"
+                        aria-label="Перейти к началу главы"
+                        className={`w-6 h-6 rounded-lg flex items-center justify-center transition-colors border-none cursor-pointer shrink-0 ${
+                          activeTocItemId === group.id || isCurrentChapter
+                            ? 'bg-[var(--accent-color)]/15 text-[var(--accent-color)] hover:bg-[var(--accent-color)]/25'
+                            : 'bg-[var(--bg-color)]/80 text-[var(--text-muted)] hover:text-[var(--accent-color)] hover:bg-[var(--highlight-bg)]'
+                        }`}
+                      >
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleChapter(group.id)}
+                        aria-label={isExpanded ? 'Свернуть главу' : 'Развернуть главу'}
+                        className={`w-6 h-6 flex items-center justify-center bg-transparent border-none cursor-pointer text-[var(--text-muted)] transition-transform duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                           isExpanded ? 'rotate-180 text-[var(--accent-color)]' : ''
                         }`}
                       >
                         <ChevronDown className="w-4 h-4 shrink-0" />
-                      </div>
+                      </button>
                     </div>
                   ) : (
-                    <ArrowUpRight className="w-4 h-4 text-[var(--text-muted)] shrink-0 opacity-60 ml-1" />
+                    <button
+                      type="button"
+                      onClick={() => handleScrollTo(group.id)}
+                      aria-label="Перейти к главе"
+                      className="w-6 h-6 flex items-center justify-center bg-transparent border-none cursor-pointer text-[var(--text-muted)] hover:text-[var(--accent-color)] shrink-0 opacity-75 ml-1"
+                    >
+                      <ArrowUpRight className="w-4 h-4" />
+                    </button>
                   )}
-                </button>
+                </div>
 
                 {/* Smooth CSS Grid Accordion for Sections */}
                 {hasSections && (
@@ -553,29 +537,11 @@ export const TocPanel = () => {
                         id={`toc-sections-${group.id}`}
                         role="region"
                         aria-label={group.title}
-                        className={`px-3 sm:px-3.5 pb-3.5 pt-2.5 border-t border-[var(--border-color)]/60 bg-[var(--bg-color)]/30 transition-opacity duration-200 ${
+                        className={`px-3 sm:px-3.5 pb-3 pt-2 border-t border-[var(--border-color)]/60 bg-[var(--bg-color)]/30 transition-opacity duration-200 ${
                           isExpanded ? 'opacity-100' : 'opacity-0'
                         }`}
                       >
-                        {/* Action 1: Subtle Editorial Jump to Beginning of Chapter */}
-                        <button
-                          type="button"
-                          data-item-id={group.id}
-                          onClick={() => handleScrollTo(group.id)}
-                          className={`w-full text-left flex items-center justify-between py-1.5 px-2.5 mb-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer border-none ${
-                            activeTocItemId === group.id
-                              ? 'text-[var(--accent-color)] bg-[var(--highlight-bg)]'
-                              : 'text-[var(--accent-color)]/90 bg-[var(--highlight-bg)]/50 hover:bg-[var(--highlight-bg)]'
-                          }`}
-                        >
-                          <span className="flex items-center gap-1.5 truncate">
-                            <ArrowUpToLine className="w-3.5 h-3.5 shrink-0 opacity-85" />
-                            <span className="truncate">К началу главы</span>
-                          </span>
-                          <ArrowUpRight className="w-3.5 h-3.5 shrink-0 opacity-70" />
-                        </button>
-
-                        {/* Action 2+: Structured Sections (H2) and Places (H3) */}
+                        {/* Structured Sections (H2) and Places (H3) */}
                         <div className="space-y-1.5">
                           {group.sections.map((section) => {
                             const hasSubItems = section.items.length > 0;

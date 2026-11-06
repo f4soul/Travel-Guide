@@ -1,20 +1,24 @@
-import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useDataStore, Note, Attachment } from '../../store/useDataStore';
+import { useDataStore, Note, Attachment, isItemOwner } from '../../store/useDataStore';
 import { useUiStore } from '../../store/useUiStore';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useAppStore } from '../../store/useAppStore';
 import { useIsDesktop } from '../../hooks/useIsDesktop';
 import { vibrate } from '../../lib/haptics';
-import { Trash2, Pencil, ChevronRight, MessageSquare, Paperclip, Loader2, X, MapPin, Map as MapIcon, BookOpen, Clock, AlertTriangle, Link2, Maximize2, Minimize2 } from 'lucide-react';
+import { Trash2, Pencil, ChevronRight, MessageSquare, Paperclip, Loader2, X, MapPin, Map as MapIcon, AlertTriangle, Link2, Maximize2, Minimize2 } from 'lucide-react';
 import { showToast } from '../../lib/toast';
 import { scrollToAndHighlight, escapeAttrValue } from '../../lib/scroll';
 import { groupNotesByResolvedSection, resolveNoteSection, normalizeTitle, formatCategoryLabel } from '../../lib/sectionMatcher';
 import { ReassignSectionModal } from './ReassignSectionModal';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { ImageLightbox } from '../common/ImageLightbox';
-import { SegmentedTabs } from '../ui/SegmentedTabs';
-import { sheetExpandOverlay, noteMessageItem, popoverBottom } from '../../lib/motionPresets';
+import { TravelerAvatar } from '../common/TravelerAvatar';
+import { noteMessageItem, popoverBottom } from '../../lib/motionPresets';
+import { auth } from '../../lib/firebase';
+import { resolveUserPhotoUrl } from '../../lib/authSync';
+import { sanitizeDisplayName } from '../../lib/nameGuard';
+import { PanelEmptyState } from '../ui/PanelEmptyState';
 
 const ruPluralRules = new Intl.PluralRules('ru-RU');
 
@@ -53,9 +57,10 @@ export const NotesPanel = () => {
   const setActivePanel = useUiStore((s) => s.setActivePanel);
   const headers = useUiStore((s) => s.headers);
   const sortOrder = useUiStore((s) => s.notesSortOrder);
-  const setSortOrder = useUiStore((s) => s.setNotesSortOrder);
   const setNotesSectionsCount = useUiStore((s) => s.setNotesSectionsCount);
-  const { userUid, userName, userColor } = useAppStore();
+  const notesNavDirection = useUiStore((s) => s.notesNavDirection);
+  const { userUid, linkedUids, userName, userPhotoUrl, userAvatarPreset } = useAppStore();
+  const effectiveUserPhotoUrl = userPhotoUrl || resolveUserPhotoUrl(auth.currentUser);
   const isDesktop = useIsDesktop();
 
   const prevActiveSectionRef = useRef(activeNoteSection);
@@ -70,7 +75,12 @@ export const NotesPanel = () => {
   const [inputText, setInputText] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [isInputExpanded, setIsInputExpanded] = useState(false);
-  
+  const [expandedTextareaHeight, setExpandedTextareaHeight] = useState<number>(280);
+
+  const threadRootRef = useRef<HTMLDivElement>(null);
+  const composerFormRef = useRef<HTMLFormElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
   // Attachments State
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [pendingAttachments, setPendingAttachments] = useState<{file: File, uploading: boolean, result?: Attachment, previewUrl?: string}[]>([]);
@@ -113,6 +123,39 @@ export const NotesPanel = () => {
     }
   }, [pendingNoteLocation, setPendingNoteLocation]);
   const { locate: fetchLocation, isLocating: isFetchingLocation } = useGeolocation();
+
+  // Точный расчёт целевой высоты поля ввода для плавного split-view расширения (cubic-bezier(0.16, 1, 0.3, 1))
+  const updateExpandedHeight = useCallback(() => {
+    const rootEl = threadRootRef.current;
+    const formEl = composerFormRef.current;
+    const taEl = textareaRef.current;
+    if (!rootEl || !formEl || !taEl) return;
+    const rootHeight = rootEl.clientHeight;
+    const formChromeHeight = Math.max(0, formEl.offsetHeight - taEl.offsetHeight);
+    const nextHeight = Math.max(140, rootHeight - formChromeHeight);
+    setExpandedTextareaHeight((prev) => (Math.abs(prev - nextHeight) > 1 ? nextHeight : prev));
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!activeNoteSection) return;
+    updateExpandedHeight();
+    const rootEl = threadRootRef.current;
+    const formEl = composerFormRef.current;
+    if (!rootEl) return;
+    const ro = new ResizeObserver(() => {
+      updateExpandedHeight();
+    });
+    ro.observe(rootEl);
+    if (formEl) ro.observe(formEl);
+    return () => ro.disconnect();
+  }, [
+    activeNoteSection,
+    isInputExpanded,
+    editingId,
+    pendingAttachments.length,
+    currentLocation,
+    updateExpandedHeight,
+  ]);
   const [showLocationMenu, setShowLocationMenu] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -185,6 +228,7 @@ export const NotesPanel = () => {
     setEditingId(null);
     setInputText('');
     setPendingAttachments([]);
+    setShowLocationMenu(false);
     setIsInputExpanded(false);
   };
 
@@ -313,21 +357,54 @@ export const NotesPanel = () => {
     if (!el) return '';
 
     let curr = el.nextElementSibling;
+    let fallbackTableSnippet = '';
+
     while (curr) {
       if (['H1', 'H2', 'H3', 'H4'].includes(curr.tagName)) {
         break;
       }
-      const clone = curr.cloneNode(true) as HTMLElement;
-      clone.querySelector('.header-actions')?.remove();
-      const text = clone.textContent?.trim();
-      if (text && text.length > 5) {
-        const clean = text.replace(/\s+/g, ' ');
-        const snippet = clean.length > 130 ? clean.slice(0, 127) + '…' : clean;
-        snippetCacheRef.current.set(cacheKey, snippet);
-        return snippet;
+
+      // 1. Prefer prose elements (paragraph, blockquote, or list item) for authentic editorial quotes
+      const isParagraphOrQuote = ['P', 'BLOCKQUOTE', 'LI'].includes(curr.tagName);
+      const proseEl = isParagraphOrQuote ? curr : curr.querySelector('p, blockquote, li');
+
+      if (proseEl) {
+        const clone = proseEl.cloneNode(true) as HTMLElement;
+        clone.querySelectorAll('.header-actions, button, svg, .cn-copy, [data-panel-trigger]').forEach((n) => n.remove());
+        const text = clone.textContent?.trim();
+        if (text && text.length > 5) {
+          const clean = text.replace(/\s+/g, ' ');
+          const snippet = clean.length > 130 ? clean.slice(0, 127) + '…' : clean;
+          snippetCacheRef.current.set(cacheKey, snippet);
+          return snippet;
+        }
       }
+
+      // 2. If no prose found yet, check for a table and format cells cleanly with separators
+      const table = curr.tagName === 'TABLE' ? (curr as HTMLTableElement) : curr.querySelector('table');
+      if (table && !fallbackTableSnippet) {
+        // Find first content data row
+        const dataRow = table.querySelector('tbody tr') || table.querySelectorAll('tr')[1] || table.querySelector('tr');
+        if (dataRow) {
+          const cells = Array.from(dataRow.querySelectorAll('th, td'))
+            .map((c) => c.textContent?.trim())
+            .filter((c): c is string => Boolean(c && c.length > 0));
+
+          if (cells.length > 0) {
+            const rowText = cells.join(' · ').replace(/\s+/g, ' ');
+            fallbackTableSnippet = rowText.length > 130 ? rowText.slice(0, 127) + '…' : rowText;
+          }
+        }
+      }
+
       curr = curr.nextElementSibling;
     }
+
+    if (fallbackTableSnippet) {
+      snippetCacheRef.current.set(cacheKey, fallbackTableSnippet);
+      return fallbackTableSnippet;
+    }
+
     snippetCacheRef.current.set(cacheKey, '');
     return '';
   }, []);
@@ -505,7 +582,6 @@ export const NotesPanel = () => {
       .sort((a, b) => a.createdAt - b.createdAt);
   }, [displaySection, notes, headers]);
 
-  const threadBreadcrumb = displaySection?.breadcrumb || threadResolution?.breadcrumb;
   const isThreadOrphan = threadResolution?.isOrphan || false;
   const threadSnippet = displaySection 
     ? getSectionSnippet(threadResolution?.resolvedId || displaySection.id, displaySection.title)
@@ -522,43 +598,30 @@ export const NotesPanel = () => {
     <div className="relative w-full h-full overflow-hidden bg-[var(--bg-color)]">
       {/* SCREEN 1: Notes List (Persistently mounted to preserve scroll position) */}
       <motion.div
+        initial={false}
         animate={{
           x: activeNoteSection ? '-25%' : '0%',
-          opacity: activeNoteSection ? 0.3 : 1,
+          opacity: activeNoteSection ? (notesNavDirection === 'direct' ? 0 : 0.3) : 1,
         }}
-        transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
+        transition={
+          notesNavDirection === 'direct'
+            ? { duration: 0 }
+            : { duration: 0.22, ease: [0.32, 0.72, 0, 1] }
+        }
         style={{ willChange: 'transform' }}
         className={`absolute inset-0 w-full h-full flex flex-col overflow-hidden bg-[var(--bg-color)] ${
           activeNoteSection ? 'pointer-events-none' : ''
         }`}
         aria-hidden={!!activeNoteSection}
       >
-            {sections.length === 0 ? (
-          <div className="text-center py-12 px-4 text-[var(--text-muted)] flex flex-col items-center justify-center h-full">
-            <MessageSquare className="w-12 h-12 mb-3 opacity-20" />
-            <p className="text-sm font-medium">У вас пока нет заметок</p>
-            <p className="text-xs opacity-75 mt-1 max-w-[240px]">Чтобы добавить заметку, нажмите на иконку карандаша около заголовка в тексте.</p>
-          </div>
+        {sections.length === 0 ? (
+          <PanelEmptyState
+            icon={MessageSquare}
+            title="У вас пока нет заметок"
+            description="Чтобы добавить заметку, нажмите на иконку карандаша рядом с заголовком в тексте"
+          />
         ) : (
           <>
-            {/* Segmented Control Header (Mobile only; on desktop integrated into SidePanel header) */}
-            <div className="px-4 pt-3 pb-2 flex md:hidden items-center justify-between gap-2 shrink-0 border-b border-[var(--border-color)]/40 bg-[var(--bg-color)]">
-              <SegmentedTabs
-                size="sm"
-                fullWidth={false}
-                value={sortOrder}
-                onChange={setSortOrder}
-                options={[
-                  { value: 'guide', label: 'По гиду', icon: <BookOpen className="w-3.5 h-3.5" /> },
-                  { value: 'recent', label: 'Недавние', icon: <Clock className="w-3.5 h-3.5" /> },
-                ]}
-              />
-
-              <span className="text-[11px] text-[var(--text-muted)] font-medium whitespace-nowrap">
-                {pluralizeRu(filteredSections.length, 'раздел', 'раздела', 'разделов')}
-              </span>
-            </div>
-
             {/* Category / City Filter Chips (Horizontal swipeable track) */}
             {categories.length > 2 && (
               <div className="relative w-full shrink-0 border-b border-[var(--border-color)]/40 bg-[var(--bg-color)]">
@@ -610,17 +673,20 @@ export const NotesPanel = () => {
             )}
 
             {filteredSections.length === 0 ? (
-              <div className="text-center py-12 px-4 text-[var(--text-muted)] flex flex-col items-center justify-center flex-1">
-                <MessageSquare className="w-10 h-10 mb-2.5 opacity-20" />
-                <p className="text-sm font-medium">В этой категории нет заметок</p>
-                <button
-                  type="button"
-                  onClick={() => setSelectedCategory('all')}
-                  className="mt-3 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent-color)] text-white hover:opacity-90 transition-opacity cursor-pointer border-none shadow-xs"
-                >
-                  Показать все заметки
-                </button>
-              </div>
+              <PanelEmptyState
+                icon={MessageSquare}
+                title="В этой категории нет заметок"
+                description="Выберите другой раздел выше или вернитесь ко всем заметкам"
+                action={
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCategory('all')}
+                    className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--accent-color)] text-white hover:opacity-90 transition-opacity cursor-pointer border-none shadow-xs"
+                  >
+                    Показать все заметки
+                  </button>
+                }
+              />
             ) : (
               /* Scrollable List of Sections */
               <ul className="list-none p-4 m-0 pb-[calc(80px+env(safe-area-inset-bottom,0px))] flex-1 overflow-y-auto panel-content-scroll flex flex-col gap-3">
@@ -648,7 +714,7 @@ export const NotesPanel = () => {
                       legacyId: data.originalSectionId,
                       parentTitle: data.parentTitle,
                       breadcrumb: data.breadcrumb
-                    })}
+                    }, true)}
                   >
                     <div className="flex flex-col p-4 gap-2.5">
                       {/* Orphan notice bar */}
@@ -695,14 +761,33 @@ export const NotesPanel = () => {
                       )}
 
                       {/* Last Note Preview */}
-                      {preview && (
-                        <div className="flex items-start gap-2 text-xs text-[var(--text-color)] mt-0.5 min-w-0">
-                          <MessageSquare className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0 mt-0.5" />
-                          <p className="m-0 line-clamp-2 leading-relaxed text-[13px] text-[var(--text-color)]/90 break-words min-w-0 flex-1">
-                            {preview}
-                          </p>
-                        </div>
-                      )}
+                      {preview && (() => {
+                        const lastNote = data.notes?.[data.notes.length - 1] || data.notes?.[0];
+                        const isLastOwner = isItemOwner(lastNote, userUid, userName, linkedUids);
+                        return (
+                          <div className="flex items-start gap-2 text-xs text-[var(--text-color)] mt-0.5 min-w-0">
+                            {lastNote ? (
+                              <TravelerAvatar
+                                photoUrl={isLastOwner ? effectiveUserPhotoUrl : lastNote.authorPhotoUrl}
+                                preset={isLastOwner ? userAvatarPreset : lastNote.authorAvatarPreset}
+                                seed={
+                                  isLastOwner
+                                    ? userUid || lastNote.authorId || lastNote.authorName
+                                    : lastNote.authorId || lastNote.authorName
+                                }
+                                alt={sanitizeDisplayName(lastNote.authorName, 'Попутчик')}
+                                className="w-4 h-4 mt-0.5"
+                                roundedClassName="rounded-md"
+                              />
+                            ) : (
+                              <MessageSquare className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0 mt-0.5" />
+                            )}
+                            <p className="m-0 line-clamp-2 leading-relaxed text-[13px] text-[var(--text-color)]/90 break-words min-w-0 flex-1">
+                              {preview}
+                            </p>
+                          </div>
+                        );
+                      })()}
 
                       {/* Footer Row */}
                       <div className="flex justify-between items-center text-[11px] text-[var(--text-muted)] pt-2 border-t border-[var(--border-color)]/50 mt-0.5">
@@ -752,87 +837,78 @@ export const NotesPanel = () => {
       )}
       </motion.div>
 
-      {/* SCREEN 2: Thread View (Slides in over the list from right) */}
-      <AnimatePresence>
+      {/* SCREEN 2: Thread View (Slides in over the list from right only when navigating from list) */}
+      <AnimatePresence initial={false}>
         {activeNoteSection && (
           <motion.div
-            key={`notes-screen-thread-${displaySection?.id}`}
-            initial={{ x: '100%' }}
+            ref={threadRootRef}
+            key="notes-screen-thread"
+            initial={notesNavDirection === 'from-list' ? { x: '100%' } : false}
             animate={{ x: 0 }}
             exit={{ x: '102%' }}
-            transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
+            transition={
+              notesNavDirection === 'direct'
+                ? { duration: 0 }
+                : { duration: 0.22, ease: [0.32, 0.72, 0, 1] }
+            }
             style={{ willChange: 'transform' }}
             className="absolute inset-0 w-full h-full flex flex-col overflow-hidden bg-[var(--bg-color)] z-10 shadow-2xl"
           >
-            {/* Guide Context Banner in Thread */}
-            {displaySection && (
-              <div className="mx-4 mt-3 mb-1 p-3.5 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl flex flex-col gap-2 shrink-0 shadow-xs">
-                {isThreadOrphan && (
-                  <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300 mb-1">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold">
-                      <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
-                      <span>Раздел изменен или перемещен</span>
+            {/* Верхняя панель (цитата главы + лента сообщений), плавно уступающая место при расширении поля ввода */}
+            <div
+              className={`flex-1 min-h-0 flex flex-col overflow-hidden transition-opacity duration-200 ease-out ${
+                isInputExpanded ? 'opacity-0 pointer-events-none select-none' : 'opacity-100'
+              }`}
+            >
+              {/* Optional Orphan Notice or Guide Snippet Quote (Chapter Title & Jump button live in Unified SidePanel Header) */}
+              {displaySection && (isThreadOrphan || threadSnippet) && (
+                <div className="px-4 pt-3 pb-1 flex flex-col gap-2 shrink-0">
+                  {isThreadOrphan && (
+                    <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold">
+                        <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
+                        <span>Раздел изменен или перемещен</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setReassignTarget({ notes: sectionNotes, title: displaySection.title })}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 transition-colors border-none cursor-pointer shadow-2xs"
+                      >
+                        <Link2 className="w-3.5 h-3.5" />
+                        <span>Привязать</span>
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setReassignTarget({ notes: sectionNotes, title: displaySection.title })}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 transition-colors border-none cursor-pointer shadow-2xs"
-                    >
-                      <Link2 className="w-3.5 h-3.5" />
-                      <span>Привязать</span>
-                    </button>
-                  </div>
-                )}
-                <div className="flex items-center justify-between gap-2 min-w-0">
-                  {threadBreadcrumb ? (
-                    <div className="text-[11px] font-medium text-[var(--text-muted)] flex items-center gap-1.5 leading-none tracking-wide min-w-0 flex-1">
-                      <BookOpen className="w-3.5 h-3.5 text-[var(--accent-color)] shrink-0" />
-                      <span className="truncate">{threadBreadcrumb}</span>
-                    </div>
-                  ) : (
-                    <div className="flex-1" />
                   )}
-                  {!isThreadOrphan && (
-                    <button
-                      type="button"
-                      onClick={() => handleNavigateToSection(displaySection.id)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium text-[var(--accent-color)] bg-[var(--bg-color)] hover:bg-[var(--highlight-bg)] border border-[var(--border-color)] transition-colors cursor-pointer shrink-0 shadow-2xs"
-                      title="Перейти к этому месту в путеводителе"
-                    >
-                      <MapPin className="w-3 h-3 shrink-0" />
-                      <span className="whitespace-nowrap">В путеводитель</span>
-                    </button>
+                  {threadSnippet && (
+                    <div className="text-[12px] text-[var(--text-muted)] italic leading-relaxed pl-2.5 border-l-2 border-[var(--accent-color)]/60 bg-[var(--surface-color)]/60 py-1.5 pr-2.5 rounded-r-lg break-words line-clamp-2">
+                      «{threadSnippet}»
+                    </div>
                   )}
                 </div>
-                <h3 className="text-[15px] font-bold text-[var(--text-color)] m-0 leading-snug break-words">
-                  {displaySection.title}
-                </h3>
-                {threadSnippet && (
-                  <div className="text-[12px] text-[var(--text-muted)] italic leading-relaxed pl-2.5 border-l-2 border-[var(--accent-color)]/60 bg-[var(--bg-color)]/50 py-1.5 pr-2 rounded-r-md break-words">
-                    «{threadSnippet}»
-                  </div>
-                )}
-              </div>
-            )}
+              )}
 
-          {/* Messages Feed */}
-          <div ref={messagesContainerRef} className="flex-1 overflow-y-auto panel-content-scroll overscroll-contain flex flex-col gap-4 p-4 pb-4">
-            {sectionNotes.length === 0 ? (
-              <motion.div 
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                className="text-center py-10 text-[var(--text-muted)] flex flex-col items-center my-auto"
-              >
-                <MessageSquare className="w-12 h-12 mb-3 opacity-20" />
-                <p className="text-sm font-medium">Здесь пока нет заметок</p>
-                <p className="text-xs opacity-75 mt-1">Напишите первое сообщение или сохраните заметку для этого раздела.</p>
-              </motion.div>
-            ) : (
-              <AnimatePresence initial={false}>
+              {/* Messages Feed */}
+              <div ref={messagesContainerRef} className="flex-1 overflow-y-auto panel-content-scroll overscroll-contain flex flex-col gap-4 p-4 pb-4">
+                {sectionNotes.length === 0 ? (
+                  <div className="flex-1 flex flex-col my-auto">
+                    <PanelEmptyState
+                      icon={MessageSquare}
+                      title="Здесь пока нет заметок"
+                      description="Напишите первое сообщение или сохраните заметку для этого раздела"
+                    />
+                  </div>
+                ) : (
+              <AnimatePresence key={displaySection?.id || 'empty'} initial={false}>
                 {sectionNotes.map(note => {
-                  const isOwner = note.authorId === userUid || (note.authorName && userName && note.authorName.toLowerCase() === userName.toLowerCase());
-                  const authorLetter = (note.authorName || 'А').charAt(0).toUpperCase();
-                  const avatarColor = note.authorColor || (isOwner ? userColor || 'var(--accent-gold)' : '#9ca3af');
+                  const isOwner = isItemOwner(note, userUid, userName, linkedUids);
+
+                  const displayPhotoUrl = isOwner ? effectiveUserPhotoUrl || note.authorPhotoUrl : note.authorPhotoUrl;
+                  const displayPreset = isOwner ? userAvatarPreset || note.authorAvatarPreset : note.authorAvatarPreset;
+                  const rawAuthorName = isOwner && userName ? userName : note.authorName || (isOwner ? 'Вы' : 'Попутчик');
+                  const displayAuthorName = sanitizeDisplayName(rawAuthorName, isOwner ? 'Вы' : 'Попутчик');
+                  const noteAvatarSeed = isOwner
+                    ? userUid || note.authorId || displayAuthorName
+                    : note.authorId || displayAuthorName;
 
                   return (
                     <motion.div 
@@ -841,22 +917,31 @@ export const NotesPanel = () => {
                       {...noteMessageItem}
                       className="flex gap-3 items-start w-full transform-gpu will-change-[transform,opacity]"
                     >
-                      {/* Avatar Circle */}
-                    <div 
-                      className="w-9 h-9 rounded-full text-white font-bold text-sm flex items-center justify-center shrink-0 select-none shadow-xs mt-0.5"
-                      style={{ backgroundColor: avatarColor }}
-                    >
-                      {authorLetter}
-                    </div>
+                      {/* Traveler Avatar (Google Photo or Unique Procedural SVG by UID) */}
+                      <TravelerAvatar
+                        photoUrl={displayPhotoUrl}
+                        preset={displayPreset}
+                        seed={noteAvatarSeed}
+                        alt={displayAuthorName}
+                        className="w-9 h-9 shadow-xs mt-0.5"
+                        roundedClassName="rounded-xl"
+                      />
 
                     {/* Note Content */}
                     <div className="flex-1 min-w-0 bg-[var(--surface-color)] p-3 rounded-xl border border-[var(--border-color)] relative">
                       {/* Author & Time Header */}
                       <div className="flex items-center justify-between text-xs text-[var(--text-muted)] mb-1.5">
-                        <strong className="text-[var(--text-color)] font-semibold">
-                          {note.authorName || (isOwner ? 'Вы' : 'Попутчик')}
-                        </strong>
-                        <span className="text-[11px]">{formatNoteTime(note.createdAt)}</span>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <strong className="text-[var(--text-color)] font-semibold truncate">
+                            {displayAuthorName}
+                          </strong>
+                          {isOwner && (
+                            <span className="text-[10px] px-1.5 py-0.2 rounded bg-[var(--accent-color)]/15 text-[var(--accent-color)] font-semibold shrink-0">
+                              Вы
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[11px] shrink-0">{formatNoteTime(note.createdAt)}</span>
                       </div>
 
                       {/* Text Body */}
@@ -957,43 +1042,37 @@ export const NotesPanel = () => {
               })}
               </AnimatePresence>
             )}
-          </div>
+              </div>
+            </div>
 
-          {/* Compact Input Form in document flow */}
+          {/* Единая форма ввода с плавным split-view расширением высоты (cubic-bezier(0.16, 1, 0.3, 1)) */}
           <form 
+            ref={composerFormRef}
             onSubmit={handleSubmit} 
-            className="shrink-0 p-3 sm:p-4 pb-[calc(12px+env(safe-area-inset-bottom,0px))] sm:pb-[calc(16px+env(safe-area-inset-bottom,0px))] bg-[var(--bg-color)] border-t border-[var(--border-color)] flex flex-col gap-2.5"
+            className={`shrink-0 p-3 sm:p-4 pb-[calc(12px+env(safe-area-inset-bottom,0px))] sm:pb-[calc(16px+env(safe-area-inset-bottom,0px))] bg-[var(--bg-color)] border-t transition-[border-color] duration-200 flex flex-col gap-2.5 ${
+              isInputExpanded ? 'border-transparent' : 'border-[var(--border-color)]'
+            }`}
           >
-            {/* Top row when editing in compact mode */}
+            {/* Top row when editing */}
             {editingId && (
-              <div className="flex justify-between items-center text-xs text-[var(--accent-color)] font-medium px-1">
+              <div className="flex justify-between items-center text-xs text-[var(--accent-color)] font-medium px-1 shrink-0">
                 <div className="flex items-center gap-1.5">
                   <Pencil className="w-3.5 h-3.5" />
                   <span>Редактирование заметки</span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      vibrate(8);
-                      setIsInputExpanded(true);
-                    }}
-                    title="Развернуть поле на весь экран"
-                    aria-label="Развернуть поле на весь экран"
-                    className="w-7 h-7 flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent-color)] hover:bg-[var(--highlight-bg)] rounded-lg transition-colors border-none bg-transparent cursor-pointer"
-                  >
-                    <Maximize2 className="w-3.5 h-3.5" />
-                  </button>
-                  <button type="button" onClick={handleCancelEdit} className="underline hover:opacity-80 border-none bg-transparent cursor-pointer p-0 text-[11px] text-[var(--text-muted)]">
-                    Отмена
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={handleCancelEdit}
+                  className="underline hover:opacity-80 border-none bg-transparent cursor-pointer p-0 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-color)] transition-colors"
+                >
+                  Отмена
+                </button>
               </div>
             )}
 
-            {/* Attachments preview list in compact mode */}
+            {/* Attachments preview list */}
             {(pendingAttachments.length > 0 || currentLocation) && (
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-col gap-2 max-h-32 overflow-y-auto panel-content-scroll shrink-0">
                 {currentLocation && (
                   <div className="flex items-center gap-2 p-[6px] bg-[var(--surface-color)] border border-[var(--accent-color)] rounded-lg">
                     <div className="w-[36px] h-[36px] bg-[var(--accent-color)]/10 rounded-md flex items-center justify-center shrink-0">
@@ -1049,17 +1128,20 @@ export const NotesPanel = () => {
               </div>
             )}
 
-            {/* Compact Textarea with Maximize icon button */}
-            <div className="relative">
+            {/* Smoothly Expanding Textarea with Maximize/Minimize toggle button */}
+            <div className="relative flex flex-col">
               <textarea
+                ref={textareaRef}
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
                 placeholder={editingId ? "Текст заметки..." : "Новая заметка..."}
                 autoCapitalize="sentences"
                 autoComplete="off"
                 autoCorrect="on"
-                className="w-full bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-3 pr-9 text-sm text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)] resize-none font-inherit leading-relaxed transition-colors"
-                rows={2}
+                style={{
+                  height: isInputExpanded ? `${expandedTextareaHeight}px` : '72px',
+                }}
+                className="w-full bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-3 pr-10 text-sm text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)] resize-none font-inherit leading-relaxed transition-[height,border-color,background-color] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] panel-content-scroll"
                 onFocus={() => {
                   if (typeof window !== 'undefined' && !isDesktop) {
                     setTimeout(() => window.scrollTo(0, 0), 50);
@@ -1070,23 +1152,42 @@ export const NotesPanel = () => {
                 }}
               />
 
-              {!editingId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    vibrate(8);
-                    setIsInputExpanded(true);
-                  }}
-                  title="Развернуть поле на весь экран"
-                  aria-label="Развернуть поле на весь экран"
-                  className="absolute top-2.5 right-2.5 w-7 h-7 flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent-color)] hover:bg-[var(--highlight-bg)] rounded-lg transition-colors border-none bg-transparent cursor-pointer"
-                >
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  vibrate(8);
+                  setShowLocationMenu(false);
+                  updateExpandedHeight();
+                  setIsInputExpanded((prev) => !prev);
+                  requestAnimationFrame(() => {
+                    textareaRef.current?.focus({ preventScroll: true });
+                  });
+                }}
+                title={isInputExpanded ? "Свернуть поле ввода (Esc)" : "Развернуть поле ввода"}
+                aria-label={isInputExpanded ? "Свернуть поле ввода" : "Развернуть поле ввода"}
+                aria-expanded={isInputExpanded}
+                className={`absolute top-2.5 right-2.5 w-7 h-7 flex items-center justify-center rounded-lg transition-colors border-none cursor-pointer ${
+                  isInputExpanded
+                    ? 'text-[var(--accent-color)] bg-[var(--highlight-bg)] hover:opacity-90'
+                    : 'text-[var(--text-muted)] hover:text-[var(--accent-color)] hover:bg-[var(--highlight-bg)] bg-transparent'
+                }`}
+              >
+                {isInputExpanded ? (
+                  <Minimize2 className="w-3.5 h-3.5" />
+                ) : (
                   <Maximize2 className="w-3.5 h-3.5" />
-                </button>
+                )}
+              </button>
+
+              {isInputExpanded && inputText.length > 0 && (
+                <span className="pointer-events-none select-none absolute bottom-2.5 right-3 text-[11px] font-medium text-[var(--text-muted)]/75 bg-[var(--surface-color)]/90 px-1.5 py-0.5 rounded-md tabular-nums">
+                  {pluralizeRu(inputText.length, 'символ', 'символа', 'символов')}
+                </span>
               )}
             </div>
 
-            {/* Bottom Actions Row in compact mode */}
+            {/* Bottom Actions Row */}
             <div className="flex items-center justify-between gap-3 pt-0.5 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <button
@@ -1132,7 +1233,7 @@ export const NotesPanel = () => {
                         <div className="fixed inset-0 z-40" onClick={() => setShowLocationMenu(false)} />
                         <motion.div
                           {...popoverBottom}
-                          className="absolute bottom-full left-0 mb-2 w-48 transform-gpu will-change-[transform,opacity] bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl shadow-lg z-50 overflow-hidden flex flex-col py-1"
+                          className="absolute bottom-full left-0 mb-2 w-52 p-1.5 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl shadow-xl z-50 overflow-hidden flex flex-col gap-0.5 select-none antialiased"
                         >
                           <button
                             type="button"
@@ -1140,10 +1241,10 @@ export const NotesPanel = () => {
                               setShowLocationMenu(false);
                               handleAttachLocation();
                             }}
-                            className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors text-left"
+                            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors text-left cursor-pointer"
                           >
-                            <MapPin className="w-4 h-4 text-[var(--text-muted)]" />
-                            <span>Я здесь</span>
+                            <MapPin className="w-4 h-4 text-[var(--accent-color)] shrink-0" />
+                            <span>Я здесь (GPS)</span>
                           </button>
                           <button
                             type="button"
@@ -1152,9 +1253,9 @@ export const NotesPanel = () => {
                               setIsSelectingLocation(true); 
                               setActivePanel('map'); 
                             }}
-                            className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors text-left"
+                            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors text-left cursor-pointer"
                           >
-                            <MapIcon className="w-4 h-4 text-[var(--text-muted)]" />
+                            <MapIcon className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
                             <span>Выбрать на карте</span>
                           </button>
                         </motion.div>
@@ -1173,236 +1274,6 @@ export const NotesPanel = () => {
               </button>
             </div>
           </form>
-
-          {/* Smooth Dedicated Expanded Fullscreen Editor Overlay */}
-          <AnimatePresence>
-            {isInputExpanded && (
-              <motion.form 
-                key="expanded-editor-overlay"
-                {...sheetExpandOverlay}
-                onSubmit={handleSubmit} 
-                className="absolute inset-0 z-30 p-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))] bg-[var(--bg-color)] flex flex-col transform-gpu will-change-[transform,opacity]"
-              >
-                {/* Header bar: Icon-only Minimize button, plenty of breathing room */}
-                <div className="flex items-center justify-between pb-3 border-b border-[var(--border-color)]/60 shrink-0">
-                  <div className="flex items-center gap-2 min-w-0 mr-2">
-                    {editingId ? (
-                      <span className="text-sm font-semibold text-[var(--accent-color)] flex items-center gap-1.5 truncate">
-                        <Pencil className="w-4 h-4 shrink-0" />
-                        <span className="truncate">Редактирование заметки</span>
-                      </span>
-                    ) : (
-                      <span className="text-sm font-semibold text-[var(--text-color)] flex items-center gap-1.5 truncate">
-                        <MessageSquare className="w-4 h-4 shrink-0 text-[var(--accent-color)]" />
-                        <span className="truncate">Новая заметка</span>
-                      </span>
-                    )}
-                    {displaySection?.title && (
-                      <span className="text-xs text-[var(--text-muted)] truncate hidden sm:inline" title={displaySection.title}>
-                        · {displaySection.title}
-                      </span>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      vibrate(8);
-                      setIsInputExpanded(false);
-                    }}
-                    title="Свернуть поле ввода (Esc)"
-                    aria-label="Свернуть поле ввода"
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors cursor-pointer border-none bg-transparent shrink-0"
-                  >
-                    <Minimize2 className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* Sub-header service row: Symbol count cleanly positioned on the right above the textarea */}
-                <div className="flex items-center justify-between pt-2 pb-1 text-xs shrink-0">
-                  <span className="text-[11px] text-[var(--text-muted)] truncate">
-                    {editingId ? 'Режим редактирования' : 'Текст заметки'}
-                  </span>
-                  {inputText.length > 0 && (
-                    <span className="text-[11px] text-[var(--text-muted)] font-medium whitespace-nowrap ml-2">
-                      {pluralizeRu(inputText.length, 'символ', 'символа', 'символов')}
-                    </span>
-                  )}
-                </div>
-
-                {/* Fullscreen Expanded Textarea */}
-                <div className="flex-1 min-h-0 flex flex-col my-1">
-                  <textarea
-                    value={inputText}
-                    onChange={(e) => setInputText(e.target.value)}
-                    placeholder={editingId ? "Текст заметки..." : "Новая заметка..."}
-                    autoCapitalize="sentences"
-                    autoComplete="off"
-                    autoCorrect="on"
-                    autoFocus
-                    className="flex-1 min-h-0 w-full bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl p-3.5 text-sm md:text-base text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)] resize-none font-inherit leading-relaxed transition-colors panel-content-scroll"
-                    onFocus={() => {
-                      if (typeof window !== 'undefined' && !isDesktop) {
-                        setTimeout(() => window.scrollTo(0, 0), 50);
-                      }
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) handleSubmit(e);
-                    }}
-                  />
-                </div>
-
-                {/* Attachments preview list in expanded mode */}
-                {(pendingAttachments.length > 0 || currentLocation) && (
-                  <div className="flex flex-col gap-2 my-2 max-h-32 overflow-y-auto panel-content-scroll shrink-0">
-                    {currentLocation && (
-                      <div className="flex items-center gap-2 p-[6px] bg-[var(--surface-color)] border border-[var(--accent-color)] rounded-lg">
-                        <div className="w-[36px] h-[36px] bg-[var(--accent-color)]/10 rounded-md flex items-center justify-center shrink-0">
-                          <MapPin className="w-4 h-4 text-[var(--accent-color)]" />
-                        </div>
-                        <div className="flex flex-col flex-1 min-w-0">
-                          <span className="text-xs text-[var(--text-color)] truncate font-medium" title={currentLocation.name || "Моя геопозиция"}>{currentLocation.name || "Моя геопозиция"}</span>
-                          <span className="text-[10px] text-[var(--text-muted)]">Прикреплено</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setCurrentLocation(null)}
-                          className="w-6 h-6 flex items-center justify-center text-[var(--text-muted)] hover:text-red-400 transition-colors border-none bg-transparent cursor-pointer shrink-0"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      </div>
-                    )}
-                    {pendingAttachments.map((att, idx) => (
-                      <div key={idx} className="flex items-center gap-2 p-[6px] bg-[var(--surface-color)] border border-[var(--border-color)] rounded-lg select-none">
-                        {att.previewUrl ? (
-                          <img 
-                            src={att.previewUrl} 
-                            alt="preview" 
-                            draggable={false}
-                            className="w-[36px] h-[36px] object-cover rounded-md shrink-0 pointer-events-none select-none"
-                            style={{ WebkitTouchCallout: 'none', userSelect: 'none' }}
-                          />
-                        ) : (
-                          <div className="w-[36px] h-[36px] bg-[var(--bg-color)] rounded-md flex items-center justify-center shrink-0">
-                            <Paperclip className="w-4 h-4 text-[var(--text-muted)]" />
-                          </div>
-                        )}
-                        <div className="flex flex-col flex-1 min-w-0">
-                          <span className="text-xs text-[var(--text-color)] truncate">{att.file.name}</span>
-                          <span className="text-[10px] text-[var(--text-muted)]">
-                            {att.uploading ? 'Загрузка...' : 'Готово'}
-                          </span>
-                        </div>
-                        {att.uploading ? (
-                          <Loader2 className="w-4 h-4 animate-spin text-[var(--accent-color)] shrink-0 mx-1" />
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => removePendingAttachment(idx)}
-                            className="w-6 h-6 flex items-center justify-center text-[var(--text-muted)] hover:text-red-400 transition-colors border-none bg-transparent cursor-pointer shrink-0"
-                          >
-                            <X className="w-4 h-4" />
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {/* Bottom Actions Row in expanded mode */}
-                <div className="flex items-center justify-between gap-3 pt-2 shrink-0 border-t border-[var(--border-color)]/50">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      title="Прикрепить файл"
-                      className="h-9 px-3 bg-transparent border border-dashed border-[var(--border-color)] rounded-lg text-[13px] font-medium text-[var(--text-color)] hover:border-[var(--accent-color)] hover:text-[var(--accent-color)] transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 shrink-0"
-                    >
-                      <Paperclip className="w-4 h-4 text-[var(--text-muted)]" />
-                      <span className="hidden sm:inline">Файл</span>
-                    </button>
-                    
-                    <div className="relative">
-                      <button
-                        type="button"
-                        onClick={() => setShowLocationMenu(!showLocationMenu)}
-                        disabled={isFetchingLocation || currentLocation !== null}
-                        title="Прикрепить локацию"
-                        className={`h-9 px-3 bg-transparent border border-dashed border-[var(--border-color)] rounded-lg text-[13px] font-medium transition-colors inline-flex items-center justify-center gap-1.5 shrink-0 ${
-                          isFetchingLocation || currentLocation !== null
-                            ? 'text-[var(--text-muted)] opacity-50 cursor-not-allowed'
-                            : 'text-[var(--text-color)] hover:border-[var(--accent-color)] hover:text-[var(--accent-color)] cursor-pointer'
-                        }`}
-                      >
-                        {isFetchingLocation ? (
-                          <Loader2 className="w-4 h-4 animate-spin text-[var(--accent-color)]" />
-                        ) : (
-                          <MapPin className="w-4 h-4 text-[var(--text-muted)]" />
-                        )}
-                        <span className="hidden sm:inline">Локация</span>
-                      </button>
-                      
-                      <AnimatePresence>
-                        {showLocationMenu && (
-                          <>
-                            <div className="fixed inset-0 z-40" onClick={() => setShowLocationMenu(false)} />
-                            <motion.div
-                              {...popoverBottom}
-                              className="absolute bottom-full left-0 mb-2 w-48 transform-gpu will-change-[transform,opacity] bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl shadow-lg z-50 overflow-hidden flex flex-col py-1"
-                            >
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setShowLocationMenu(false);
-                                  handleAttachLocation();
-                                }}
-                                className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors text-left"
-                              >
-                                <MapPin className="w-4 h-4 text-[var(--text-muted)]" />
-                                <span>Я здесь</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => { 
-                                  setShowLocationMenu(false);
-                                  setIsSelectingLocation(true); 
-                                  setActivePanel('map'); 
-                                }}
-                                className="flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors text-left"
-                              >
-                                <MapIcon className="w-4 h-4 text-[var(--text-muted)]" />
-                                <span>Выбрать на карте</span>
-                              </button>
-                            </motion.div>
-                          </>
-                        )}
-                      </AnimatePresence>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    {editingId && (
-                      <button
-                        type="button"
-                        onClick={handleCancelEdit}
-                        className="h-9 px-3 bg-transparent border border-[var(--border-color)] text-[var(--text-color)] hover:bg-[var(--highlight-bg)] font-medium text-[13px] rounded-lg transition-colors cursor-pointer"
-                      >
-                        Отмена
-                      </button>
-                    )}
-                    <button
-                      type="submit"
-                      disabled={(!inputText.trim() && pendingAttachments.length === 0) || pendingAttachments.some(a => a.uploading)}
-                      className="h-9 px-4 bg-[var(--accent-color)] text-white font-medium text-[13px] rounded-lg hover:opacity-90 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer border-none inline-flex items-center justify-center shrink-0"
-                    >
-                      {editingId ? 'Сохранить' : 'Отправить'}
-                    </button>
-                  </div>
-                </div>
-              </motion.form>
-            )}
-          </AnimatePresence>
           </motion.div>
         )}
       </AnimatePresence>
@@ -1433,7 +1304,7 @@ export const NotesPanel = () => {
           try {
             await deleteNote(id);
             showToast("Заметка удалена");
-          } catch (e) {
+          } catch {
             showToast("Не удалось удалить заметку");
           }
         }}

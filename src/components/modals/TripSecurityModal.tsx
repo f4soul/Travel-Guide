@@ -1,28 +1,25 @@
 import React, { useState, useEffect } from 'react';
-import { Shield, Lock, Unlock, KeyRound, Users, Trash2, RefreshCw, Copy, Check, Loader2 } from 'lucide-react';
-import { doc, collection, getDocs, deleteDoc, setDoc } from 'firebase/firestore';
+import { Shield, Lock, Unlock, KeyRound, Users, Trash2, RefreshCw, Copy, Check } from 'lucide-react';
+import { doc, collection, getDocs, deleteDoc } from 'firebase/firestore';
 import { db, auth } from '../../lib/firebase';
 import { Modal } from '../ui/Modal';
 import { AnimateHeight } from '../ui/AnimateHeight';
-import { TripMeta, useLibraryStore } from '../../store/useLibraryStore';
+import { TripMeta, useLibraryStore, isTripOwnerByMeta } from '../../store/useLibraryStore';
 import { useAppStore } from '../../store/useAppStore';
 import { showToast } from '../../lib/toast';
 import { generateSecureCode, hashTripPin } from '../../lib/security';
 import { ConfirmDialog } from '../common/ConfirmDialog';
+import { TravelerAvatar } from '../common/TravelerAvatar';
+import { resolveUserPhotoUrl } from '../../lib/authSync';
+import { AuthorDoc, authorsCacheByTrip } from '../../lib/authorsCache';
+import { type TripInfo } from '../../lib/tripInfo';
 
 interface TripSecurityModalProps {
   isOpen: boolean;
   tripCode: string;
   tripMeta: TripMeta;
   onClose: () => void;
-  onCodeRotated?: (newCode: string) => void;
-}
-
-interface AuthorDoc {
-  key: string;
-  name: string;
-  color?: string;
-  uids?: string[];
+  onCodeRotated?: (newCode: string, newMeta: TripMeta, migratedInfo: TripInfo | null) => void;
 }
 
 export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
@@ -32,8 +29,12 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
   onClose,
   onCodeRotated,
 }) => {
-  const currentUid = auth.currentUser?.uid || useAppStore.getState().userUid;
-  const isOwner = !tripMeta.ownerUid || tripMeta.ownerUid === currentUid;
+  const { userUid, linkedUids, userName, userPhotoUrl, userAvatarPreset, libraryCode } = useAppStore();
+  const currentUid = auth.currentUser?.uid || userUid;
+  const effectiveUserPhotoUrl = userPhotoUrl || resolveUserPhotoUrl(auth.currentUser);
+
+  // Robust Trip Owner check across legacy and linked guest/account devices
+  const isTripOwner = isTripOwnerByMeta(tripMeta, currentUid, linkedUids, userName);
 
   const [isLocked, setIsLocked] = useState<boolean>(!!tripMeta.isLocked);
   const [hasPin, setHasPin] = useState<boolean>(!!tripMeta.hasPin || !!tripMeta.pinHash);
@@ -41,33 +42,114 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  // Authors / Participants
-  const [authors, setAuthors] = useState<AuthorDoc[]>([]);
-  const [isLoadingAuthors, setIsLoadingAuthors] = useState(true);
+  // Authors / Participants with zero-lag cache
+  const [authors, setAuthors] = useState<AuthorDoc[]>(() => authorsCacheByTrip.get(tripCode) || []);
+  const [isLoadingAuthors, setIsLoadingAuthors] = useState<boolean>(() => !authorsCacheByTrip.has(tripCode));
   const [authorToDelete, setAuthorToDelete] = useState<AuthorDoc | null>(null);
 
   // Rotation confirmation
   const [showRotateConfirm, setShowRotateConfirm] = useState(false);
   const [isRotating, setIsRotating] = useState(false);
 
-  const { updateTripMeta, addTripToLibrary, removeTripFromLibrary } = useLibraryStore();
-  const { libraryCode, setTripCode } = useAppStore();
+  const { updateTripMeta, rotateTripCode } = useLibraryStore();
+
+  useEffect(() => {
+    setIsLocked(!!tripMeta.isLocked);
+    setHasPin(!!tripMeta.hasPin || !!tripMeta.pinHash);
+  }, [tripCode, tripMeta.isLocked, tripMeta.hasPin, tripMeta.pinHash]);
+
+  const isAuthorCurrent = (author: AuthorDoc): boolean => {
+    const myUids = new Set([currentUid, ...(linkedUids || [])].filter(Boolean));
+    if (author.uids && author.uids.some((id) => myUids.has(id))) return true;
+    if (userName && author.name.trim().toLowerCase() === userName.trim().toLowerCase()) return true;
+    if (userName && author.key.trim().toLowerCase() === userName.trim().toLowerCase()) return true;
+    return false;
+  };
+
+  const checkIsAuthorOwner = (author: AuthorDoc): boolean => {
+    const ownerSet = new Set(
+      [tripMeta.ownerUid, tripMeta.authorId, ...(tripMeta.ownerUids || [])].filter(Boolean)
+    );
+    if (ownerSet.size > 0 && author.uids?.some((id) => ownerSet.has(id))) return true;
+    if (tripMeta.author && (
+      author.name.trim().toLowerCase() === tripMeta.author.trim().toLowerCase() ||
+      author.key.trim().toLowerCase() === tripMeta.author.trim().toLowerCase()
+    )) return true;
+    if (isTripOwner && isAuthorCurrent(author)) return true;
+    return false;
+  };
+
+  // Self-heal ownerUid and ownerUids across linked devices
+  useEffect(() => {
+    if (!isOpen || !tripCode || !isTripOwner || !currentUid) return;
+    const mergedOwnerUids = Array.from(
+      new Set(
+        [
+          currentUid,
+          ...(linkedUids || []),
+          ...(tripMeta.ownerUid ? [tripMeta.ownerUid] : []),
+          ...(tripMeta.authorId ? [tripMeta.authorId] : []),
+          ...(tripMeta.ownerUids || []),
+        ].filter((id): id is string => typeof id === 'string' && id.length > 0)
+      )
+    );
+    const existingOwnerUids = tripMeta.ownerUids || [];
+    const needsHeal =
+      !tripMeta.ownerUid ||
+      mergedOwnerUids.some((id) => !existingOwnerUids.includes(id));
+
+    if (needsHeal) {
+      updateTripMeta(tripCode, {
+        ownerUid: tripMeta.ownerUid || currentUid,
+        authorId: tripMeta.authorId || currentUid,
+        ownerUids: mergedOwnerUids,
+      }).catch((e) => {
+        console.warn('Failed to self-heal trip ownerUids:', e);
+      });
+    }
+  }, [isOpen, tripCode, isTripOwner, currentUid, linkedUids, tripMeta.ownerUid, tripMeta.authorId, tripMeta.ownerUids, updateTripMeta]);
 
   useEffect(() => {
     if (!isOpen || !tripCode) return;
     let isMounted = true;
 
-    const loadAuthors = async () => {
+    const cached = authorsCacheByTrip.get(tripCode);
+    if (cached) {
+      setAuthors(cached);
+      setIsLoadingAuthors(false);
+    } else {
       setIsLoadingAuthors(true);
+    }
+
+    const loadAuthors = async () => {
       try {
         const snap = await getDocs(collection(db, 'trips', tripCode, 'authors'));
         if (!isMounted) return;
-        const list: AuthorDoc[] = snap.docs.map((d) => ({
-          key: d.id,
-          name: d.data().name || d.id,
-          color: d.data().color,
-          uids: d.data().uids || [],
-        }));
+        const list: AuthorDoc[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            key: d.id,
+            name: data.name || d.id,
+            color: data.color,
+            uids: data.uids || [],
+            photoUrl: data.photoUrl || null,
+            avatarPreset: data.avatarPreset || null,
+          };
+        });
+
+        // Ensure current user as trip owner appears in the list if not registered yet
+        if (isTripOwner && userName && !list.some((a) => isAuthorCurrent(a))) {
+          list.unshift({
+            key: userName.toLowerCase(),
+            name: userName,
+            color: useAppStore.getState().userColor || undefined,
+            uids: currentUid ? [currentUid] : [],
+            photoUrl: effectiveUserPhotoUrl,
+            avatarPreset: userAvatarPreset,
+          });
+        }
+
+        authorsCacheByTrip.set(tripCode, list);
         setAuthors(list);
       } catch (e) {
         console.warn('Failed to load authors:', e);
@@ -80,7 +162,7 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [isOpen, tripCode]);
+  }, [isOpen, tripCode, isTripOwner, userName, currentUid, effectiveUserPhotoUrl, userAvatarPreset]);
 
   const handleCopyCode = () => {
     navigator.clipboard?.writeText(tripCode);
@@ -90,7 +172,7 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
   };
 
   const handleToggleLock = async () => {
-    if (!isOwner) {
+    if (!isTripOwner) {
       showToast('Только создатель поездки может менять настройки доступа');
       return;
     }
@@ -106,7 +188,7 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
   };
 
   const handleSavePin = async () => {
-    if (!isOwner) return;
+    if (!isTripOwner) return;
     if (!pinInput.trim()) {
       showToast('Введите PIN-код');
       return;
@@ -134,7 +216,7 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
   };
 
   const handleRemovePin = async () => {
-    if (!isOwner) return;
+    if (!isTripOwner) return;
     setIsSaving(true);
     try {
       await updateTripMeta(tripCode, {
@@ -152,10 +234,14 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
   };
 
   const handleDeleteAuthor = async () => {
-    if (!authorToDelete || !isOwner) return;
+    if (!authorToDelete || !isTripOwner) return;
     try {
       await deleteDoc(doc(db, 'trips', tripCode, 'authors', authorToDelete.key));
-      setAuthors((prev) => prev.filter((a) => a.key !== authorToDelete.key));
+      setAuthors((prev) => {
+        const next = prev.filter((a) => a.key !== authorToDelete.key);
+        authorsCacheByTrip.set(tripCode, next);
+        return next;
+      });
       showToast(`Участник «${authorToDelete.name}» исключен`);
     } catch {
       showToast('Ошибка удаления участника');
@@ -165,65 +251,39 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
   };
 
   const handleRotateCode = async () => {
-    if (!isOwner || !libraryCode) return;
+    if (!isTripOwner || !libraryCode) return;
     setIsRotating(true);
     try {
       const newCode = generateSecureCode(6);
 
-      // 1. Copy meta/info
       const newMeta: TripMeta = {
         ...tripMeta,
         ownerUid: currentUid,
+        isLocked,
       };
-      // If PIN is active, re-hash it for newCode
-      if (tripMeta.hasPin && pinInput) {
-        newMeta.pinHash = await hashTripPin(pinInput, newCode);
+
+      // PIN-хеш привязан к соли кода поездки: если введён новый PIN — перехешируем,
+      // иначе сбрасываем PIN, чтобы пользователь мог сразу задать новый в открытом окне Безопасности
+      const hadPinBefore = hasPin;
+      if (pinInput.trim().length >= 4) {
+        newMeta.hasPin = true;
+        newMeta.pinHash = await hashTripPin(pinInput.trim(), newCode);
+        setHasPin(true);
+        setPinInput('');
+      } else if (hasPin) {
+        newMeta.hasPin = false;
+        newMeta.pinHash = null;
+        setHasPin(false);
       }
 
-      await setDoc(doc(db, 'trips', newCode, 'meta', 'info'), newMeta);
+      const migratedInfo = await rotateTripCode(libraryCode, tripCode, newCode, newMeta, authors);
 
-      // 2. Copy authors
-      for (const a of authors) {
-        await setDoc(doc(db, 'trips', newCode, 'authors', a.key), {
-          name: a.name,
-          color: a.color,
-          uids: a.uids || [],
-        });
-      }
-
-      // 3. Copy guideContent
-      const guideDocs = await getDocs(collection(db, 'trips', tripCode, 'guideContent'));
-      for (const gDoc of guideDocs.docs) {
-        await setDoc(doc(db, 'trips', newCode, 'guideContent', gDoc.id), gDoc.data());
-      }
-
-      // 4. Copy notes
-      const notesDocs = await getDocs(collection(db, 'trips', tripCode, 'notes'));
-      for (const nDoc of notesDocs.docs) {
-        await setDoc(doc(db, 'trips', newCode, 'notes', nDoc.id), nDoc.data());
-      }
-
-      // 5. Copy bookmarks
-      const bDocs = await getDocs(collection(db, 'trips', tripCode, 'bookmarks'));
-      for (const bDoc of bDocs.docs) {
-        await setDoc(doc(db, 'trips', newCode, 'bookmarks', bDoc.id), bDoc.data());
-      }
-
-      // 6. Update user's library
-      await addTripToLibrary(libraryCode, newCode, newMeta);
-      await removeTripFromLibrary(libraryCode, tripCode);
-
-      // 7. Mark old trip as revoked
-      await setDoc(
-        doc(db, 'trips', tripCode, 'meta', 'info'),
-        { isLocked: true, isRevoked: true, replacedBy: newCode },
-        { merge: true }
+      onCodeRotated?.(newCode, newMeta, migratedInfo);
+      showToast(
+        hadPinBefore && !newMeta.hasPin
+          ? `Код обновлён на ${newCode}. При необходимости задайте новый PIN`
+          : `Код поездки успешно обновлён на ${newCode}`
       );
-
-      setTripCode(newCode);
-      showToast(`Код поездки успешно обновлен на ${newCode}`);
-      onCodeRotated?.(newCode);
-      onClose();
     } catch (e) {
       console.error(e);
       showToast('Ошибка при обновлении кода поездки');
@@ -260,25 +320,25 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
 
                 <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
                   {isLocked ? (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/12 border border-amber-500/25 text-amber-600 dark:text-amber-400 text-xs font-semibold">
+                    <span className="inline-flex items-center justify-center gap-1.5 h-6 px-2.5 rounded-full bg-amber-500/12 border border-amber-500/25 text-amber-600 dark:text-amber-400 text-xs font-semibold leading-none box-border select-none">
                       <Lock className="w-3.5 h-3.5 shrink-0" />
-                      <span>Вход закрыт</span>
+                      <span className="leading-none translate-y-[-0.5px]">Вход закрыт</span>
                     </span>
                   ) : hasPin ? (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/12 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 text-xs font-semibold">
+                    <span className="inline-flex items-center justify-center gap-1.5 h-6 px-2.5 rounded-full bg-emerald-500/12 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 text-xs font-semibold leading-none box-border select-none">
                       <KeyRound className="w-3.5 h-3.5 shrink-0" />
-                      <span>По PIN-коду</span>
+                      <span className="leading-none translate-y-[-0.5px]">По PIN-коду</span>
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--surface-color)]/80 border border-[var(--border-color)] text-[var(--text-muted)] text-xs font-medium">
+                    <span className="inline-flex items-center justify-center gap-1.5 h-6 px-2.5 rounded-full bg-[var(--surface-color)]/80 border border-[var(--border-color)] text-[var(--text-muted)] text-xs font-medium leading-none box-border select-none">
                       <Unlock className="w-3.5 h-3.5 shrink-0" />
-                      <span>Открыта</span>
+                      <span className="leading-none translate-y-[-0.5px]">Открыта</span>
                     </span>
                   )}
                 </div>
               </div>
 
-              <div className={`grid gap-2.5 ${isOwner ? 'grid-cols-2' : 'grid-cols-1'}`}>
+              <div className={`grid gap-2.5 ${isTripOwner ? 'grid-cols-2' : 'grid-cols-1'}`}>
                 <button
                   type="button"
                   onClick={handleCopyCode}
@@ -292,7 +352,7 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
                   <span className="truncate">{copied ? 'Скопировано' : 'Скопировать'}</span>
                 </button>
 
-                {isOwner && (
+                {isTripOwner && (
                   <button
                     type="button"
                     onClick={() => setShowRotateConfirm(true)}
@@ -307,7 +367,7 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
             </div>
 
             {/* Section 2: Access Lock & PIN Controls (Unified Settings Group) */}
-            {isOwner && (
+            {isTripOwner && (
               <div className="flex flex-col">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5 block">
                   Параметры защиты
@@ -330,7 +390,7 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
                         <h4 className="text-sm font-semibold text-[var(--text-color)] m-0 leading-snug">
                           Закрыть для новых участников
                         </h4>
-                        <p className="text-xs text-[var(--text-muted)] mt-0.5 m-0 leading-snug">
+                        <p className="hidden sm:block text-xs text-[var(--text-muted)] mt-0.5 m-0 leading-snug">
                           {isLocked
                             ? 'Подключение новых людей заблокировано'
                             : 'Любой с кодом или ссылкой может войти'}
@@ -373,7 +433,7 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
                           <h4 className="text-sm font-semibold text-[var(--text-color)] m-0 leading-snug">
                             Защита PIN-кодом
                           </h4>
-                          <p className="text-xs text-[var(--text-muted)] mt-0.5 m-0 leading-snug">
+                          <p className="hidden sm:block text-xs text-[var(--text-muted)] mt-0.5 m-0 leading-snug">
                             {hasPin
                               ? 'Для входа требуется ввод PIN-кода'
                               : 'Дополнительный пароль при подключении'}
@@ -410,7 +470,7 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
                           disabled={isSaving || pinInput.trim().length < 4}
                           className="shrink-0 h-[42px] px-4 bg-[var(--accent-color)] text-white text-sm font-semibold rounded-xl hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer border-none shadow-2xs flex items-center justify-center whitespace-nowrap box-border"
                         >
-                          {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Установить'}
+                          {isSaving ? 'Сохранение...' : 'Установить'}
                         </button>
                       </div>
                     )}
@@ -419,48 +479,73 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
               </div>
             )}
 
-            {/* Section 3: Participants list */}
+            {/* Section 3: Participants list with Zero-Jump rendering */}
             <div className="flex flex-col">
-              <div className="flex items-center justify-between mb-1.5">
+              <div className="flex items-center gap-2 mb-1.5">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
                   <Users className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                   <span>Участники</span>
                 </span>
-                <span className="text-[11px] font-mono font-semibold tabular-nums px-2 py-0.5 rounded-md bg-[var(--highlight-bg)] text-[var(--text-muted)]">
-                  {authors.length}
+                <span className="nomadic-count-badge bg-[var(--highlight-bg)] text-[var(--text-muted)] border border-[var(--border-color)]/70">
+                  <span>{authors.length}</span>
                 </span>
               </div>
 
-              {isLoadingAuthors ? (
-                <div className="py-6 flex items-center justify-center text-[var(--text-muted)] bg-[var(--bg-color)]/60 border border-[var(--border-color)] rounded-2xl">
-                  <Loader2 className="w-5 h-5 animate-spin" />
+              {isLoadingAuthors && authors.length === 0 ? (
+                <div className="bg-[var(--bg-color)]/60 border border-[var(--border-color)] rounded-2xl divide-y divide-[var(--border-color)] overflow-hidden">
+                  {[1, 2].map((i) => (
+                    <div key={i} className="px-3.5 py-2.5 flex items-center justify-between gap-3 animate-pulse">
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 rounded-full bg-[var(--border-color)]/60 shrink-0" />
+                        <div className="h-4 bg-[var(--border-color)]/60 rounded-md w-28" />
+                      </div>
+                      <div className="h-3 bg-[var(--border-color)]/40 rounded-md w-16" />
+                    </div>
+                  ))}
                 </div>
               ) : authors.length === 0 ? (
                 <div className="p-4 text-center text-xs text-[var(--text-muted)] bg-[var(--bg-color)]/60 border border-[var(--border-color)] rounded-2xl">
                   Пока никто не подключился к этой поездке
                 </div>
               ) : (
-                <div className="bg-[var(--bg-color)]/60 border border-[var(--border-color)] rounded-2xl divide-y divide-[var(--border-color)] overflow-hidden max-h-[210px] overflow-y-auto panel-content-scroll">
+                <div className="bg-[var(--bg-color)]/60 border border-[var(--border-color)] rounded-2xl divide-y divide-[var(--border-color)] overflow-hidden max-h-[220px] overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   {authors.map((author) => {
-                    const isAuthorOwner =
-                      tripMeta.ownerUid && author.uids?.includes(tripMeta.ownerUid);
+                    const isCurrent = isAuthorCurrent(author);
+                    const isAuthorCreator = checkIsAuthorOwner(author);
+                    const displayPhoto = isCurrent ? effectiveUserPhotoUrl : author.photoUrl;
+                    const displayPreset = isCurrent ? (userAvatarPreset ?? null) : author.avatarPreset;
+                    const avatarSeed = isCurrent ? (currentUid || userName || 'nomad') : (author.uids?.[0] || author.key || author.name);
+
                     return (
                       <div
                         key={author.key}
-                        className="px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-[var(--highlight-bg)]/40 transition-colors"
+                        className="px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-[var(--highlight-bg)]/50 transition-colors"
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <div
-                            className="w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs text-white uppercase shrink-0 shadow-2xs"
-                            style={{ backgroundColor: author.color || 'var(--accent-color)' }}
-                          >
-                            {author.name.charAt(0)}
+                          <div className="relative shrink-0">
+                            <TravelerAvatar
+                              photoUrl={displayPhoto}
+                              preset={displayPreset}
+                              seed={avatarSeed}
+                              className="w-8 h-8 shadow-2xs"
+                              roundedClassName="rounded-full"
+                              alt={author.name}
+                            />
+                            {isCurrent && (
+                              <span
+                                className="absolute -top-1 -right-2.5 px-1.5 py-[1px] rounded-full bg-[color-mix(in_srgb,var(--highlight-bg)_82%,var(--surface-color))] backdrop-blur-md text-[var(--accent-color)] border border-[var(--accent-color)]/35 text-[8px] font-bold uppercase tracking-wider shadow-xs ring-1 ring-[var(--surface-color)] select-none pointer-events-none leading-none inline-flex items-center justify-center"
+                                title="Вы"
+                              >
+                                <span className="leading-none translate-y-[-0.5px]">Вы</span>
+                              </span>
+                            )}
                           </div>
-                          <div className="flex items-center gap-2 min-w-0">
+
+                          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
                             <span className="text-sm font-semibold text-[var(--text-color)] truncate leading-snug">
                               {author.name}
                             </span>
-                            {isAuthorOwner ? (
+                            {isAuthorCreator ? (
                               <span className="shrink-0 px-2 py-0.5 rounded-md bg-[var(--highlight-bg)] text-[var(--accent-color)] border border-[var(--accent-color)]/20 text-[10px] font-semibold uppercase tracking-wider">
                                 Создатель
                               </span>
@@ -472,7 +557,7 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
                           </div>
                         </div>
 
-                        {isOwner && !isAuthorOwner && (
+                        {isTripOwner && !isAuthorCreator && !isCurrent ? (
                           <button
                             type="button"
                             onClick={() => setAuthorToDelete(author)}
@@ -482,6 +567,8 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
+                        ) : (
+                          <div className="w-8 h-8 shrink-0 pointer-events-none" aria-hidden="true" />
                         )}
                       </div>
                     );

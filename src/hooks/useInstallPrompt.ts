@@ -31,9 +31,6 @@ export function useInstallPrompt() {
       setCanInstall(true);
     };
 
-    // When PWA is installed (appinstalled event), the GeolocationPermissionPrompt
-    // component will automatically show on next launch since it detects standalone mode.
-    // We also listen for the display-mode change to update isStandalone immediately.
     const handleDisplayModeChange = (e: MediaQueryListEvent) => {
       setIsStandalone(e.matches);
     };
@@ -56,7 +53,6 @@ export function useInstallPrompt() {
       if (outcome === 'accepted') {
         setDeferredPrompt(null);
         setCanInstall(false);
-        // The GeolocationPermissionPrompt will show when the PWA opens in standalone mode
       }
     }
   };

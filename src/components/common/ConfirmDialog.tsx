@@ -144,7 +144,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
                     type="button"
                     onClick={handleClose}
                     disabled={busy}
-                    className="flex-1 h-[42px] px-4 rounded-xl bg-[var(--highlight-bg)] text-[var(--text-color)] font-semibold transition-colors border border-[var(--border-color)] hover:bg-[var(--border-color)] active:scale-95 text-sm flex items-center justify-center cursor-pointer disabled:opacity-50"
+                    className="w-full sm:w-auto sm:flex-1 h-[42px] min-h-[42px] shrink-0 px-3.5 rounded-xl bg-[var(--highlight-bg)] text-[var(--text-color)] font-semibold transition-colors border border-[var(--border-color)] hover:bg-[var(--border-color)] active:scale-95 text-sm flex items-center justify-center whitespace-nowrap cursor-pointer disabled:opacity-50 box-border"
                   >
                     {resolvedCancelText}
                   </button>
@@ -152,7 +152,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
                     type="button"
                     onClick={handleConfirmClick}
                     disabled={busy}
-                    className={`flex-1 h-[42px] px-4 rounded-xl font-semibold transition-[opacity,transform,background-color] flex items-center justify-center gap-2 text-sm cursor-pointer border-none disabled:opacity-50 ${variantStyles.confirmBtn}`}
+                    className={`w-full sm:w-auto sm:flex-1 h-[42px] min-h-[42px] shrink-0 px-3.5 rounded-xl font-semibold transition-[opacity,transform,background-color] flex items-center justify-center gap-2 text-sm whitespace-nowrap cursor-pointer border-none disabled:opacity-50 box-border ${variantStyles.confirmBtn}`}
                   >
                     {busy ? (
                       <>

@@ -13,6 +13,8 @@ import {
 } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { useAppStore } from './useAppStore';
+import { useUiStore } from './useUiStore';
+import { resolveBookmarkSection, normalizeTitle } from '../lib/sectionMatcher';
 
 export interface Attachment {
   fileId: string;
@@ -29,6 +31,9 @@ export interface Bookmark {
   authorName: string;
   authorKey?: string;
   authorColor?: string;
+  authorPhotoUrl?: string | null;
+  authorAvatarPreset?: string | null;
+  uidLocked?: boolean;
   createdAt: number;
 }
 
@@ -42,6 +47,9 @@ export interface Note {
   authorName: string;
   authorKey: string;
   authorColor?: string;
+  authorPhotoUrl?: string | null;
+  authorAvatarPreset?: string | null;
+  uidLocked?: boolean;
   createdAt: number;
   updatedAt: number;
   attachments?: Attachment[];
@@ -73,13 +81,39 @@ interface DataState {
   getFileData: (fileId: string) => Promise<string | null>;
 }
 
-export const isItemOwner = (item: Note | Bookmark | undefined, userUid: string | null, userName: string | null) => {
+/**
+ * Владение заметкой/закладкой (P1.1, анти-угон авторства):
+ *  — точное совпадение authorId с текущим uid;
+ *  — legacy-заметки без authorId (старые версии приложения) считаются общими;
+ *  — при заданном authorId совпадение имён (authorKey/authorName) правами владения НЕ является:
+ *    два путешественника с одинаковым именем не могут редактировать заметки друг друга.
+ * Имя используется исключительно для отображения.
+ */
+export const isItemOwner = (
+  item: Note | Bookmark | undefined,
+  userUid: string | null,
+  userName: string | null,
+  linkedUidsOverride?: string[]
+) => {
   if (!item || !userUid) return false;
   if (item.authorId === userUid) return true;
-  if (!item.authorId) return true; // Legacy fallback
-  const currentKey = userName ? userName.trim().toLowerCase() : '';
-  if (currentKey && (item as any).authorKey && (item as any).authorKey === currentKey) return true;
-  if (currentKey && item.authorName && item.authorName.trim().toLowerCase() === currentKey) return true;
+  const linkedUids = linkedUidsOverride ?? useAppStore.getState().linkedUids;
+  if (item.authorId && Array.isArray(linkedUids) && linkedUids.includes(item.authorId)) {
+    return true;
+  }
+  if (!item.authorId) return true; // Legacy fallback: элементы, созданные до появления authorId
+  // Для старых закладок (до появления полей authorAvatarPreset/authorPhotoUrl на закладках)
+  // поддерживаем мгновенное распознавание автора до завершения фонового бэкфилла v3
+  if (
+    !('text' in item) &&
+    item.authorAvatarPreset === undefined &&
+    item.authorPhotoUrl === undefined &&
+    userName &&
+    item.authorName &&
+    item.authorName.trim().toLowerCase() === userName.trim().toLowerCase()
+  ) {
+    return true;
+  }
   return false;
 };
 
@@ -94,7 +128,7 @@ export const useDataStore = create<DataState>((set, get) => {
       const reader = new FileReader();
       reader.readAsDataURL(file);
       reader.onload = () => resolve(reader.result as string);
-      reader.onerror = error => reject(error);
+      reader.onerror = () => reject(reader.error ?? new Error('Не удалось прочитать файл'));
     });
   };
 
@@ -140,6 +174,8 @@ export const useDataStore = create<DataState>((set, get) => {
     });
   };
 
+  const tripDataMemoryCache = new Map<string, { bookmarks: Bookmark[]; notes: Note[] }>();
+
   return {
     bookmarks: [],
     notes: [],
@@ -161,6 +197,14 @@ export const useDataStore = create<DataState>((set, get) => {
       if (unsubNotes) unsubNotes();
       currentSubscribedTripCode = tripCode;
 
+      // Immediately restore cached bookmarks/notes for this trip (or reset to empty)
+      // so old trip badges never linger while Firestore snapshot loads
+      const cachedTripData = tripDataMemoryCache.get(tripCode);
+      set({
+        bookmarks: cachedTripData ? cachedTripData.bookmarks : [],
+        notes: cachedTripData ? cachedTripData.notes : [],
+      });
+
       const bookmarksRef = collection(db, 'trips', tripCode, 'bookmarks');
       const bookmarksQuery = query(bookmarksRef, orderBy('createdAt', 'desc'));
       
@@ -169,6 +213,11 @@ export const useDataStore = create<DataState>((set, get) => {
           id: doc.id,
           ...doc.data()
         })) as Bookmark[];
+        const prev = tripDataMemoryCache.get(tripCode);
+        tripDataMemoryCache.set(tripCode, {
+          bookmarks: bookmarksData,
+          notes: prev ? prev.notes : get().notes,
+        });
         set({ bookmarks: bookmarksData });
       }, (error) => {
         console.warn("Error fetching bookmarks:", error);
@@ -182,6 +231,11 @@ export const useDataStore = create<DataState>((set, get) => {
           id: doc.id,
           ...doc.data()
         })) as Note[];
+        const prev = tripDataMemoryCache.get(tripCode);
+        tripDataMemoryCache.set(tripCode, {
+          bookmarks: prev ? prev.bookmarks : get().bookmarks,
+          notes: notesData,
+        });
         set({ notes: notesData });
       }, (error) => {
         console.warn("Error fetching notes:", error);
@@ -209,29 +263,53 @@ export const useDataStore = create<DataState>((set, get) => {
       }
 
       const currentBookmarks = get().bookmarks;
+      const headers = useUiStore.getState().headers;
       const newId = `${sectionId}_${currentUid}`;
-      
-      // Allow checking for legacy bookmarks that might have just used sectionId
-      const existingBookmark = currentBookmarks.find(b => 
-        isItemOwner(b, currentUid, state.userName) && (
-          b.id === newId || 
-          b.id === sectionId || 
-          b.sectionId === sectionId
-        )
+      const normTargetTitle = normalizeTitle(title);
+
+      const matchesTargetSection = (b: Bookmark) => {
+        if (b.id === newId || b.id === sectionId || b.sectionId === sectionId) {
+          return true;
+        }
+        if (headers.length > 0) {
+          const res = resolveBookmarkSection(b, headers);
+          if (!res.isOrphan && res.resolvedId === sectionId) {
+            return true;
+          }
+        }
+        if (normTargetTitle && normalizeTitle(b.title) === normTargetTitle) {
+          return true;
+        }
+        return false;
+      };
+
+      const ownedMatches = currentBookmarks.filter(
+        (b) => isItemOwner(b, currentUid, state.userName) && matchesTargetSection(b)
       );
+      const existingBookmarks =
+        ownedMatches.length > 0
+          ? ownedMatches
+          : currentBookmarks.filter((b) => matchesTargetSection(b));
 
       try {
-        if (existingBookmark) {
-          await deleteDoc(doc(db, 'trips', state.tripCode, 'bookmarks', existingBookmark.id));
+        if (existingBookmarks.length > 0) {
+          await Promise.all(
+            existingBookmarks.map((b) =>
+              deleteDoc(doc(db, 'trips', state.tripCode!, 'bookmarks', b.id))
+            )
+          );
         } else {
           // Use setDoc instead of addDoc to force the document ID to be newId
           await setDoc(doc(db, 'trips', state.tripCode, 'bookmarks', newId), {
             sectionId,
             title,
             authorId: currentUid,
+            uidLocked: true,
             authorName: state.userName || 'Аноним',
             authorKey: (state.userName || 'Аноним').trim().toLowerCase(),
             authorColor: state.userColor || '#f87171',
+            authorPhotoUrl: state.userPhotoUrl || null,
+            authorAvatarPreset: state.userAvatarPreset || null,
             createdAt: Date.now()
           });
         }
@@ -266,6 +344,9 @@ export const useDataStore = create<DataState>((set, get) => {
         authorName: state.userName || 'Аноним',
         authorKey: (state.userName || 'Аноним').trim().toLowerCase(),
         authorColor: state.userColor || '#f87171',
+        authorPhotoUrl: state.userPhotoUrl || null,
+        authorAvatarPreset: state.userAvatarPreset || null,
+        uidLocked: true,
         createdAt: now,
         updatedAt: now,
         attachments,
@@ -284,9 +365,12 @@ export const useDataStore = create<DataState>((set, get) => {
           parentTitle: parentTitle || null,
           text,
           authorId: currentUid,
+          uidLocked: true,
           authorName: state.userName || 'Аноним',
           authorKey: (state.userName || 'Аноним').trim().toLowerCase(),
           authorColor: state.userColor || '#f87171',
+          authorPhotoUrl: state.userPhotoUrl || null,
+          authorAvatarPreset: state.userAvatarPreset || null,
           createdAt: now,
           updatedAt: now,
           attachments
@@ -466,7 +550,7 @@ export const useDataStore = create<DataState>((set, get) => {
       const currentUid = auth.currentUser?.uid || state.userUid;
       if (!state.tripCode || !currentUid) throw new Error("No trip code or user UID");
 
-      const fileId = Date.now() + '_' + Math.random().toString(36).substring(2, 7);
+      const fileId = `${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
       const base64 = await getBase64(file);
       const thumbnail = await getThumbnailBase64(file);
       const chunkSize = 600000; // Safe margin below 1MB limit for Firestore documents
@@ -529,7 +613,7 @@ export const useDataStore = create<DataState>((set, get) => {
         let base64 = '';
         for (const chunkDoc of chunkDocs) {
           if (chunkDoc.exists()) {
-            base64 += chunkDoc.data().data;
+            base64 += String(chunkDoc.data().data ?? '');
           }
         }
         

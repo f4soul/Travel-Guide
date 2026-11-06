@@ -20,8 +20,8 @@ const NavItem = ({ icon, label, onClick, isActive, hint }: NavItemProps) => (
     className={`relative bg-transparent border flex flex-col items-center justify-center p-0 cursor-pointer transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] active:scale-[0.93] shrink-0 select-none
       /* Mobile sizing */
       min-w-[56px] min-h-[48px] py-1 gap-1 rounded-xl
-      /* Desktop sizing in 100px column */
-      md:w-[80px] md:py-2.5 md:px-1.5 md:rounded-2xl md:gap-1.5
+      /* Desktop sizing in 108px column */
+      md:w-[92px] md:py-2.5 md:px-2 md:rounded-2xl md:gap-1.5
       ${isActive
         ? 'text-[var(--accent-color)] opacity-100 bg-[var(--highlight-bg)]/70 md:bg-[var(--highlight-bg)] border-[var(--accent-color)]/20 font-semibold shadow-2xs'
         : 'text-[var(--text-muted)] opacity-80 border-transparent hover:opacity-100 hover:text-[var(--text-color)] md:hover:bg-[var(--surface-color)]/80 md:hover:border-[var(--border-color)]'
@@ -31,7 +31,7 @@ const NavItem = ({ icon, label, onClick, isActive, hint }: NavItemProps) => (
     <div className={`w-5 h-5 md:w-5 md:h-5 [&>svg]:w-full [&>svg]:h-full transition-transform duration-200 ${isActive ? '[&>svg]:stroke-[2.4px]' : '[&>svg]:stroke-[1.9px]'}`}>
       {icon}
     </div>
-    <span className="inline text-[11px] md:text-[10px] font-medium md:font-semibold md:uppercase tracking-tight md:tracking-[0.04em] leading-none text-center">
+    <span className="inline text-[11px] md:text-[10px] font-medium md:font-semibold md:uppercase tracking-tight md:tracking-[0.02em] leading-none text-center whitespace-nowrap">
       {label}
     </span>
     {hint && (
@@ -52,6 +52,7 @@ export const BottomNav = () => {
 
   const handleToggle = (panel: PanelType) => {
     vibrate(8);
+    useUiStore.getState().setFloatingSection(null);
     if (panel === 'notes') {
       if (activePanel === 'notes') closePanel();
       else openNotesList();
@@ -68,7 +69,7 @@ export const BottomNav = () => {
       bottom-[calc(16px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 flex-row rounded-2xl px-2 sm:px-2.5 py-1.5 w-[calc(100%-24px)] max-w-sm justify-between gap-1 overflow-x-auto snap-x no-scrollbar
       
       /* Desktop: Left Sidebar */
-      md:top-[var(--header-height)] md:bottom-0 md:left-0 md:translate-x-0 md:flex-col md:justify-start md:pt-5 md:w-[100px] md:min-w-[100px] md:max-w-none md:h-[calc(100dvh-var(--header-height))] md:rounded-none md:border-t-0 md:border-l-0 md:border-b-0 md:border-r md:shadow-none md:bg-[var(--bg-color)] md:gap-3 md:px-0 md:py-0
+      md:top-[var(--header-height)] md:bottom-0 md:left-0 md:translate-x-0 md:flex-col md:justify-start md:pt-5 md:w-[108px] md:min-w-[108px] md:max-w-none md:h-[calc(100dvh-var(--header-height))] md:rounded-none md:border-t-0 md:border-l-0 md:border-b-0 md:border-r md:shadow-none md:bg-[var(--bg-color)] md:gap-3 md:px-0 md:py-0
     ">
       <NavItem 
         icon={<Book />} 

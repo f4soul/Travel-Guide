@@ -1,10 +1,11 @@
-import { useState, useMemo, useEffect, useRef } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useUiStore } from '../../store/useUiStore';
 import { useAppStore } from '../../store/useAppStore';
 import { useIsDesktop } from '../../hooks/useIsDesktop';
-import { Search, X } from 'lucide-react';
+import { Search } from 'lucide-react';
 import DOMPurify from 'dompurify';
 import { scrollToAndHighlight } from '../../lib/scroll';
+import { PanelEmptyState } from '../ui/PanelEmptyState';
 
 interface IndexedBlock {
   id: string;
@@ -16,19 +17,10 @@ interface IndexedBlock {
 
 export const SearchPanel = () => {
   const setActivePanel = useUiStore((s) => s.setActivePanel);
+  const query = useUiStore((s) => s.searchQuery);
   const guideRefreshTrigger = useAppStore((s) => s.guideRefreshTrigger);
   const isDesktop = useIsDesktop();
-  const [query, setQuery] = useState('');
-  const [debouncedQuery, setDebouncedQuery] = useState('');
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    // Small delay to ensure panel is fully visible and animation started
-    const timer = setTimeout(() => {
-      inputRef.current?.focus();
-    }, 100);
-    return () => clearTimeout(timer);
-  }, []);
+  const [debouncedQuery, setDebouncedQuery] = useState(query);
 
   useEffect(() => {
     const handler = setTimeout(() => {
@@ -173,56 +165,25 @@ export const SearchPanel = () => {
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <div className="w-full px-3.5 sm:px-4 pt-3 pb-2.5 shrink-0">
-        <div className="relative">
-          <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none opacity-75" />
-          <input 
-            ref={inputRef}
-            type="search" 
-            enterKeyHint="search"
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck="false"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onFocus={() => {
-              // Fix for iOS Safari PWA scroll jumping (mobile only)
-              if (!isDesktop && typeof window !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent)) {
-                setTimeout(() => {
-                  window.scrollTo(0, 0);
-                  document.body.scrollTop = 0;
-                }, 50);
-              }
-            }}
-            placeholder="Поиск по путеводителю…" 
-            className="w-full h-[42px] bg-[var(--surface-color)] border border-[var(--border-color)] rounded-xl pl-9 pr-9 text-sm text-[var(--text-color)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-color)] focus:shadow-[0_0_0_1px_var(--accent-color)] transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]"
-            autoFocus
+      <div className="flex-1 flex flex-col overflow-y-auto panel-content-scroll px-3.5 sm:px-4 pt-3 pb-[calc(16px+env(safe-area-inset-bottom,0px))]">
+        {query.trim().length === 0 ? (
+          <PanelEmptyState
+            icon={Search}
+            title="Поиск по путеводителю"
+            description="Введите название города, отеля, места или ключевое слово в строку выше"
           />
-          {query && (
-            <button 
-              type="button"
-              onClick={() => setQuery('')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[var(--text-muted)] hover:text-[var(--text-color)] rounded-full border-none bg-transparent flex items-center justify-center cursor-pointer transition-colors"
-              title="Очистить поиск"
-              aria-label="Очистить поиск"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="flex-1 overflow-y-auto panel-content-scroll px-3.5 sm:px-4 pb-[calc(16px+env(safe-area-inset-bottom,0px))]">
-        {query.trim().length > 0 && query.trim().length < 2 ? (
-          <div className="text-center py-10 text-[var(--text-muted)] flex flex-col items-center">
-            <p className="text-sm font-medium">Введите минимум 2 символа для поиска</p>
-          </div>
-        ) : query.trim().length >= 2 && results.length === 0 ? (
-          <div className="text-center py-10 text-[var(--text-muted)] flex flex-col items-center">
-            <Search className="w-12 h-12 mb-4 opacity-20" />
-            <p className="text-sm font-medium">Ничего не найдено</p>
-            <p className="text-sm opacity-75 mt-1">Попробуйте изменить запрос</p>
-          </div>
+        ) : query.trim().length < 2 ? (
+          <PanelEmptyState
+            icon={Search}
+            title="Введите минимум 2 символа"
+            description="Продолжайте вводить запрос в строку поиска выше"
+          />
+        ) : results.length === 0 ? (
+          <PanelEmptyState
+            icon={Search}
+            title="Ничего не найдено"
+            description="Попробуйте изменить запрос или использовать другое ключевое слово"
+          />
         ) : (
           <div className="flex flex-col gap-2.5">
             {results.length > 0 && (
