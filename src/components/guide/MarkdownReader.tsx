@@ -19,7 +19,7 @@ import { GuideEditorModal } from '../modals/GuideEditorModal';
 import { useUiStore, HeaderItem } from '../../store/useUiStore';
 import { useDataStore } from '../../store/useDataStore';
 import { useAppStore } from '../../store/useAppStore';
-import { useScrollLock, getEffectiveScrollMetrics } from '../../hooks/useScrollLock';
+import { getEffectiveScrollMetrics } from '../../hooks/useScrollLock';
 import { copyToClipboard, showToast } from '../../lib/toast';
 import { popoverTop, headerBadgeToast } from '../../lib/motionPresets';
 
@@ -461,7 +461,7 @@ function parseGuideMarkdown(content: string, canEditGuide: boolean): ParsedGuide
     for (let i = 0; i < lastIntroMetaLineIdx; i++) {
       const m = topLines[i].trim().match(/^#{2,4}\s+(.+)$/);
       if (m && !isRouteHeaderLine(m[1])) {
-        introTaglineTitles.add(normalizeTitle(m[1]));
+        introTaglineTitles.add(normalizeTitle(m[1])) ;
       }
     }
   }
@@ -858,7 +858,9 @@ export function preparseGuideContent(content: string, canEditGuide = true): void
 
 export const MarkdownReader = React.memo(({ content }: MarkdownReaderProps) => {
   const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null);
-  useScrollLock(!!lightboxImage);
+  // СКРОЛЛ-ЛОК лайтбокса живёт в самом ImageLightbox (useScrollLock(isOpen)).
+  // Раньше дублировался здесь — на один диалог приходилось два лока (count 2→0):
+  // баланс восстанавливался, но рассинхрон при гонках размонтирования протекал блокировку body.
 
   useEffect(() => {
     activeLightboxListener = setLightboxImage;
@@ -1121,4 +1123,3 @@ export const MarkdownReader = React.memo(({ content }: MarkdownReaderProps) => {
     </div>
   );
 });
-

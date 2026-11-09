@@ -507,6 +507,8 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
   return (
     <>
       {/* Overlay: only on mobile (<768px) and portrait tablets (<1024px). On lg: (>=1024px) content is pushed smoothly without overlay */}
+      {/* БЕЗ React onTouchMove+preventDefault: React вешает touchmove как passive (no-op + warning).
+          Свайп по оверлею блокирует CSS touchAction: 'none' в style ниже. */}
       <div
         ref={overlayRef}
         className={`
@@ -520,11 +522,6 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
           ...(backdropDynamicOpacity !== undefined
             ? { opacity: backdropDynamicOpacity, transition: 'none' }
             : {}),
-        }}
-        onTouchMove={(e) => {
-          if (isOpen) {
-            e.preventDefault();
-          }
         }}
         onClick={() => closePanel()}
       />
@@ -788,4 +785,3 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
     </>
   );
 };
-

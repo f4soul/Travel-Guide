@@ -51,6 +51,11 @@ export const FloatingSectionToast: React.FC = () => {
       if (target.closest('[role="toolbar"], h1, h2, h3, h4')) {
         return;
       }
+      // Don't close on interactions with navigation chrome: рельса/пилюля, нижняя навигация,
+      // свайп-зоны и сама панель — тап по ним не должен гасить тост посреди жеста
+      if (target.closest('.minimap, [data-minimap-pill], [data-panel-navigation], [data-no-swipe="true"], .side-panel, header')) {
+        return;
+      }
       setFloatingSection(null);
     };
 

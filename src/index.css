@@ -649,6 +649,14 @@
       width: 100%;
       left: 0;
   }
+  /* Velocity-gating пилюли (анти-захват флика на тач-устройствах):
+     во время активного скролла документа пилюля декоративная — касания проходят
+     мимо неё в документ. Интерактивность возвращается через 380 мс после остановки
+     скролла (переключает data-grabbable в MiniMap.tsx). */
+  .minimap-pill[data-grabbable="false"],
+  .minimap-pill[data-grabbable="false"]::before {
+      pointer-events: none !important;
+  }
 
   .minimap-tooltip {
       position: fixed;

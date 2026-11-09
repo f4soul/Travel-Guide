@@ -124,6 +124,24 @@ const unlockScroll = () => {
       requestAnimationFrame(() => {
         window.dispatchEvent(new CustomEvent('nomadic:scroll-unlocked', { detail: { scrollY } }));
       });
+
+      // Самолечение (self-heal): защита от гонок размонтирования, когда count уже 0,
+      // а блокирующие стили/класс физически остались на body (наблюдалось при
+      // пересечении онбординга, шторок и модалок). Документ в таком состоянии
+      // невозможно прокрутить вовсе — рельса и пилюля «умирают» вместе с ним.
+      requestAnimationFrame(() => {
+        if (lockCount === 0 && document.body.classList.contains('mobile-modal-open')) {
+          document.body.style.position = '';
+          document.body.style.top = '';
+          document.body.style.left = '';
+          document.body.style.right = '';
+          document.body.style.width = '';
+          document.body.style.overflow = '';
+          document.body.style.paddingRight = '';
+          document.documentElement.style.overflow = '';
+          document.body.classList.remove('mobile-modal-open');
+        }
+      });
     }
   }
 };
@@ -145,5 +163,3 @@ export const useScrollLock = (isOpen: boolean) => {
     };
   }, [isOpen]);
 };
-
-

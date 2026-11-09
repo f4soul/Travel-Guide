@@ -196,8 +196,11 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({ src, alt, isOpen =
     renderCanvas();
   }, [scale, offset, renderCanvas]);
 
-  // Keyboard Escape listener
+  // Keyboard Escape listener — активен ТОЛЬКО при открытом лайтбоксе.
+  // Без гейта capture-фаза глотала Escape у всей панели: при смонтированном-закрытом
+  // лайтбоксе (NotesPanel держит его постоянно) ни панель, ни модалки не закрывались по Escape.
   useEffect(() => {
+    if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -207,7 +210,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({ src, alt, isOpen =
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [onClose]);
+  }, [isOpen, onClose]);
 
   // Touch event handlers for Pinch-to-zoom and Pan
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -233,8 +236,8 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({ src, alt, isOpen =
       const timeDiff = now - touchesRef.current.lastTapTime;
 
       if (timeDiff < 300) {
-        // Double tap: toggle zoom between 1x and 3x
-        e.preventDefault();
+        // Double tap: toggle zoom between 1x and 3x (preventDefault убран: React вешает
+        // touchstart как passive — no-op; блокировка нативных жестов = touch-none на контейнере)
         vibrate(12);
         if (scale > 1.2) {
           setScale(1);
@@ -263,9 +266,11 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({ src, alt, isOpen =
   };
 
   const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    // БЕЗ e.preventDefault(): React 17+ вешает touchmove на корень как passive — вызов
+    // игнорируется и даёт warning в консоли. Нативную прокрутку/зум блокирует
+    // CSS touch-action: none на контейнере (класс touch-none).
     if (e.touches.length === 2) {
       // Pinching with gesture anchor at finger midpoint
-      e.preventDefault();
       const t1 = e.touches[0];
       const t2 = e.touches[1];
       const dist = Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
@@ -286,7 +291,6 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({ src, alt, isOpen =
       setOffset(clamped);
     } else if (e.touches.length === 1 && scale > 1) {
       // Panning while zoomed
-      e.preventDefault();
       const t = e.touches[0];
       const dx = t.clientX - touchesRef.current.lastTouch.x;
       const dy = t.clientY - touchesRef.current.lastTouch.y;
@@ -304,9 +308,9 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({ src, alt, isOpen =
     }
   };
 
-  // Mouse wheel zoom
+  // Mouse wheel zoom — без e.preventDefault(): React вешает wheel как passive (no-op + warning).
+  // Скролл страницы под лайтбоксом уже заблокирован useScrollLock.
   const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
     const factor = e.deltaY < 0 ? 1.25 : 0.8;
     const newScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale * factor));
 

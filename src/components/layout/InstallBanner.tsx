@@ -40,8 +40,10 @@ export const InstallBanner = () => {
 
   return (
     // 1. Outer container (positioning layer):
-    // Strictly responsible for screen placement, pointer-events-none, NO CSS transitions
-    <div className="fixed bottom-[calc(16px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 md:bottom-6 md:left-auto md:right-6 md:-translate-x-0 w-[calc(100%-32px)] max-w-sm z-[150] pointer-events-none">
+    // Strictly responsible for screen placement, pointer-events-none, NO CSS transitions.
+    // bottom = 88px + safe-area: баннер живёт ВЫШЕ нижней навигации (~74px + safe-area),
+    // иначе он полностью накрывает все 5 кнопок BottomNav (z-150 против z-100).
+    <div className="fixed bottom-[calc(88px+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 md:bottom-6 md:left-auto md:right-6 md:-translate-x-0 w-[calc(100%-32px)] max-w-sm z-[150] pointer-events-none">
       <AnimatePresence>
         {isVisible && (
           // 2. Inner container (animation layer):
@@ -92,4 +94,3 @@ export const InstallBanner = () => {
     </div>
   );
 };
-

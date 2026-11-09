@@ -38,6 +38,12 @@ export const useMobileGestures = () => {
     };
 
     const handleTouchEnd = (e: TouchEvent) => {
+      // Открыта модалка/диалог (Modal, ConfirmDialog, ImageLightbox): жесты панели не действуют —
+      // иначе свайп вниз по диалогу закрывает SidePanel из-под него
+      if (document.querySelector('[data-modal-layer="true"]')) {
+        touchStartRef.current = null;
+        return;
+      }
       if (isMultiTouchRef.current) {
         isMultiTouchRef.current = false;
         return;

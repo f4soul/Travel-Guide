@@ -95,11 +95,17 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          'react-vendor': ['react', 'react-dom'],
-          'firebase': ['firebase/app', 'firebase/firestore', 'firebase/auth', 'firebase/storage'],
-          'markdown': ['marked', 'dompurify', 'html-react-parser'],
-          'map': ['leaflet', 'react-leaflet']
+        // Функциональная форма manualChunks: объектная ('react-vendor': ['react', ...])
+        // резолвилась в ПУСТОЙ чанк — react-dom целиком попадал в index (916 КБ).
+        // firebase/storage убран: SDK storage нигде не импортируется (мёртвые ~200 КБ в чанке).
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) return 'react-vendor';
+          if (id.includes('/firebase/')) return 'firebase';
+          if (id.includes('/marked/') || id.includes('/dompurify/') || id.includes('/html-react-parser/')) return 'markdown';
+          if (id.includes('/leaflet/') || id.includes('/react-leaflet/') || id.includes('@geoman')) return 'map';
+          if (id.includes('/framer-motion/')) return 'framer';
+          return undefined;
         }
       }
     }

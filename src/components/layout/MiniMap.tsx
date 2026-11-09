@@ -115,6 +115,10 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
   if (!isDragging) {
     progressFractionRef.current = clampedFraction;
   }
+  // Зеркало для нативных обработчиков: позволяет эффекту не зависеть от clampedFraction
+  // (иначе touchstart-листенер переаттачится на каждом кадре скролла и может не переехать на новый DOM-узел)
+  const clampedFractionRef = useRef<number>(clampedFraction);
+  clampedFractionRef.current = clampedFraction;
 
   const onScrubMoveRef = useRef(onScrubMove);
   onScrubMoveRef.current = onScrubMove;
@@ -202,7 +206,11 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
 
   // Synchronous native touch capture: attaches window touchmove with { passive: false } IMMEDIATELY inside touchstart
   // This guarantees iOS Safari can NEVER hijack the gesture into native document scrolling.
+  // Зависимостъ isScrolledVisible обязательна: при скрытии/появлении пилюли (AnimatePresence) DOM-узел
+  // пересоздаётся, и без этого эффекта слушатель touchstart остаётся на отмершем элементе —
+  // пилюля становится незахватываемой для тача.
   useEffect(() => {
+    if (!isScrolledVisible) return;
     const el = pillWrapperRef.current;
     if (!el) return;
 
@@ -223,7 +231,7 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
       const currentFrac =
         typeof progressFractionRef.current === 'number' && !isNaN(progressFractionRef.current)
           ? Math.max(0, Math.min(1, progressFractionRef.current))
-          : clampedFraction;
+          : clampedFractionRef.current;
 
       const onWindowTouchMove = (moveEvent: TouchEvent) => {
         if (!dragSessionRef.current || dragSessionRef.current.type !== 'touch') return;
@@ -285,7 +293,42 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
     return () => {
       el.removeEventListener('touchstart', onTouchStart);
     };
-  }, [clampedFraction, getUsableTrackHeight, calculateFracFromDelta, applyFraction, finishDrag, onScrubStart]);
+    // В deps только стабильные колбэки + факт монтирования пилюли: НЕ clampedFraction,
+    // иначе слушатель переаттачится на каждом кадре скролла (churn) и возникает гонка
+    // «новый DOM-узел без слушателя».
+  }, [isScrolledVisible, getUsableTrackHeight, calculateFracFromDelta, applyFraction, finishDrag, onScrubStart]);
+
+  // Velocity-gating (анти-захват флика): во время активного скролла пилюля — декоративная
+  // (pointer-events: none через data-grabbable="false"). Становится интерактивной через 380 мс
+  // после остановки скролла — как нативный скроллбар iOS. Это устраняет главный источник жалоб
+  // на тач-устройствах: пилюля появлялась прямо под пальцем и перехватывала следующий тач,
+  // превращая прокрутку документа в скраб с гигантским усилением.
+  useEffect(() => {
+    const GRAB_DELAY_MS = 380;
+    let idleTimer: number | null = null;
+    const apply = (grabbable: boolean) => {
+      const el = pillWrapperRef.current;
+      if (!el) return;
+      if (el.dataset.grabbable !== String(grabbable)) {
+        el.dataset.grabbable = String(grabbable);
+      }
+    };
+    const handleDocScroll = () => {
+      // Во время скраба пилюля всегда интерактивна — сами вызываем scrollTo
+      if (dragSessionRef.current) return;
+      apply(false);
+      if (idleTimer !== null) clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(() => {
+        idleTimer = null;
+        apply(true);
+      }, GRAB_DELAY_MS);
+    };
+    window.addEventListener('scroll', handleDocScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', handleDocScroll);
+      if (idleTimer !== null) clearTimeout(idleTimer);
+    };
+  }, []);
 
   // Pointer event capture for desktop mouse, pen, trackpad
   const handlePillPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -396,11 +439,13 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
               ref={pillWrapperRef}
               draggable={false}
               onDragStart={(e) => e.preventDefault()}
+              data-minimap-pill="true"
+              data-grabbable="true"
               style={{
                 top: `${clampedFraction * 100}%`,
                 height: `${pillHeight}px`,
               }}
-              className="absolute right-0 flex items-center justify-end pointer-events-auto cursor-grab active:cursor-grabbing touch-none select-none before:content-[''] before:absolute before:-inset-y-4 before:-inset-x-4 before:pointer-events-auto"
+              className="minimap-pill absolute right-0 flex items-center justify-end pointer-events-auto cursor-grab active:cursor-grabbing touch-none select-none before:content-[''] before:absolute before:-inset-y-4 before:-inset-x-4 before:pointer-events-auto"
               onPointerDown={handlePillPointerDown}
             >
               <div
@@ -477,6 +522,9 @@ export const MiniMap = () => {
   const dragCooldownTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrubScrollRafRef = useRef<number | null>(null);
   const pendingScrubTargetRef = useRef<number | null>(null);
+  // Тач-сессия на десктопной рельсе (планшеты 768–1023px): драг с порогом вместо мгновенного прыжка
+  const railTouchSessionRef = useRef<{ startY: number; startScroll: number; trackHeight: number } | null>(null);
+  const railTouchDraggingRef = useRef<boolean>(false);
 
   // Мгновенный сброс индикатора при переключении активного путеводителя
   useEffect(() => {
@@ -913,10 +961,40 @@ export const MiniMap = () => {
           try {
             e.currentTarget.setPointerCapture(e.pointerId);
           } catch {}
+          if (e.pointerType === 'touch') {
+            // ТАЧ (планшеты 768–1023px): НЕ прыгаем мгновенно на точку касания.
+            // Драг активируется после порога 8px и идёт ОТНОСИТЕЛЬНО пальца (1:1 с длиной рельсы),
+            // как у мобильной пилюли. Тап без движения = плавный переход (см. onPointerUp).
+            const rect = minimapRef.current?.getBoundingClientRect();
+            if (!rect) return;
+            railTouchSessionRef.current = {
+              startY: e.clientY,
+              startScroll: window.scrollY || window.pageYOffset || 0,
+              trackHeight: Math.max(120, rect.height),
+            };
+            railTouchDraggingRef.current = false;
+            return;
+          }
           setIsDragging(true);
           handleDesktopPointerEvent(e.clientY, true);
         }}
         onPointerMove={(e) => {
+          if (e.pointerType === 'touch') {
+            const session = railTouchSessionRef.current;
+            if (!session) return;
+            const dy = e.clientY - session.startY;
+            if (!railTouchDraggingRef.current) {
+              if (Math.abs(dy) < 8) return;
+              railTouchDraggingRef.current = true;
+              setIsDragging(true);
+              vibrate(8);
+            }
+            const { maxScroll } = getEffectiveScrollMetrics();
+            const delta = (dy / session.trackHeight) * Math.max(0, maxScroll);
+            const top = Math.max(0, Math.min(session.startScroll + delta, Math.max(0, maxScroll)));
+            window.scrollTo({ top, behavior: 'auto' });
+            return;
+          }
           if (isDragging) {
             if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) {
               setIsDragging(false);
@@ -949,6 +1027,21 @@ export const MiniMap = () => {
           }
         }}
         onPointerUp={(e) => {
+          if (e.pointerType === 'touch' && railTouchSessionRef.current) {
+            const wasDragging = railTouchDraggingRef.current;
+            const tapClientY = e.clientY;
+            railTouchSessionRef.current = null;
+            railTouchDraggingRef.current = false;
+            try {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            } catch {}
+            setIsDragging(false);
+            // Тап без движения = осознанная навигация: плавный переход к позиции
+            if (!wasDragging) {
+              handleDesktopPointerEvent(tapClientY, false);
+            }
+            return;
+          }
           try {
             e.currentTarget.releasePointerCapture(e.pointerId);
           } catch {}
@@ -956,6 +1049,10 @@ export const MiniMap = () => {
           if (!isHovered) setHoveredHeader(null);
         }}
         onPointerCancel={(e) => {
+          if (e.pointerType === 'touch') {
+            railTouchSessionRef.current = null;
+            railTouchDraggingRef.current = false;
+          }
           try {
             e.currentTarget.releasePointerCapture(e.pointerId);
           } catch {}
