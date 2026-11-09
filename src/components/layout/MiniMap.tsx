@@ -108,6 +108,7 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
   const percentSpanRef = useRef<HTMLSpanElement>(null);
 
   const pillHeight = 32;
+  const isVisible = isScrolledVisible || isDragging;
   const clampedFraction = Math.max(0, Math.min(1, progressFraction));
   const currentPercent = Math.min(100, Math.max(0, Math.round(clampedFraction * 100)));
 
@@ -135,6 +136,7 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
   }
 
   const dragSessionRef = useRef<DragSession | null>(null);
+  const lastDragEndTimeRef = useRef<number>(0);
 
   // Bulletproof measurement of usable track travel distance
   const getUsableTrackHeight = useCallback((): number => {
@@ -175,6 +177,7 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
   const finishDrag = useCallback(() => {
     if (!dragSessionRef.current) return;
     const session = dragSessionRef.current;
+    lastDragEndTimeRef.current = performance.now();
     dragSessionRef.current = null;
     session.cleanupListeners();
     document.body.style.userSelect = '';
@@ -202,15 +205,15 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
     if (percentSpanRef.current) {
       percentSpanRef.current.textContent = `${currentPercent}%`;
     }
-  }, [clampedFraction, currentPercent, isDragging]);
+  }, [clampedFraction, currentPercent, isDragging, isVisible]);
 
   // Synchronous native touch capture: attaches window touchmove with { passive: false } IMMEDIATELY inside touchstart
   // This guarantees iOS Safari can NEVER hijack the gesture into native document scrolling.
-  // Зависимостъ isScrolledVisible обязательна: при скрытии/появлении пилюли (AnimatePresence) DOM-узел
+  // Зависимость isVisible обязательна: при скрытии/появлении пилюли (AnimatePresence) DOM-узел
   // пересоздаётся, и без этого эффекта слушатель touchstart остаётся на отмершем элементе —
   // пилюля становится незахватываемой для тача.
   useEffect(() => {
-    if (!isScrolledVisible) return;
+    if (!isVisible) return;
     const el = pillWrapperRef.current;
     if (!el) return;
 
@@ -296,7 +299,7 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
     // В deps только стабильные колбэки + факт монтирования пилюли: НЕ clampedFraction,
     // иначе слушатель переаттачится на каждом кадре скролла (churn) и возникает гонка
     // «новый DOM-узел без слушателя».
-  }, [isScrolledVisible, getUsableTrackHeight, calculateFracFromDelta, applyFraction, finishDrag, onScrubStart]);
+  }, [isVisible, getUsableTrackHeight, calculateFracFromDelta, applyFraction, finishDrag, onScrubStart]);
 
   // Velocity-gating (анти-захват флика): во время активного скролла пилюля — декоративная
   // (pointer-events: none через data-grabbable="false"). Становится интерактивной через 380 мс
@@ -314,8 +317,9 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
       }
     };
     const handleDocScroll = () => {
-      // Во время скраба пилюля всегда интерактивна — сами вызываем scrollTo
-      if (dragSessionRef.current) return;
+      // Во время скраба и сразу после отпускания (остаточный scroll от финального scrollTo)
+      // пилюля всегда интерактивна — сами вызываем scrollTo
+      if (dragSessionRef.current || performance.now() - lastDragEndTimeRef.current < 180) return;
       apply(false);
       if (idleTimer !== null) clearTimeout(idleTimer);
       idleTimer = window.setTimeout(() => {
@@ -396,8 +400,6 @@ const MobileUnifiedNavigator = memo(function MobileUnifiedNavigator({
     vibrate(8);
     onScrubStart();
   };
-
-  const isVisible = isScrolledVisible || isDragging;
 
   return (
     <AnimatePresence>
@@ -514,6 +516,15 @@ export const MiniMap = () => {
   const [progressFraction, setProgressFraction] = useState<number>(0);
   const [activeHeaderTitle, setActiveHeaderTitle] = useState<string | null>(null);
 
+  // Зеркала для скролл-эффекта с deps=[]: слушатели навсегда одни и те же, данные — свежие через ref.
+  // Иначе любой recalculateGeometry (RO от ленивых картинок, коллапс тулбара iOS) перезапускал бы
+  // эффект скролла: cleanup отменял отложенный scroll-rAF и таймер скрытия — на тач-устройствах
+  // пилюля «умирала» до следующего навигационного события (см. Task 30).
+  const geometryRef = useRef(geometry);
+  geometryRef.current = geometry;
+  const minimapModeRef = useRef(minimapMode);
+  minimapModeRef.current = minimapMode;
+
   const minimapRef = useRef<HTMLDivElement>(null);
   const viewportIndicatorRef = useRef<HTMLDivElement>(null);
   const hideTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -581,11 +592,30 @@ export const MiniMap = () => {
       });
     });
 
-    setGeometry({
-      documentHeight: docHeight,
-      viewportHeight: winHeight,
-      scrollTop: currentScrollTop,
-      markerPositions: newPositions,
+    setGeometry((prev) => {
+      // Bail-out: если геометрия фактически не изменилась — не создаём новые массивы и объекты.
+      // Каждый setGeometry с новым markerPositions перезапускал бы подписки и ре-рендеры (RO-шторм).
+      const same =
+        prev.documentHeight === docHeight &&
+        prev.viewportHeight === winHeight &&
+        prev.scrollTop === currentScrollTop &&
+        prev.markerPositions.length === newPositions.length &&
+        prev.markerPositions.every((m, i) => {
+          const n = newPositions[i];
+          return (
+            n &&
+            m.id === n.id &&
+            Math.abs(m.offsetTop - n.offsetTop) < 0.5 &&
+            Math.abs(m.percentage - n.percentage) < 0.05
+          );
+        });
+      if (same) return prev;
+      return {
+        documentHeight: docHeight,
+        viewportHeight: winHeight,
+        scrollTop: currentScrollTop,
+        markerPositions: newPositions,
+      };
     });
 
     // Companion rail offset relative to .markdown-body bounds on wide viewports
@@ -659,6 +689,12 @@ export const MiniMap = () => {
   }, [recalculateGeometry]);
 
   // 120Hz-optimized scroll handler: rAF-throttled, unified scroll metrics with ReadingProgress & useReadingProgress
+  // deps=[] — подписка живёт весь жизненный цикл компонента. Все изменяемые данные читаются через
+  // geometryRef/minimapModeRef/isDraggingRef: recalculateGeometry и смена режима НЕ должны
+  // пересоздавать слушатели. Раньше deps включали geometry.markerPositions (новый массив на каждый
+  // пересчёт), и RO-шторм от ленивых изображений/тулбара iOS вызывал цикл cleanup→subscribe прямо
+  // во время скролла: cleanup отменял отложенный scroll-rAF и сбрасывал таймер скрытия, из-за чего
+  // на тач-устройствах пилюля не появлялась при скролле до следующего навигационного события.
   useEffect(() => {
     let rafId: number | null = null;
 
@@ -680,7 +716,7 @@ export const MiniMap = () => {
         return;
       }
 
-      if (minimapMode === 'desktop-rail') {
+      if (minimapModeRef.current === 'desktop-rail') {
         if (viewportIndicatorRef.current && docHeight > 0) {
           const hPct = Math.min(100, Math.max(5, (winHeight / docHeight) * 100));
           const tPct = fraction * (100 - hPct);
@@ -694,8 +730,9 @@ export const MiniMap = () => {
       );
 
       // Filter for major chapters and destinations (level <= 2) so activeHeaderTitle tracks meaningful milestones
-      const majorMarkers = geometry.markerPositions.filter((m) => m.level <= 2);
-      const candidates = majorMarkers.length > 0 ? majorMarkers : geometry.markerPositions;
+      const markerPositions = geometryRef.current.markerPositions;
+      const majorMarkers = markerPositions.filter((m) => m.level <= 2);
+      const candidates = majorMarkers.length > 0 ? majorMarkers : markerPositions;
       const triggerY = currentScroll + winHeight * 0.3;
       let matchedTitle: string | null = null;
       for (let i = candidates.length - 1; i >= 0; i--) {
@@ -729,22 +766,35 @@ export const MiniMap = () => {
     };
 
     const handleScrollUnlocked = () => {
-      if (rafId !== null) cancelAnimationFrame(rafId);
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
       rafId = requestAnimationFrame(() => computeScrollState(false));
     };
 
     const handleNavigatedToSection = (e: Event) => {
-      if (rafId !== null) cancelAnimationFrame(rafId);
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
       const detail = (e as CustomEvent<{ targetY?: number }>).detail;
-      const { maxScroll, viewportHeight: winHeight } = getEffectiveScrollMetrics();
+      const { maxScroll, docHeight, viewportHeight: winHeight } = getEffectiveScrollMetrics();
       const currentScroll = typeof detail?.targetY === 'number' ? detail.targetY : window.scrollY;
       const fraction = maxScroll > 0 ? Math.min(1, Math.max(0, currentScroll / maxScroll)) : 0;
+
+      if (minimapModeRef.current === 'desktop-rail' && viewportIndicatorRef.current && docHeight > 0) {
+        const hPct = Math.min(100, Math.max(5, (winHeight / docHeight) * 100));
+        const tPct = fraction * (100 - hPct);
+        viewportIndicatorRef.current.style.transform = `translateY(${tPct}%) scaleY(${hPct / 100})`;
+      }
 
       setProgressFraction(fraction);
 
       // Locate major landmark/chapter title for the navigated section
-      const majorMarkers = geometry.markerPositions.filter((m) => m.level <= 2);
-      const candidates = majorMarkers.length > 0 ? majorMarkers : geometry.markerPositions;
+      const markerPositions = geometryRef.current.markerPositions;
+      const majorMarkers = markerPositions.filter((m) => m.level <= 2);
+      const candidates = majorMarkers.length > 0 ? majorMarkers : markerPositions;
       const triggerY = currentScroll + winHeight * 0.3;
       let matchedTitle: string | null = null;
       for (let i = candidates.length - 1; i >= 0; i--) {
@@ -783,7 +833,7 @@ export const MiniMap = () => {
       if (rafId !== null) cancelAnimationFrame(rafId);
       if (hideTimeoutRef.current) clearTimeout(hideTimeoutRef.current);
     };
-  }, [geometry.documentHeight, geometry.viewportHeight, geometry.markerPositions, minimapMode, tripCode]);
+  }, []);
 
   // Mobile Scrubber callbacks
   const handleMobileScrubStart = useCallback(() => {

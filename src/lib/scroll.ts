@@ -107,17 +107,6 @@ export const scrollToAndHighlight = (
     const y = Math.max(0, rect.top + currentScroll - actualOffset);
     const distance = Math.abs(currentScroll - y);
 
-    // If the element is already right at the target scroll position (e.g. within 12px),
-    // trigger highlight immediately without waiting for scroll events
-    if (distance <= 12) {
-      triggerHighlight(el);
-      return;
-    }
-
-    const startY = currentScroll;
-    const targetY = y;
-    const scrollDistance = targetY - startY;
-
     const notifyNavigation = (liveY: number) => {
       window.dispatchEvent(
         new CustomEvent('nomadic:navigated-to-section', {
@@ -125,6 +114,18 @@ export const scrollToAndHighlight = (
         })
       );
     };
+
+    // If the element is already right at the target scroll position (e.g. within 12px),
+    // trigger highlight immediately without waiting for scroll events
+    if (distance <= 12) {
+      notifyNavigation(currentScroll);
+      triggerHighlight(el);
+      return;
+    }
+
+    const startY = currentScroll;
+    const targetY = y;
+    const scrollDistance = targetY - startY;
 
     if (forceInstant) {
       window.scrollTo({ top: targetY, behavior: 'auto' });
