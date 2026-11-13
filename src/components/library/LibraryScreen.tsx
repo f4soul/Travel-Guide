@@ -103,6 +103,15 @@ export const LibraryScreen = () => {
   const [tripToUpdate, setTripToUpdate] = useState<string | null>(null);
   const [tripToEdit, setTripToEdit] = useState<string | null>(null);
   const [tripToSecure, setTripToSecure] = useState<LibraryTrip | null>(null);
+  const lastSecuredTripRef = useRef<LibraryTrip | null>(null);
+  const liveSecuredTrip = useMemo(() => {
+    if (!tripToSecure) return null;
+    return libraryTrips.find((t) => t.tripCode === tripToSecure.tripCode) || tripToSecure;
+  }, [tripToSecure, libraryTrips]);
+  if (liveSecuredTrip) {
+    lastSecuredTripRef.current = liveSecuredTrip;
+  }
+  const activeSecuredTrip = liveSecuredTrip || lastSecuredTripRef.current;
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterTab, setFilterTab] = useState<FilterType>('all');
@@ -1031,39 +1040,39 @@ export const LibraryScreen = () => {
         }}
       />
 
-      {tripToSecure && (
-        <TripSecurityModal
-          isOpen={!!tripToSecure}
-          tripCode={tripToSecure.tripCode}
-          tripMeta={tripToSecure.meta}
-          onClose={() => setTripToSecure(null)}
-          onCodeRotated={(newCode, newMeta, migratedInfo) => {
-            const oldCode = tripToSecure.tripCode;
+      <TripSecurityModal
+        isOpen={!!tripToSecure}
+        tripCode={activeSecuredTrip?.tripCode || ''}
+        tripMeta={activeSecuredTrip?.meta || {}}
+        onClose={() => setTripToSecure(null)}
+        onCodeRotated={(newCode, newMeta, migratedInfo) => {
+          const oldCode = activeSecuredTrip?.tripCode || '';
+          if (oldCode) {
             infoParsedRef.current.delete(oldCode);
-            infoParsedRef.current.add(newCode);
-            setTripToSecure((prev) =>
-              prev ? { ...prev, tripCode: newCode, meta: newMeta } : null
+          }
+          infoParsedRef.current.add(newCode);
+          setTripToSecure((prev) =>
+            prev ? { ...prev, tripCode: newCode, meta: newMeta } : null
+          );
+          setTripInfos((prev) => {
+            const resolvedInfo = migratedInfo ?? (oldCode ? prev[oldCode] : null) ?? getCachedTripInfo(newCode);
+            const next = Object.fromEntries(
+              Object.entries(prev).filter(([k]) => k !== oldCode)
             );
-            setTripInfos((prev) => {
-              const resolvedInfo = migratedInfo ?? prev[oldCode] ?? getCachedTripInfo(newCode);
-              const next = Object.fromEntries(
-                Object.entries(prev).filter(([k]) => k !== oldCode)
-              );
-              next[newCode] = resolvedInfo;
-              return next;
-            });
-            setOfflineReady((prev) => {
-              const wasOffline = prev[oldCode] ?? getCachedOfflineReady(newCode);
-              const next = Object.fromEntries(
-                Object.entries(prev).filter(([k]) => k !== oldCode)
-              );
-              next[newCode] = wasOffline;
-              return next;
-            });
-            setInfoEpoch((e) => e + 1);
-          }}
-        />
-      )}
+            next[newCode] = resolvedInfo;
+            return next;
+          });
+          setOfflineReady((prev) => {
+            const wasOffline = (oldCode ? prev[oldCode] : undefined) ?? getCachedOfflineReady(newCode);
+            const next = Object.fromEntries(
+              Object.entries(prev).filter(([k]) => k !== oldCode)
+            );
+            next[newCode] = wasOffline;
+            return next;
+          });
+          setInfoEpoch((e) => e + 1);
+        }}
+      />
     </div>
   );
 };

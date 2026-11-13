@@ -139,6 +139,9 @@ let hasServerSnapshot = false;
 // Набор кодов поездок, явно удалённых пользователем в текущей сессии,
 // чтобы фоновый self-healing в App.tsx не воскрешал удалённую поездку обратно в библиотеку.
 const deletedTripCodes = new Set<string>();
+// Оптимистичные патчи метаданных поездок на время записи в Firestore,
+// чтобы промежуточный onSnapshot со старыми данными не откатывал переключатели в UI.
+const pendingMetaPatches = new Map<string, Partial<TripMeta>>();
 
 export function isDeletedTripCode(tripCode: string | null | undefined): boolean {
   if (!tripCode) return false;
@@ -493,39 +496,70 @@ export const useLibraryStore = create<LibraryState>()(
     updateTripMeta: async (tripCode: string, updates: Partial<TripMeta>) => {
       const state = useAppStore.getState();
       const libraryCode = state.libraryCode;
-      
-      const infoRef = doc(db, 'trips', tripCode, 'meta', 'info');
-      await setDoc(infoRef, updates, { merge: true });
 
-      if (libraryCode) {
-        const libraryTripRef = doc(db, 'libraries', libraryCode, 'trips', tripCode);
-        const existing = await getDoc(libraryTripRef);
-        if (existing.exists()) {
-          const currentData = existing.data();
-          await setDoc(libraryTripRef, {
-            ...currentData,
-            meta: {
-              ...(currentData.meta || {}),
-              ...updates
-            }
-          }, { merge: true });
-        }
-      }
+      // Сохраняем предыдущее состояние для отката при ошибке сети
+      const prevTrip = get().libraryTrips.find((t) => t.tripCode === tripCode);
+      const prevMetaSnapshot = prevTrip ? { ...prevTrip.meta } : null;
+
+      // 1. Мгновенное оптимистичное обновление в ОЗУ и localStorage (0 мс задержки в UI)
+      const existingPatch = pendingMetaPatches.get(tripCode) || {};
+      const nextPatch: Partial<TripMeta> = { ...existingPatch, ...updates };
+      pendingMetaPatches.set(tripCode, nextPatch);
 
       set((s) => ({
-        libraryTrips: s.libraryTrips.map((t) => 
-          t.tripCode === tripCode 
+        libraryTrips: s.libraryTrips.map((t) =>
+          t.tripCode === tripCode
             ? { ...t, meta: { ...t.meta, ...updates } }
             : t
-        )
+        ),
       }));
+
+      try {
+        // 2. Атомарная запись в оба документа за 1 сетевой раундтрип без лишнего getDoc
+        const batch = writeBatch(db);
+        const infoRef = doc(db, 'trips', tripCode, 'meta', 'info');
+        batch.set(infoRef, updates, { merge: true });
+
+        if (libraryCode) {
+          const libraryTripRef = doc(db, 'libraries', libraryCode, 'trips', tripCode);
+          batch.set(
+            libraryTripRef,
+            {
+              tripCode,
+              meta: updates,
+            },
+            { merge: true }
+          );
+        }
+
+        await withFirestoreTimeout(batch.commit(), 7000);
+      } catch (err) {
+        // Откатываем оптимистичное состояние при ошибке записи
+        pendingMetaPatches.delete(tripCode);
+        if (prevMetaSnapshot) {
+          set((s) => ({
+            libraryTrips: s.libraryTrips.map((t) =>
+              t.tripCode === tripCode ? { ...t, meta: prevMetaSnapshot } : t
+            ),
+          }));
+        }
+        throw err;
+      } finally {
+        const currentPatch = pendingMetaPatches.get(tripCode);
+        if (currentPatch === nextPatch) {
+          pendingMetaPatches.delete(tripCode);
+        }
+      }
     },
 
     applyRemoteTripMetaUpdate: (tripCode: string, remoteMeta: TripMeta) => {
       set((s) => {
         const target = s.libraryTrips.find((t) => t.tripCode === tripCode);
         if (!target) return s;
-        const mergedMeta: TripMeta = { ...target.meta, ...remoteMeta };
+        const pendingPatch = pendingMetaPatches.get(tripCode);
+        const mergedMeta: TripMeta = pendingPatch
+          ? { ...target.meta, ...remoteMeta, ...pendingPatch }
+          : { ...target.meta, ...remoteMeta };
         const keys = Object.keys(mergedMeta) as Array<keyof TripMeta>;
         const hasDiff = keys.some((k) => JSON.stringify(target.meta[k]) !== JSON.stringify(mergedMeta[k]));
         if (!hasDiff) return s;
@@ -900,7 +934,10 @@ export const useLibraryStore = create<LibraryState>()(
         snapshot.forEach((doc) => {
           const safe = toSafeTrip(doc.data(), doc.id);
           if (safe && !deletedTripCodes.has(safe.tripCode)) {
-            trips.push(safe);
+            const pendingPatch = pendingMetaPatches.get(safe.tripCode);
+            trips.push(
+              pendingPatch ? { ...safe, meta: { ...safe.meta, ...pendingPatch } } : safe
+            );
           }
         });
         // Sort by addedAt descending

@@ -1,12 +1,15 @@
 import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { Shield, Lock, Unlock, KeyRound, Users, Trash2, RefreshCw, Copy, Check } from 'lucide-react';
-import { doc, collection, getDocs, deleteDoc } from 'firebase/firestore';
+import { doc, collection, getDocs, deleteDoc, onSnapshot } from 'firebase/firestore';
 import { db, auth } from '../../lib/firebase';
 import { Modal } from '../ui/Modal';
 import { AnimateHeight } from '../ui/AnimateHeight';
 import { TripMeta, useLibraryStore, isTripOwnerByMeta } from '../../store/useLibraryStore';
 import { useAppStore } from '../../store/useAppStore';
 import { showToast } from '../../lib/toast';
+import { vibrate } from '../../lib/haptics';
+import { statusFlip } from '../../lib/motionPresets';
 import { generateSecureCode, hashTripPin } from '../../lib/security';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { TravelerAvatar } from '../common/TravelerAvatar';
@@ -51,12 +54,30 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
   const [showRotateConfirm, setShowRotateConfirm] = useState(false);
   const [isRotating, setIsRotating] = useState(false);
 
-  const { updateTripMeta, rotateTripCode } = useLibraryStore();
+  const { updateTripMeta, applyRemoteTripMetaUpdate, rotateTripCode } = useLibraryStore();
 
   useEffect(() => {
     setIsLocked(!!tripMeta.isLocked);
     setHasPin(!!tripMeta.hasPin || !!tripMeta.pinHash);
   }, [tripCode, tripMeta.isLocked, tripMeta.hasPin, tripMeta.pinHash]);
+
+  // Live-синхронизация метаданных поездки (meta/info) пока открыто окно Безопасности
+  useEffect(() => {
+    if (!isOpen || !tripCode) return;
+    const infoRef = doc(db, 'trips', tripCode, 'meta', 'info');
+    const unsub = onSnapshot(
+      infoRef,
+      (snap) => {
+        if (!snap.exists() || snap.metadata.hasPendingWrites) return;
+        const remoteMeta = snap.data() as TripMeta;
+        applyRemoteTripMetaUpdate(tripCode, remoteMeta);
+      },
+      () => {
+        // ignore listener errors
+      }
+    );
+    return () => unsub();
+  }, [isOpen, tripCode, applyRemoteTripMetaUpdate]);
 
   const isAuthorCurrent = (author: AuthorDoc): boolean => {
     const myUids = new Set([currentUid, ...(linkedUids || [])].filter(Boolean));
@@ -176,11 +197,12 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
       showToast('Только создатель поездки может менять настройки доступа');
       return;
     }
+    vibrate(8);
     const nextLocked = !isLocked;
     setIsLocked(nextLocked);
+    showToast(nextLocked ? 'Поездка закрыта для новых участников' : 'Доступ к поездке открыт');
     try {
       await updateTripMeta(tripCode, { isLocked: nextLocked });
-      showToast(nextLocked ? 'Поездка закрыта для новых участников' : 'Доступ к поездке открыт');
     } catch {
       setIsLocked(!nextLocked);
       showToast('Ошибка сохранения настройки');
@@ -198,17 +220,19 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
       return;
     }
 
+    vibrate(8);
     setIsSaving(true);
     try {
       const pinHash = await hashTripPin(pinInput.trim(), tripCode);
+      setHasPin(true);
+      setPinInput('');
+      showToast('PIN-код успешно установлен');
       await updateTripMeta(tripCode, {
         hasPin: true,
         pinHash,
       });
-      setHasPin(true);
-      setPinInput('');
-      showToast('PIN-код успешно установлен');
     } catch {
+      setHasPin(false);
       showToast('Ошибка установки PIN-кода');
     } finally {
       setIsSaving(false);
@@ -217,16 +241,18 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
 
   const handleRemovePin = async () => {
     if (!isTripOwner) return;
+    vibrate(8);
     setIsSaving(true);
+    setHasPin(false);
+    setPinInput('');
+    showToast('PIN-код удален');
     try {
       await updateTripMeta(tripCode, {
         hasPin: false,
         pinHash: null,
       });
-      setHasPin(false);
-      setPinInput('');
-      showToast('PIN-код удален');
     } catch {
+      setHasPin(true);
       showToast('Ошибка удаления PIN-кода');
     } finally {
       setIsSaving(false);
@@ -318,23 +344,37 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
                   </span>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
-                  {isLocked ? (
-                    <span className="inline-flex items-center justify-center gap-1.5 h-6 px-2.5 rounded-full bg-amber-500/12 border border-amber-500/25 text-amber-600 dark:text-amber-400 text-xs font-semibold leading-none box-border select-none">
-                      <Lock className="w-3.5 h-3.5 shrink-0" />
-                      <span className="leading-none translate-y-[-0.5px]">Вход закрыт</span>
-                    </span>
-                  ) : hasPin ? (
-                    <span className="inline-flex items-center justify-center gap-1.5 h-6 px-2.5 rounded-full bg-emerald-500/12 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 text-xs font-semibold leading-none box-border select-none">
-                      <KeyRound className="w-3.5 h-3.5 shrink-0" />
-                      <span className="leading-none translate-y-[-0.5px]">По PIN-коду</span>
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center justify-center gap-1.5 h-6 px-2.5 rounded-full bg-[var(--surface-color)]/80 border border-[var(--border-color)] text-[var(--text-muted)] text-xs font-medium leading-none box-border select-none">
-                      <Unlock className="w-3.5 h-3.5 shrink-0" />
-                      <span className="leading-none translate-y-[-0.5px]">Открыта</span>
-                    </span>
-                  )}
+                <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0 overflow-hidden">
+                  <AnimatePresence mode="wait" initial={false}>
+                    {isLocked ? (
+                      <motion.span
+                        key="badge-locked"
+                        {...statusFlip}
+                        className="inline-flex items-center justify-center gap-1.5 h-6 px-2.5 rounded-full bg-amber-500/12 border border-amber-500/25 text-amber-600 dark:text-amber-400 text-xs font-semibold leading-none box-border select-none"
+                      >
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
+                        <span className="leading-none translate-y-[-0.5px]">Вход закрыт</span>
+                      </motion.span>
+                    ) : hasPin ? (
+                      <motion.span
+                        key="badge-pin"
+                        {...statusFlip}
+                        className="inline-flex items-center justify-center gap-1.5 h-6 px-2.5 rounded-full bg-emerald-500/12 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 text-xs font-semibold leading-none box-border select-none"
+                      >
+                        <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                        <span className="leading-none translate-y-[-0.5px]">По PIN-коду</span>
+                      </motion.span>
+                    ) : (
+                      <motion.span
+                        key="badge-open"
+                        {...statusFlip}
+                        className="inline-flex items-center justify-center gap-1.5 h-6 px-2.5 rounded-full bg-[var(--surface-color)]/80 border border-[var(--border-color)] text-[var(--text-muted)] text-xs font-medium leading-none box-border select-none"
+                      >
+                        <Unlock className="w-3.5 h-3.5 shrink-0" />
+                        <span className="leading-none translate-y-[-0.5px]">Открыта</span>
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
                 </div>
               </div>
 
@@ -374,11 +414,14 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
                 </span>
 
                 <div className="bg-[var(--bg-color)]/60 border border-[var(--border-color)] rounded-2xl divide-y divide-[var(--border-color)] overflow-hidden">
-                  {/* Row 1: Lock Toggle */}
-                  <div className="p-3.5 flex items-center justify-between gap-3.5">
+                  {/* Row 1: Lock Toggle (Full-row touch area for effortless mobile toggling) */}
+                  <div
+                    onClick={() => void handleToggleLock()}
+                    className="p-3.5 flex items-center justify-between gap-3.5 cursor-pointer select-none hover:bg-[var(--highlight-bg)]/35 active:bg-[var(--highlight-bg)]/60 transition-colors"
+                  >
                     <div className="flex items-center gap-3 min-w-0">
                       <div
-                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border transition-colors ${
                           isLocked
                             ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
                             : 'bg-[var(--highlight-bg)] text-[var(--text-muted)] border-[var(--border-color)]'
@@ -402,7 +445,10 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
                       type="button"
                       role="switch"
                       aria-checked={isLocked}
-                      onClick={handleToggleLock}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleToggleLock();
+                      }}
                       className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer border-none shrink-0 ${
                         isLocked ? 'bg-[var(--accent-color)]' : 'bg-[var(--border-color)]'
                       }`}
@@ -421,7 +467,7 @@ export const TripSecurityModal: React.FC<TripSecurityModalProps> = ({
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
                         <div
-                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border transition-colors ${
                             hasPin
                               ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
                               : 'bg-[var(--highlight-bg)] text-[var(--text-muted)] border-[var(--border-color)]'

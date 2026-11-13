@@ -44,6 +44,8 @@ import {
 import { AnimatePresence, motion } from 'framer-motion';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
+import parse, { domToReact, Element, type HTMLReactParserOptions } from 'html-react-parser';
+import { ScrollableTable } from '../guide/ScrollableTable';
 import { useAppStore } from '../../store/useAppStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { Modal } from '../ui/Modal';
@@ -1691,15 +1693,16 @@ export const GuideEditorModal: React.FC<GuideEditorModalProps> = ({
     onClose,
   ]);
 
-  // Keyboard shortcuts inside editor (Esc to close Insert menu, Ctrl/Cmd + S to save, Ctrl/Cmd + F to search)
+  // Keyboard shortcuts inside editor (Esc to close Insert / Add Day menu, Ctrl/Cmd + S to save, Ctrl/Cmd + F to search)
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isInsertMenuOpen) {
+      if (e.key === 'Escape' && (isInsertMenuOpen || isAddDayPopoverOpen)) {
         e.preventDefault();
         e.stopPropagation();
         vibrate(6);
         setIsInsertMenuOpen(false);
+        setIsAddDayPopoverOpen(false);
         requestAnimationFrame(() => {
           textareaRef.current?.focus({ preventScroll: true });
         });
@@ -1722,7 +1725,7 @@ export const GuideEditorModal: React.FC<GuideEditorModalProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [isOpen, isInsertMenuOpen, handleSave, viewMode, handleViewModeChange]);
+  }, [isOpen, isInsertMenuOpen, isAddDayPopoverOpen, handleSave, viewMode, handleViewModeChange]);
 
   const handleResetChanges = () => {
     if (!hasUnsavedChanges) return;
@@ -1732,15 +1735,28 @@ export const GuideEditorModal: React.FC<GuideEditorModalProps> = ({
     showToast('Несохранённые изменения сброшены');
   };
 
-  // Rendered HTML preview with inline SVG flag badges (computed when in preview mode OR expanded desktop Split-View)
-  const renderedPreviewHtml = useMemo(() => {
-    if (viewMode !== 'preview' && !isExpanded) return '';
+  // Rendered React preview nodes with inline SVG flag badges and interactive ScrollableTable
+  const renderedPreviewNodes = useMemo(() => {
+    if (viewMode !== 'preview' && !isExpanded) return null;
     try {
       const rawHtml = marked.parse(editorText || '*Раздел пока пуст*', { async: false }) as string;
       const sanitizedHtml = DOMPurify.sanitize(rawHtml);
-      return formatFlagsInHtml(sanitizedHtml);
+      const withFlags = formatFlagsInHtml(sanitizedHtml);
+      const parserOptions: HTMLReactParserOptions = {
+        replace: (domNode) => {
+          if (domNode instanceof Element && domNode.name === 'table') {
+            return (
+              <ScrollableTable>
+                {domToReact(domNode.children as Parameters<typeof domToReact>[0], parserOptions)}
+              </ScrollableTable>
+            );
+          }
+          return undefined;
+        },
+      };
+      return parse(withFlags, parserOptions);
     } catch {
-      return '<p>Ошибка предпросмотра разметки</p>';
+      return <p>Ошибка предпросмотра разметки</p>;
     }
   }, [editorText, viewMode, isExpanded]);
 
@@ -2127,21 +2143,33 @@ export const GuideEditorModal: React.FC<GuideEditorModalProps> = ({
                       <span>День</span>
                     </button>
 
+                    {/* sm+ (≥640px): Anchored Desktop/Tablet Popover */}
                     <AnimatePresence>
                       {isAddDayPopoverOpen && (
                         <motion.form
                           {...popoverTop}
                           onSubmit={handleInsertNewDay}
-                          className="absolute left-0 sm:left-auto sm:right-0 top-[calc(100%+0.5rem)] z-50 w-72 sm:w-80 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] shadow-2xl p-4 flex flex-col gap-3"
+                          className="hidden sm:flex absolute right-0 top-[calc(100%+0.5rem)] z-50 w-80 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] shadow-2xl p-4 flex-col gap-3 isolate antialiased"
                         >
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between gap-2">
                             <span className="text-xs font-bold uppercase tracking-wider text-[var(--accent-color)] flex items-center gap-1.5">
-                              <Sparkles className="w-3.5 h-3.5" />
-                              Новый день маршрута
+                              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                              <span>Новый день маршрута</span>
                             </span>
-                            <span className="text-[11px] font-mono text-[var(--text-muted)]">
-                              Шаблон H2
-                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-[var(--highlight-bg)] text-[var(--text-muted)]">
+                                Шаблон H2
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setIsAddDayPopoverOpen(false)}
+                                className="w-6 h-6 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-color)] hover:bg-[var(--highlight-bg)] transition-colors cursor-pointer"
+                                title="Закрыть (Esc)"
+                                aria-label="Закрыть форму нового дня"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
 
                           <div className="grid grid-cols-2 gap-2">
@@ -2149,16 +2177,47 @@ export const GuideEditorModal: React.FC<GuideEditorModalProps> = ({
                               <label className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1">
                                 Номер дня
                               </label>
-                              <input
-                                type="number"
-                                min={1}
-                                max={99}
-                                value={newDayNumber}
-                                onChange={(e) =>
-                                  setNewDayNumber(Math.max(1, Number(e.target.value) || 1))
-                                }
-                                className="w-full h-[42px] px-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-color)] text-sm font-semibold text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)]"
-                              />
+                              <div className="w-full h-[42px] p-1 rounded-xl border border-[var(--border-color)] bg-[var(--bg-color)] focus-within:border-[var(--accent-color)] transition-colors flex items-center justify-between gap-1 box-border">
+                                <button
+                                  type="button"
+                                  disabled={newDayNumber <= 1}
+                                  onClick={() => {
+                                    vibrate(6);
+                                    setNewDayNumber((n) => Math.max(1, n - 1));
+                                  }}
+                                  aria-label="Уменьшить номер дня"
+                                  className="w-8 h-8 rounded-lg border border-[var(--border-color)]/70 bg-[var(--surface-color)] text-[var(--text-muted)] hover:text-[var(--text-color)] hover:bg-[var(--highlight-bg)] active:scale-95 disabled:opacity-35 disabled:pointer-events-none transition-all flex items-center justify-center shrink-0 cursor-pointer"
+                                >
+                                  <Minus className="w-3.5 h-3.5" />
+                                </button>
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  pattern="[0-9]*"
+                                  maxLength={2}
+                                  value={newDayNumber}
+                                  onFocus={(e) => e.target.select()}
+                                  onChange={(e) => {
+                                    const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
+                                    if (digits) {
+                                      setNewDayNumber(Math.min(99, Math.max(1, parseInt(digits, 10))));
+                                    }
+                                  }}
+                                  className="min-w-0 flex-1 h-full bg-transparent text-center font-mono text-sm font-bold text-[var(--text-color)] focus:outline-none tabular-nums"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={newDayNumber >= 99}
+                                  onClick={() => {
+                                    vibrate(6);
+                                    setNewDayNumber((n) => Math.min(99, n + 1));
+                                  }}
+                                  aria-label="Увеличить номер дня"
+                                  className="w-8 h-8 rounded-lg border border-[var(--border-color)]/70 bg-[var(--surface-color)] text-[var(--text-muted)] hover:text-[var(--text-color)] hover:bg-[var(--highlight-bg)] active:scale-95 disabled:opacity-35 disabled:pointer-events-none transition-all flex items-center justify-center shrink-0 cursor-pointer"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
                             </div>
                             <div>
                               <label className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1">
@@ -2209,6 +2268,146 @@ export const GuideEditorModal: React.FC<GuideEditorModalProps> = ({
                             <span>Вставить День {newDayNumber}</span>
                           </button>
                         </motion.form>
+                      )}
+                    </AnimatePresence>
+
+                    {/* <640px: Grounded Mobile Bottom Sheet (no forced autoFocus viewport jump!) */}
+                    <AnimatePresence>
+                      {isAddDayPopoverOpen && (
+                        <div className="sm:hidden fixed inset-0 z-[70] flex flex-col justify-end">
+                          <motion.div
+                            {...backdropFade}
+                            onClick={() => {
+                              vibrate(6);
+                              setIsAddDayPopoverOpen(false);
+                            }}
+                            className="fixed inset-0 bg-black/45 backdrop-blur-[1px]"
+                          />
+                          <motion.form
+                            {...modalPanel}
+                            onSubmit={handleInsertNewDay}
+                            className="relative z-10 w-full rounded-t-[1.5rem] bg-[var(--surface-color)] border-t border-[var(--border-color)] p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-2xl flex flex-col gap-3 isolate antialiased"
+                          >
+                            <div className="w-9 h-1 rounded-full bg-[var(--border-color)] mx-auto -mt-1 mb-0.5" />
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold uppercase tracking-wider text-[var(--accent-color)] flex items-center gap-1.5">
+                                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                                <span>Новый день маршрута</span>
+                              </span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-[var(--highlight-bg)] text-[var(--text-muted)]">
+                                  Шаблон H2
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    vibrate(6);
+                                    setIsAddDayPopoverOpen(false);
+                                  }}
+                                  aria-label="Закрыть шторку добавления дня"
+                                  className="w-7 h-7 rounded-lg bg-[var(--highlight-bg)] text-[var(--text-muted)] hover:text-[var(--text-color)] flex items-center justify-center transition-colors cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2.5">
+                              <div>
+                                <label className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1">
+                                  Номер дня
+                                </label>
+                                <div className="w-full h-[42px] p-1 rounded-xl border border-[var(--border-color)] bg-[var(--bg-color)] focus-within:border-[var(--accent-color)] transition-colors flex items-center justify-between gap-1 box-border">
+                                  <button
+                                    type="button"
+                                    disabled={newDayNumber <= 1}
+                                    onClick={() => {
+                                      vibrate(6);
+                                      setNewDayNumber((n) => Math.max(1, n - 1));
+                                    }}
+                                    aria-label="Уменьшить номер дня"
+                                    className="w-8 h-8 rounded-lg border border-[var(--border-color)]/70 bg-[var(--surface-color)] text-[var(--text-muted)] hover:text-[var(--text-color)] hover:bg-[var(--highlight-bg)] active:scale-95 disabled:opacity-35 disabled:pointer-events-none transition-all flex items-center justify-center shrink-0 cursor-pointer"
+                                  >
+                                    <Minus className="w-3.5 h-3.5" />
+                                  </button>
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    pattern="[0-9]*"
+                                    maxLength={2}
+                                    value={newDayNumber}
+                                    onFocus={(e) => e.target.select()}
+                                    onChange={(e) => {
+                                      const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
+                                      if (digits) {
+                                        setNewDayNumber(Math.min(99, Math.max(1, parseInt(digits, 10))));
+                                      }
+                                    }}
+                                    className="min-w-0 flex-1 h-full bg-transparent text-center font-mono text-sm font-bold text-[var(--text-color)] focus:outline-none tabular-nums"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={newDayNumber >= 99}
+                                    onClick={() => {
+                                      vibrate(6);
+                                      setNewDayNumber((n) => Math.min(99, n + 1));
+                                    }}
+                                    aria-label="Увеличить номер дня"
+                                    className="w-8 h-8 rounded-lg border border-[var(--border-color)]/70 bg-[var(--surface-color)] text-[var(--text-muted)] hover:text-[var(--text-color)] hover:bg-[var(--highlight-bg)] active:scale-95 disabled:opacity-35 disabled:pointer-events-none transition-all flex items-center justify-center shrink-0 cursor-pointer"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1">
+                                  Дата (опц.)
+                                </label>
+                                <input
+                                  type="text"
+                                  placeholder="15 мая, пт"
+                                  value={newDayDateLabel}
+                                  onChange={(e) => setNewDayDateLabel(e.target.value)}
+                                  className="w-full h-[42px] px-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-color)] text-sm text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)]"
+                                />
+                              </div>
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1">
+                                Заголовок / тема дня
+                              </label>
+                              <input
+                                type="text"
+                                placeholder="Старый город и смотровая"
+                                value={newDayTitle}
+                                onChange={(e) => setNewDayTitle(e.target.value)}
+                                className="w-full h-[42px] px-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-color)] text-sm text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)]"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1">
+                                Город / База (опц.)
+                              </label>
+                              <input
+                                type="text"
+                                placeholder="Например: Чэнду"
+                                value={newDayCity}
+                                onChange={(e) => setNewDayCity(e.target.value)}
+                                className="w-full h-[42px] px-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-color)] text-sm text-[var(--text-color)] focus:outline-none focus:border-[var(--accent-color)]"
+                              />
+                            </div>
+
+                            <button
+                              type="submit"
+                              className="h-[42px] w-full rounded-xl bg-[var(--accent-color)] text-white text-sm font-semibold hover:opacity-95 transition-opacity flex items-center justify-center gap-1.5 cursor-pointer mt-0.5"
+                            >
+                              <Plus className="w-4 h-4" />
+                              <span>Вставить День {newDayNumber}</span>
+                            </button>
+                          </motion.form>
+                        </div>
                       )}
                     </AnimatePresence>
                   </div>
@@ -2838,16 +3037,17 @@ export const GuideEditorModal: React.FC<GuideEditorModalProps> = ({
                     splitPreviewRef.current = el;
                   }}
                   onScroll={handlePreviewScroll}
-                  className="relative z-10 w-full flex-1 min-h-0 px-4 sm:px-5 py-4 overflow-y-auto overscroll-contain markdown-body text-sm leading-relaxed"
-                  dangerouslySetInnerHTML={{ __html: renderedPreviewHtml }}
-                />
+                  className="relative z-10 w-full flex-1 min-h-0 px-4 sm:px-5 py-4 overflow-y-auto overflow-x-hidden overscroll-contain markdown-body text-sm leading-relaxed break-words"
+                >
+                  {renderedPreviewNodes}
+                </div>
               </div>
             </div>
           )}
 
-          {/* Compact Unwrapped Status Line (no box, no border, no background, zero extra padding) */}
-          <div className="mt-1.5 px-0.5 flex items-center justify-between gap-2 text-[11px] leading-none text-[var(--text-muted)] shrink-0 select-none overflow-hidden">
-            <span className="font-mono tabular-nums shrink-0">
+          {/* Compact Unwrapped Status Line (locked h-[18px] so switching between 14px Check icon and 6px dot never shifts the editor border) */}
+          <div className="mt-1.5 px-0.5 h-[18px] flex items-center justify-between gap-2 text-[11px] leading-none text-[var(--text-muted)] shrink-0 select-none overflow-hidden box-border">
+            <span className="font-mono tabular-nums leading-none shrink-0">
               {lineCount} стр. · {wordCount} сл.
             </span>
 
@@ -2856,19 +3056,19 @@ export const GuideEditorModal: React.FC<GuideEditorModalProps> = ({
                 <motion.span
                   key="status-unsaved"
                   {...statusFlip}
-                  className="inline-flex items-center gap-1.5 text-amber-500 font-semibold min-w-0"
+                  className="h-[18px] inline-flex items-center gap-1.5 text-amber-500 font-semibold leading-none min-w-0"
                 >
                   <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse shrink-0" />
-                  <span className="truncate">Есть несохранённые правки</span>
+                  <span className="truncate leading-none">Есть несохранённые правки</span>
                 </motion.span>
               ) : (
                 <motion.span
                   key="status-synced"
                   {...statusFlip}
-                  className="inline-flex items-center gap-1 text-emerald-500 font-semibold shrink-0"
+                  className="h-[18px] inline-flex items-center gap-1 text-emerald-500 font-semibold leading-none shrink-0"
                 >
                   <Check className="w-3.5 h-3.5 shrink-0" />
-                  <span>Синхронизировано</span>
+                  <span className="leading-none">Синхронизировано</span>
                 </motion.span>
               )}
             </AnimatePresence>

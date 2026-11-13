@@ -83,17 +83,6 @@ export const segmentedSpring: Transition = {
   mass: 0.8,
 };
 
-export const sheetExpandOverlay: MotionPreset = {
-  initial: { opacity: 0, y: 28 },
-  animate: { opacity: 1, y: 0 },
-  exit: {
-    opacity: 0,
-    y: 20,
-    transition: { duration: 0.18, ease: 'easeInOut' },
-  },
-  transition: modalSpring,
-};
-
 export const cardItem: MotionPreset = {
   initial: { opacity: 0, y: 20 },
   animate: { opacity: 1, y: 0 },
@@ -180,17 +169,6 @@ export const headerBadgeToast: MotionPreset = {
     transition: { duration: 0.13, ease: 'easeOut' },
   },
   transition: { type: 'spring', stiffness: 500, damping: 30, mass: 0.7 },
-};
-
-export const mobileActionTray: MotionPreset = {
-  initial: { opacity: 0, y: 8 },
-  animate: { opacity: 1, y: 0 },
-  exit: {
-    opacity: 0,
-    y: 4,
-    transition: { duration: 0.14, ease: 'easeIn' },
-  },
-  transition: { duration: 0.16, ease: [0.16, 1, 0.3, 1] },
 };
 
 export const tabCrossfade: MotionPreset = {
