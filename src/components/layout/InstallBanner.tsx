@@ -50,7 +50,7 @@ export const InstallBanner = () => {
           // pointer-events-auto, transform-gpu, spring physics appearance & fast asymmetrical exit
           <motion.div
             {...popoverBottom}
-            className="pointer-events-auto transform-gpu will-change-[transform,opacity] bg-[var(--surface-color)]/95 backdrop-blur-md border border-[var(--border-color)] p-4 rounded-2xl shadow-xl flex flex-col gap-3 relative"
+            className="pointer-events-auto isolate antialiased bg-[var(--surface-color)]/95 backdrop-blur-md border border-[var(--border-color)] p-4 rounded-2xl shadow-xl flex flex-col gap-3 relative"
           >
             <button 
               onClick={handleDismiss}

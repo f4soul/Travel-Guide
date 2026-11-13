@@ -3,8 +3,8 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
-  --font-serif: 'Literata', -apple-system, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", ui-serif, Georgia, Cambria, "Times New Roman", Times, serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --font-sans: 'Inter', "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Segoe UI Symbol";
+  --font-serif: 'Literata', "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", -apple-system, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", ui-serif, Georgia, Cambria, "Times New Roman", Times, serif, "Segoe UI Symbol";
 }
 
 @layer base {
@@ -13,6 +13,7 @@
     --text-color: #2c2520;
     --text-muted: #75685f;
     --surface-color: #ffffff;
+    --card-bg: var(--surface-color);
     --border-color: #ebe4d8;
     --border-hover: color-mix(in srgb, var(--accent-color) 45%, var(--border-color));
     --accent-color-light: #c1440e;
@@ -29,8 +30,8 @@
     --bottom-nav-height: 80px;
     --sidebar-width: 108px;
     --side-panel-width: 360px;
-    --font-main: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
-    --font-serif: 'Literata', -apple-system, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", ui-serif, Georgia, Cambria, "Times New Roman", Times, serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+    --font-main: 'Inter', "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Segoe UI Symbol";
+    --font-serif: 'Literata', "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", -apple-system, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", ui-serif, Georgia, Cambria, "Times New Roman", Times, serif, "Segoe UI Symbol";
     --reading-font-size: 17px;
     --easing-standard: cubic-bezier(0.32, 0.72, 0, 1);
   }
@@ -40,6 +41,7 @@
     --text-color: #ece8e3;
     --text-muted: #968c85;
     --surface-color: #211c19;
+    --card-bg: var(--surface-color);
     --border-color: #38302b;
     --border-hover: color-mix(in srgb, var(--accent-color) 45%, var(--border-color));
     --accent-color: var(--accent-color-dark);
@@ -62,6 +64,8 @@
     background-color: var(--bg-color);
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   body {
@@ -77,25 +81,13 @@
     overflow-x: hidden;
     width: 100%;
     position: relative;
-    /* На стандартных 1x экранах в светлой теме сохраняем субпиксельное сглаживание (ClearType) для максимальной резкости */
-    -webkit-font-smoothing: subpixel-antialiased;
-    -moz-osx-font-smoothing: auto;
-    text-rendering: optimizeLegibility;
-    transition: background-color 200ms var(--easing-standard), color 200ms var(--easing-standard);
-  }
-
-  /* В тёмной теме и на экранах высокой плотности (Retina / HiDPI >= 2x) включаем grayscale-антиалиасинг против ореолов */
-  [data-theme="dark"] body,
-  .dark body {
+    /* Единое grayscale-сглаживание на всех экранах и в обеих темах:
+       предотвращает «плавление» и скачок хинтинга (subpixel <-> grayscale)
+       при открытии поверх текста GPU-слоёв (модалок, выпадающих меню, шторки) */
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-  }
-
-  @media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi) {
-    body {
-      -webkit-font-smoothing: antialiased;
-      -moz-osx-font-smoothing: grayscale;
-    }
+    text-rendering: optimizeLegibility;
+    transition: background-color 200ms var(--easing-standard), color 200ms var(--easing-standard);
   }
 
   .font-serif {
@@ -109,6 +101,9 @@
   input, button, textarea, select {
     font-family: var(--font-main);
     font-optical-sizing: auto;
+    font-synthesis: none;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   ::-webkit-scrollbar {
@@ -415,6 +410,75 @@
   .markdown-body details {
     margin-top: 1.15em;
     margin-bottom: 1.4em;
+  }
+  .markdown-body details {
+    border: 1px solid var(--border-color);
+    background: color-mix(in srgb, var(--highlight-bg) 35%, var(--surface-color));
+    border-radius: 0.875rem;
+    padding: 0.65rem 0.95rem;
+    transition: border-color 150ms ease;
+  }
+  .markdown-body details[open] {
+    border-color: color-mix(in srgb, var(--accent-color) 35%, var(--border-color));
+  }
+  .markdown-body details > summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--text-color);
+    user-select: none;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    line-height: 1.4;
+  }
+  .markdown-body details > summary::-webkit-details-marker {
+    display: none;
+  }
+  .markdown-body details > summary::before {
+    content: '▸';
+    color: var(--accent-color);
+    font-size: 0.95em;
+    transition: transform 160ms ease;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+  .markdown-body details[open] > summary::before {
+    transform: rotate(90deg);
+  }
+  .markdown-body details[open] > summary {
+    margin-bottom: 0.6rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--border-color);
+  }
+  .markdown-body details > :last-child {
+    margin-bottom: 0;
+  }
+  .markdown-body .inline-country-flag {
+    display: inline-block !important;
+    width: 1.05em !important;
+    height: 0.7em !important;
+    margin: 0 0.28em 0 0 !important;
+    vertical-align: -0.04em !important;
+    border-radius: 3px !important;
+    box-shadow: 0 0 0 1px rgba(128, 128, 128, 0.22);
+    flex-shrink: 0;
+  }
+  .markdown-body .inline-country-code-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.08em 0.36em;
+    margin: 0 0.28em 0 0;
+    font-family: var(--font-main);
+    font-size: 0.55em;
+    font-weight: 700;
+    line-height: 1.2;
+    vertical-align: 0.18em;
+    border-radius: 5px;
+    background: var(--highlight-bg);
+    color: var(--accent-color);
+    border: 1px solid color-mix(in srgb, var(--accent-color) 30%, var(--border-color));
   }
 
   /* Header Actions (Lightweight Bookmark/Note buttons inside content aligned with first line) */
@@ -853,7 +917,7 @@
 
     .minimap {
       /* Хит-зона шире визуала: сам трек/риски остаются 12px у правого края */
-      width: 20px;
+      width: 28px;
       bottom: 76px;
       opacity: 0.6;
       background: transparent;
@@ -864,7 +928,7 @@
       opacity: 0.6;
     }
     .minimap:hover, .minimap.active {
-      width: 20px;
+      width: 28px;
       opacity: 1;
       background: transparent;
       box-shadow: none;
@@ -917,6 +981,9 @@
   @media (pointer: coarse) {
     :root {
       --side-panel-width: 360px !important;
+    }
+    .minimap-marker {
+      pointer-events: none !important;
     }
   }
 

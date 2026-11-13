@@ -107,7 +107,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
                 role="dialog"
                 aria-modal="true"
                 {...modalPanel}
-                className="w-full max-w-sm pointer-events-auto bg-[var(--surface-color)] rounded-t-[2rem] sm:rounded-[2rem] shadow-[0_24px_60px_rgba(0,0,0,0.16)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.75)] border-t sm:border border-[var(--border-color)] flex flex-col px-5 pt-5 pb-[calc(env(safe-area-inset-bottom,0px)+1.25rem)] sm:p-6 isolate transform-gpu will-change-[transform,opacity] antialiased [backface-visibility:hidden]"
+                className="w-full max-w-sm pointer-events-auto bg-[var(--surface-color)] rounded-t-[2rem] sm:rounded-[2rem] shadow-[0_24px_60px_rgba(0,0,0,0.16)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.75)] border-t sm:border border-[var(--border-color)] flex flex-col px-5 pt-5 pb-[calc(env(safe-area-inset-bottom,0px)+1.25rem)] sm:p-6 isolate antialiased"
               >
                 {/* Индикатор-ручка для мобильной нижней шторки */}
                 <div className="w-10 h-1 bg-[var(--border-color)] rounded-full mx-auto mb-3.5 sm:hidden shrink-0" />

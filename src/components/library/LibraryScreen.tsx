@@ -1,6 +1,6 @@
 import { useEffect, useState, useMemo, useCallback, useRef, type CSSProperties } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { fabPop, cardItem } from '../../lib/motionPresets';
+import { fabPop, cardItem, inputClearBtn, selectList } from '../../lib/motionPresets';
 import { useLibraryStore, LibraryTrip } from '../../store/useLibraryStore';
 import { useAppStore } from '../../store/useAppStore';
 import { useUiStore } from '../../store/useUiStore';
@@ -194,6 +194,9 @@ export const LibraryScreen = () => {
   // Фиксируем код активной поездки на время жизни экрана Библиотеки,
   // чтобы при клике на другую карточку список не пересортировывался прямо во время анимации закрытия
   const sortAnchorTripCodeRef = useRef(tripCode);
+  if (showLibrary) {
+    sortAnchorTripCodeRef.current = tripCode;
+  }
 
   const sortedTrips = useMemo(() => {
     const anchorCode = sortAnchorTripCodeRef.current;
@@ -362,7 +365,6 @@ export const LibraryScreen = () => {
     if (code !== tripCode) {
       resetScrollLockPosition();
       setTripCode(code);
-      window.scrollTo({ top: 0, behavior: 'instant' });
     }
     setShowLibrary(false);
   }, [tripCode, setTripCode, setShowLibrary]);
@@ -371,7 +373,6 @@ export const LibraryScreen = () => {
     if (code !== tripCode) {
       resetScrollLockPosition();
       setTripCode(code);
-      window.scrollTo({ top: 0, behavior: 'instant' });
     }
     setShowLibrary(false);
     setActivePanel('notes');
@@ -454,7 +455,10 @@ export const LibraryScreen = () => {
   ], [counts]);
 
   const renderCard = (trip: LibraryTrip) => {
-    const isCurrent = trip.tripCode === tripCode;
+    // Пока экран Библиотеки закрывается (!showLibrary), замораживаем статус «Сейчас открыта»
+    // за исходной поездкой (sortAnchorTripCodeRef), чтобы кликнутая карточка не меняла бейдж и высоту на лету
+    const activeCodeForCard = showLibrary ? tripCode : sortAnchorTripCodeRef.current;
+    const isCurrent = trip.tripCode === activeCodeForCard;
     const isMenuOpen = openMenuId === trip.tripCode;
 
     return (
@@ -542,7 +546,7 @@ export const LibraryScreen = () => {
             <button
               type="button"
               onClick={() => setShowLibrary(false)}
-              className="w-9 h-9 rounded-xl border border-[var(--border-color)] bg-[var(--surface-color)] hover:bg-[var(--highlight-bg)] text-[var(--text-color)] flex items-center justify-center transition-colors cursor-pointer shrink-0 shadow-2xs active:scale-95 box-border"
+              className="w-9 h-9 rounded-full border border-[var(--border-color)] bg-[var(--surface-color)] hover:bg-[var(--highlight-bg)] hover:border-[var(--border-hover)] text-[var(--text-color)] flex items-center justify-center transition-colors cursor-pointer shrink-0 shadow-2xs active:scale-95 box-border"
               title="Назад к путеводителю"
               aria-label="Назад к путеводителю"
             >
@@ -710,7 +714,7 @@ export const LibraryScreen = () => {
       {libraryTrips.length > 0 && (
         <div className="bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl p-2 md:p-2.5 mb-6 shadow-2xs flex flex-col md:flex-row md:items-center gap-2 md:gap-3">
           {/* Этаж 1 (мобильные) / Левая часть (десктоп): Поле поиска */}
-          <div className="relative flex-1">
+          <div className="relative flex-1 overflow-hidden rounded-xl">
             <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[var(--text-muted)]">
               <Search className="w-4 h-4" />
             </div>
@@ -725,17 +729,21 @@ export const LibraryScreen = () => {
               }
               className="w-full h-[42px] pl-9 pr-8 rounded-xl text-xs sm:text-sm bg-[var(--highlight-bg)]/40 hover:bg-[var(--highlight-bg)]/60 focus:bg-[var(--surface-color)] border border-transparent focus:border-[var(--accent-color)]/40 text-[var(--text-color)] placeholder-[var(--text-muted)] focus:outline-none transition-all box-border"
             />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-[var(--text-muted)] hover:text-[var(--text-color)] cursor-pointer"
-                title="Очистить поиск"
-                aria-label="Очистить поиск"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
+            <AnimatePresence initial={false}>
+              {searchQuery && (
+                <motion.button
+                  key="clear-library-search"
+                  {...inputClearBtn}
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-[var(--text-muted)] hover:text-[var(--text-color)] cursor-pointer bg-transparent border-none"
+                  title="Очистить поиск"
+                  aria-label="Очистить поиск"
+                >
+                  <X className="w-4 h-4" />
+                </motion.button>
+              )}
+            </AnimatePresence>
           </div>
 
           {/* Этаж 2 (мобильные) / Правая часть (десктоп): Пилюли Все / Активные / Прошедшие */}
@@ -751,6 +759,32 @@ export const LibraryScreen = () => {
           </div>
         </div>
       )}
+
+      {/* Направленная тост-строка результатов поиска и быстрого сброса фильтра (выезжает сверху вниз из-под строки поиска) */}
+      <AnimatePresence initial={false}>
+        {libraryTrips.length > 0 && searchQuery.trim().length > 0 && filteredTrips.length > 0 && (
+          <motion.div
+            key="library-search-status-bar"
+            {...selectList}
+            className="flex items-center justify-between gap-2 px-1 -mt-3 mb-4 text-xs text-[var(--text-muted)]"
+          >
+            <span>
+              Найдено поездок: <strong className="font-semibold text-[var(--text-color)] tabular-nums">{filteredTrips.length}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                if (filterTab !== 'all') setFilterTab('all');
+              }}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-color)] hover:underline cursor-pointer bg-transparent border-none p-0"
+            >
+              <span>Сбросить поиск</span>
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Состояние загрузки: анатомические скелетоны + подсказка при медленной сети */}
       {showSkeletons ? (

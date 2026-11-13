@@ -18,7 +18,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { panelSectionFade } from '../../lib/motionPresets';
+import { inlineActionRight, inputClearBtn, panelSectionFade } from '../../lib/motionPresets';
 import { SegmentedTabs } from '../ui/SegmentedTabs';
 import { useUiStore, PanelType } from '../../store/useUiStore';
 import { useDataStore } from '../../store/useDataStore';
@@ -565,10 +565,10 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
                   <motion.div
                     key="toc-unified-header"
                     {...panelSectionFade}
-                    className="flex items-center gap-2 w-full min-w-0"
+                    className="flex items-center w-full min-w-0"
                   >
-                    <div className="relative flex-1 min-w-0">
-                      <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none opacity-75" />
+                    <div className="relative flex-1 min-w-0 overflow-hidden rounded-xl">
+                      <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 inset-y-0 my-auto pointer-events-none opacity-75" />
                       <input
                         type="search"
                         enterKeyHint="search"
@@ -580,36 +580,50 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
                         placeholder="Оглавление: главы и места…"
                         className="w-full h-9 pl-9 pr-8 bg-[var(--surface-color)] border border-[var(--border-color)] focus:border-[var(--accent-color)] rounded-xl text-[13px] text-[var(--text-color)] placeholder:text-[var(--text-muted)] focus:outline-none transition-colors"
                       />
-                      {tocFilterQuery && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            vibrate(8);
-                            setTocFilterQuery('');
-                          }}
-                          className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[var(--text-muted)] hover:text-[var(--text-color)] bg-transparent border-none cursor-pointer flex items-center justify-center rounded-full transition-colors"
-                          aria-label="Очистить фильтр"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      )}
+                      <AnimatePresence initial={false}>
+                        {tocFilterQuery && (
+                          <motion.button
+                            key="clear-toc-filter"
+                            {...inputClearBtn}
+                            type="button"
+                            onClick={() => {
+                              vibrate(8);
+                              setTocFilterQuery('');
+                            }}
+                            className="absolute right-1.5 inset-y-0 my-auto w-6 h-6 text-[var(--text-muted)] hover:text-[var(--text-color)] bg-transparent border-none cursor-pointer flex items-center justify-center rounded-full transition-colors"
+                            aria-label="Очистить фильтр"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </motion.button>
+                        )}
+                      </AnimatePresence>
                     </div>
 
-                    {tocExpandableCount > 1 && !tocFilterQuery.trim() && tocToggleAll && (
-                      <button
-                        type="button"
-                        onClick={tocToggleAll}
-                        title={tocAreAllExpanded ? 'Свернуть все главы' : 'Развернуть все главы'}
-                        aria-label={tocAreAllExpanded ? 'Свернуть все главы' : 'Развернуть все главы'}
-                        className="w-9 h-9 rounded-xl bg-[var(--surface-color)] border border-[var(--border-color)] hover:border-[var(--border-hover)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-color)] active:scale-95 transition-all cursor-pointer shrink-0"
-                      >
-                        {tocAreAllExpanded ? (
-                          <ChevronsDownUp className="w-4 h-4 text-[var(--accent-color)]" />
-                        ) : (
-                          <ChevronsUpDown className="w-4 h-4" />
-                        )}
-                      </button>
-                    )}
+                    <AnimatePresence initial={false}>
+                      {tocExpandableCount > 1 && !tocFilterQuery.trim() && tocToggleAll && (
+                        <motion.div
+                          key="toc-toggle-all-btn"
+                          {...inlineActionRight}
+                          className="overflow-hidden shrink-0 flex items-center"
+                        >
+                          <div className="pl-2 shrink-0 flex items-center">
+                            <button
+                              type="button"
+                              onClick={tocToggleAll}
+                              title={tocAreAllExpanded ? 'Свернуть все главы' : 'Развернуть все главы'}
+                              aria-label={tocAreAllExpanded ? 'Свернуть все главы' : 'Развернуть все главы'}
+                              className="w-9 h-9 rounded-xl bg-[var(--surface-color)] border border-[var(--border-color)] hover:border-[var(--border-hover)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-color)] transition-colors cursor-pointer shrink-0"
+                            >
+                              {tocAreAllExpanded ? (
+                                <ChevronsDownUp className="w-4 h-4 text-[var(--accent-color)]" />
+                              ) : (
+                                <ChevronsUpDown className="w-4 h-4" />
+                              )}
+                            </button>
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </motion.div>
                 ) : currentPanelKey === 'search' ? (
                   /* Unified Command Header: Guide Full-Text Search */
@@ -618,8 +632,8 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
                     {...panelSectionFade}
                     className="flex items-center gap-2 w-full min-w-0"
                   >
-                    <div className="relative flex-1 min-w-0">
-                      <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none opacity-75" />
+                    <div className="relative flex-1 min-w-0 overflow-hidden rounded-xl">
+                      <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 inset-y-0 my-auto pointer-events-none opacity-75" />
                       <input
                         ref={searchInputRef}
                         type="search"
@@ -640,20 +654,24 @@ export const SidePanel = ({ title, children }: SidePanelProps) => {
                         placeholder="Поиск по путеводителю…"
                         className="w-full h-9 pl-9 pr-8 bg-[var(--surface-color)] border border-[var(--border-color)] focus:border-[var(--accent-color)] rounded-xl text-[13px] text-[var(--text-color)] placeholder:text-[var(--text-muted)] focus:outline-none transition-colors"
                       />
-                      {searchQuery && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            vibrate(8);
-                            setSearchQuery('');
-                          }}
-                          className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[var(--text-muted)] hover:text-[var(--text-color)] bg-transparent border-none cursor-pointer flex items-center justify-center rounded-full transition-colors"
-                          title="Очистить поиск"
-                          aria-label="Очистить поиск"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      )}
+                      <AnimatePresence initial={false}>
+                        {searchQuery && (
+                          <motion.button
+                            key="clear-guide-search"
+                            {...inputClearBtn}
+                            type="button"
+                            onClick={() => {
+                              vibrate(8);
+                              setSearchQuery('');
+                            }}
+                            className="absolute right-1.5 inset-y-0 my-auto w-6 h-6 text-[var(--text-muted)] hover:text-[var(--text-color)] bg-transparent border-none cursor-pointer flex items-center justify-center rounded-full transition-colors"
+                            title="Очистить поиск"
+                            aria-label="Очистить поиск"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </motion.button>
+                        )}
+                      </AnimatePresence>
                     </div>
                   </motion.div>
                 ) : currentPanelKey === 'notes' && !activeNoteSection ? (

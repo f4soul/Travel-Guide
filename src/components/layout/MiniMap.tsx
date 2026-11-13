@@ -65,10 +65,12 @@ const MarkersLayer = memo(function MarkersLayer({
             style={{ top: `${marker.percentage}%` }}
             title={onMarkerSelect ? (isBookmarked ? `Закладка: «${marker.title}» (нажмите для перехода)` : marker.title) : undefined}
             onPointerDown={onMarkerSelect ? (e) => {
+              if (e.pointerType === 'touch') return;
               e.stopPropagation();
               onMarkerSelect(marker.id);
             } : undefined}
             onClick={onBookmarkClick && isBookmarked ? (e) => {
+              if ((e.nativeEvent as PointerEvent)?.pointerType === 'touch') return;
               e.stopPropagation();
               onBookmarkClick(marker.id);
             } : undefined}
@@ -971,7 +973,194 @@ export const MiniMap = () => {
     scrollToAndHighlight(id, 120);
   }, []);
 
-  // Mode 1: Mobile Unified Navigator (< 768px or tablet in portrait)
+  const applyRailTouchScrub = useCallback((top: number, rect: DOMRect) => {
+    const { maxScroll, docHeight, viewportHeight: winHeight } = getEffectiveScrollMetrics();
+    const clampedTop = Math.max(0, Math.min(top, Math.max(0, maxScroll)));
+
+    if (viewportIndicatorRef.current && docHeight > 0) {
+      const hPct = Math.min(100, Math.max(5, (winHeight / docHeight) * 100));
+      const fraction = maxScroll > 0 ? Math.min(1, Math.max(0, clampedTop / maxScroll)) : 0;
+      const tPct = fraction * (100 - hPct);
+      viewportIndicatorRef.current.style.transform = `translateY(${tPct}%) scaleY(${hPct / 100})`;
+    }
+
+    pendingScrubTargetRef.current = clampedTop;
+    if (scrubScrollRafRef.current === null) {
+      scrubScrollRafRef.current = requestAnimationFrame(() => {
+        scrubScrollRafRef.current = null;
+        if (pendingScrubTargetRef.current !== null) {
+          const targetY = pendingScrubTargetRef.current;
+          pendingScrubTargetRef.current = null;
+          window.scrollTo({ top: targetY, behavior: 'auto' });
+        }
+      });
+    }
+
+    const markerPositions = geometryRef.current.markerPositions;
+    const majorMarkers = markerPositions.filter((m) => m.level <= 2);
+    const candidates = majorMarkers.length > 0 ? majorMarkers : markerPositions;
+    const triggerY = clampedTop + winHeight * 0.3;
+    let nearestMarker: MarkerPosition | undefined;
+    for (let i = candidates.length - 1; i >= 0; i--) {
+      if (candidates[i].offsetTop <= triggerY) {
+        nearestMarker = candidates[i];
+        break;
+      }
+    }
+    if (!nearestMarker && candidates.length > 0) {
+      nearestMarker = candidates[0];
+    }
+
+    if (nearestMarker) {
+      const markerY = rect.top + rect.height * (nearestMarker.percentage / 100);
+      setHoveredHeader((prev) =>
+        prev && prev.title === nearestMarker!.title && Math.abs(prev.top - markerY) < 1
+          ? prev
+          : { title: nearestMarker!.title, top: markerY }
+      );
+      if (nearestMarker.title !== lastHapticTitleRef.current) {
+        lastHapticTitleRef.current = nearestMarker.title;
+        vibrate(8);
+      }
+    }
+  }, []);
+
+  const finishRailTouchSession = useCallback(
+    (clientY?: number) => {
+      const session = railTouchSessionRef.current;
+      if (!session) return;
+      const wasDragging = railTouchDraggingRef.current;
+      railTouchSessionRef.current = null;
+      railTouchDraggingRef.current = false;
+
+      if (scrubScrollRafRef.current !== null) {
+        cancelAnimationFrame(scrubScrollRafRef.current);
+        scrubScrollRafRef.current = null;
+      }
+      if (pendingScrubTargetRef.current !== null) {
+        const targetY = pendingScrubTargetRef.current;
+        pendingScrubTargetRef.current = null;
+        window.scrollTo({ top: targetY, behavior: 'auto' });
+      }
+
+      setIsDragging(false);
+      setHoveredHeader(null);
+      lastHapticTitleRef.current = null;
+
+      if (wasDragging) {
+        if (dragCooldownTimeoutRef.current) clearTimeout(dragCooldownTimeoutRef.current);
+        dragCooldownTimeoutRef.current = setTimeout(() => {
+          isDraggingRef.current = false;
+        }, 160);
+      } else {
+        isDraggingRef.current = false;
+        if (typeof clientY === 'number') {
+          handleDesktopPointerEvent(clientY, false);
+        }
+      }
+    },
+    [handleDesktopPointerEvent]
+  );
+
+  // Нативный touch-движок для десктопной рельсы (планшеты >= 768px):
+  // синхронный захват window touchmove с { passive: false, capture: true } исключает
+  // потерю жеста при выходе пальца за узкую полосу рельсы и блокирует нативный скролл страницы
+  useEffect(() => {
+    if (minimapMode !== 'desktop-rail') return;
+    const railEl = minimapRef.current;
+    if (!railEl) return;
+
+    let activeTouchId: number | null = null;
+
+    const onWindowTouchMove = (e: TouchEvent) => {
+      const session = railTouchSessionRef.current;
+      if (!session) return;
+      let touch: Touch | undefined;
+      if (activeTouchId !== null) {
+        for (let i = 0; i < e.touches.length; i++) {
+          if (e.touches[i].identifier === activeTouchId) {
+            touch = e.touches[i];
+            break;
+          }
+        }
+      }
+      if (!touch && e.touches.length > 0) {
+        touch = e.touches[0];
+      }
+      if (!touch) return;
+
+      if (e.cancelable) e.preventDefault();
+
+      const dy = touch.clientY - session.startY;
+      if (!railTouchDraggingRef.current) {
+        if (Math.abs(dy) < 8) return;
+        railTouchDraggingRef.current = true;
+        if (dragCooldownTimeoutRef.current) clearTimeout(dragCooldownTimeoutRef.current);
+        isDraggingRef.current = true;
+        setIsDragging(true);
+        vibrate(8);
+      }
+
+      const rect = railEl.getBoundingClientRect();
+      const { maxScroll } = getEffectiveScrollMetrics();
+      const delta = (dy / session.trackHeight) * Math.max(0, maxScroll);
+      applyRailTouchScrub(session.startScroll + delta, rect);
+    };
+
+    const detachWindowTouch = () => {
+      window.removeEventListener('touchmove', onWindowTouchMove, true);
+      window.removeEventListener('touchend', onWindowTouchEnd, true);
+      window.removeEventListener('touchcancel', onWindowTouchCancel, true);
+    };
+
+    const onWindowTouchEnd = (e: TouchEvent) => {
+      let endY: number | undefined;
+      if (e.changedTouches && e.changedTouches.length > 0) {
+        endY = e.changedTouches[0].clientY;
+      }
+      activeTouchId = null;
+      detachWindowTouch();
+      finishRailTouchSession(endY);
+    };
+
+    const onWindowTouchCancel = () => {
+      activeTouchId = null;
+      detachWindowTouch();
+      finishRailTouchSession(undefined);
+    };
+
+    const onRailTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const rect = railEl.getBoundingClientRect();
+      if (!rect || rect.height <= 0) return;
+
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+
+      activeTouchId = touch.identifier;
+      const { scrollTop: currentScrollTop } = getEffectiveScrollMetrics();
+      railTouchSessionRef.current = {
+        startY: touch.clientY,
+        startScroll: currentScrollTop,
+        trackHeight: Math.max(120, rect.height),
+      };
+      railTouchDraggingRef.current = false;
+
+      detachWindowTouch();
+      window.addEventListener('touchmove', onWindowTouchMove, { passive: false, capture: true });
+      window.addEventListener('touchend', onWindowTouchEnd, { passive: true, capture: true });
+      window.addEventListener('touchcancel', onWindowTouchCancel, { passive: true, capture: true });
+    };
+
+    railEl.addEventListener('touchstart', onRailTouchStart, { passive: false });
+    return () => {
+      railEl.removeEventListener('touchstart', onRailTouchStart);
+      detachWindowTouch();
+    };
+  }, [minimapMode, applyRailTouchScrub, finishRailTouchSession]);
+
+  // Mode 1: Mobile Unified Navigator (< 768px)
   if (minimapMode === 'mobile-pill') {
     return (
       <MobileUnifiedNavigator
@@ -987,12 +1176,17 @@ export const MiniMap = () => {
     );
   }
 
-  // Mode 2: Desktop Companion Rail (≥ 1024px or tablet in landscape)
-  const { documentHeight, viewportHeight, scrollTop, markerPositions } = geometry;
+  // Mode 2: Desktop Companion Rail (≥ 768px)
+  const { documentHeight, viewportHeight, markerPositions } = geometry;
+  const liveMetrics = getEffectiveScrollMetrics();
+  const effectiveDocHeight = documentHeight > 0 ? documentHeight : liveMetrics.docHeight;
+  const effectiveWinHeight = viewportHeight > 0 ? viewportHeight : liveMetrics.viewportHeight;
   const heightPercent =
-    documentHeight > 0 ? Math.min(100, Math.max(5, (viewportHeight / documentHeight) * 100)) : 0;
+    effectiveDocHeight > 0 ? Math.min(100, Math.max(5, (effectiveWinHeight / effectiveDocHeight) * 100)) : 0;
   const topPercent =
-    documentHeight > 0 ? Math.min(100 - heightPercent, Math.max(0, (scrollTop / documentHeight) * 100)) : 0;
+    effectiveDocHeight > 0
+      ? Math.min(100 - heightPercent, Math.max(0, liveMetrics.fraction * (100 - heightPercent)))
+      : 0;
 
   const isActive = isDragging || isHovered;
   const isVisible = true; // Always visible in desktop rail mode
@@ -1006,25 +1200,30 @@ export const MiniMap = () => {
         className={`minimap ${isVisible ? 'visible' : ''} ${isActive ? 'active' : ''}`}
         style={{ right: `${rightOffset}px` }}
         onPointerDown={(e) => {
-          if (e.pointerType === 'mouse' && e.button !== 0) return;
-          e.preventDefault();
-          try {
-            e.currentTarget.setPointerCapture(e.pointerId);
-          } catch {}
           if (e.pointerType === 'touch') {
-            // ТАЧ (планшеты 768–1023px): НЕ прыгаем мгновенно на точку касания.
-            // Драг активируется после порога 8px и идёт ОТНОСИТЕЛЬНО пальца (1:1 с длиной рельсы),
-            // как у мобильной пилюли. Тап без движения = плавный переход (см. onPointerUp).
+            // Обрабатывается синхронным нативным touchstart-движком выше;
+            // дублирующий фоллбэк на случай синтетических pointer-событий без Touch API
+            if (railTouchSessionRef.current) return;
             const rect = minimapRef.current?.getBoundingClientRect();
             if (!rect) return;
+            e.preventDefault();
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {}
+            const { scrollTop: currentScrollTop } = getEffectiveScrollMetrics();
             railTouchSessionRef.current = {
               startY: e.clientY,
-              startScroll: window.scrollY || window.pageYOffset || 0,
+              startScroll: currentScrollTop,
               trackHeight: Math.max(120, rect.height),
             };
             railTouchDraggingRef.current = false;
             return;
           }
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+          e.preventDefault();
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {}
           setIsDragging(true);
           handleDesktopPointerEvent(e.clientY, true);
         }}
@@ -1036,13 +1235,16 @@ export const MiniMap = () => {
             if (!railTouchDraggingRef.current) {
               if (Math.abs(dy) < 8) return;
               railTouchDraggingRef.current = true;
+              if (dragCooldownTimeoutRef.current) clearTimeout(dragCooldownTimeoutRef.current);
+              isDraggingRef.current = true;
               setIsDragging(true);
               vibrate(8);
             }
+            const rect = minimapRef.current?.getBoundingClientRect();
+            if (!rect) return;
             const { maxScroll } = getEffectiveScrollMetrics();
             const delta = (dy / session.trackHeight) * Math.max(0, maxScroll);
-            const top = Math.max(0, Math.min(session.startScroll + delta, Math.max(0, maxScroll)));
-            window.scrollTo({ top, behavior: 'auto' });
+            applyRailTouchScrub(session.startScroll + delta, rect);
             return;
           }
           if (isDragging) {
@@ -1077,19 +1279,11 @@ export const MiniMap = () => {
           }
         }}
         onPointerUp={(e) => {
-          if (e.pointerType === 'touch' && railTouchSessionRef.current) {
-            const wasDragging = railTouchDraggingRef.current;
-            const tapClientY = e.clientY;
-            railTouchSessionRef.current = null;
-            railTouchDraggingRef.current = false;
+          if (e.pointerType === 'touch') {
             try {
               e.currentTarget.releasePointerCapture(e.pointerId);
             } catch {}
-            setIsDragging(false);
-            // Тап без движения = осознанная навигация: плавный переход к позиции
-            if (!wasDragging) {
-              handleDesktopPointerEvent(tapClientY, false);
-            }
+            finishRailTouchSession(e.clientY);
             return;
           }
           try {
@@ -1100,8 +1294,11 @@ export const MiniMap = () => {
         }}
         onPointerCancel={(e) => {
           if (e.pointerType === 'touch') {
-            railTouchSessionRef.current = null;
-            railTouchDraggingRef.current = false;
+            try {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            } catch {}
+            finishRailTouchSession(undefined);
+            return;
           }
           try {
             e.currentTarget.releasePointerCapture(e.pointerId);

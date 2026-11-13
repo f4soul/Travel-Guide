@@ -18,18 +18,42 @@ export interface UseReadingProgressReturn {
  * - Проценты < 5 не сохраняются (вводная карточка/шапка), а при завершении (>= 95%) сохранённая позиция очищается.
  * - Предоставляет стабильную функцию resume() для плавного скролла к сохранённой позиции.
  */
+function readSavedProgressSync(tripCode: string | null): number {
+  if (!tripCode || typeof window === 'undefined') return 0;
+  try {
+    const stored = localStorage.getItem(`reading_pos_${tripCode}`);
+    if (!stored) return 0;
+    const parsed = parseInt(stored, 10);
+    return !isNaN(parsed) && parsed >= 5 && parsed <= 94 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export function useReadingProgress(tripCode: string | null): UseReadingProgressReturn {
   const readingFontSize = useAppStore((s) => s.readingFontSize);
+  const [prevTripCode, setPrevTripCode] = useState<string | null>(tripCode);
   const [percent, setPercent] = useState<number>(0);
-  const [savedPercent, setSavedPercent] = useState<number>(0);
+  const [savedPercent, setSavedPercent] = useState<number>(() => readSavedProgressSync(tripCode));
   const [hasResumed, setHasResumed] = useState<boolean>(false);
 
-  const savedPercentRef = useRef<number>(0);
+  const savedPercentRef = useRef<number>(savedPercent);
+  savedPercentRef.current = savedPercent;
   const pendingSavePercentRef = useRef<number | null>(null);
   const isCompletedRef = useRef<boolean>(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Считывание сохранённого прогресса и сброс текущего процента при смене tripCode
+  // Синхронное обновление при смене tripCode в том же кадре рендера (Zero-Lag Frame 1):
+  // исключает дорисовывание кнопки «Продолжить с N% →» и скачок высоты TripHero во 2-м кадре
+  if (tripCode !== prevTripCode) {
+    setPrevTripCode(tripCode);
+    const nextSaved = readSavedProgressSync(tripCode);
+    setPercent(0);
+    setSavedPercent(nextSaved);
+    setHasResumed(false);
+  }
+
+  // Очистка отложенных таймеров сохранения при смене tripCode
   useEffect(() => {
     if (timeoutRef.current) {
       clearTimeout(timeoutRef.current);
@@ -37,37 +61,6 @@ export function useReadingProgress(tripCode: string | null): UseReadingProgressR
     }
     pendingSavePercentRef.current = null;
     isCompletedRef.current = false;
-    setPercent(0);
-
-    if (!tripCode) {
-      setSavedPercent(0);
-      savedPercentRef.current = 0;
-      setHasResumed(false);
-      return;
-    }
-
-    const key = `reading_pos_${tripCode}`;
-    try {
-      const stored = localStorage.getItem(key);
-      if (stored) {
-        const parsed = parseInt(stored, 10);
-        if (!isNaN(parsed) && parsed >= 5 && parsed <= 94) {
-          setSavedPercent(parsed);
-          savedPercentRef.current = parsed;
-        } else {
-          setSavedPercent(0);
-          savedPercentRef.current = 0;
-        }
-      } else {
-        setSavedPercent(0);
-        savedPercentRef.current = 0;
-      }
-    } catch {
-      setSavedPercent(0);
-      savedPercentRef.current = 0;
-    }
-
-    setHasResumed(false);
   }, [tripCode]);
 
   // Отслеживание скролла окна с RAF-троттлингом и ResizeObserver

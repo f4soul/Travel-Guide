@@ -16,21 +16,47 @@ import '@fontsource/literata/900-italic.css';
 
 import './index.css';
 
-// Prevent Flash of Unstyled Text (FOUT) by hiding body until fonts are loaded
+// Prevent Flash of Unstyled Text (FOUT) & Cold-Start Font Jumping:
+// @fontsource splits each font weight by unicode-range (cyrillic, latin).
+// Calling document.fonts.ready before React mounts resolves prematurely with 0 fonts,
+// and calling document.fonts.load() without Cyrillic sample text only loads the Latin subset.
+// Passing 'АБВГДабвгдBESbswy' forces parallel preload of both Cyrillic and Latin .woff2 subsets
+// before revealing the UI on cold start.
 document.body.style.opacity = '0';
-document.body.style.transition = 'opacity 0.2s ease-in-out';
 
+let isBodyShown = false;
 const showBody = () => {
+  if (isBodyShown) return;
+  isBodyShown = true;
+  document.body.style.transition = 'opacity 0.14s ease-out';
   document.body.style.opacity = '1';
 };
 
-if (document.fonts && document.fonts.ready) {
-  document.fonts.ready.then(showBody).catch(showBody);
+const FONT_SAMPLE_TEXT = 'АБВГДабвгдBESbswy0123';
+const CRITICAL_FONT_SPECS = [
+  '400 16px Inter',
+  '500 16px Inter',
+  '600 16px Inter',
+  '700 16px Inter',
+  '400 16px Literata',
+  'italic 400 16px Literata',
+  '600 16px Literata',
+  '700 16px Literata',
+];
+
+if (typeof document !== 'undefined' && document.fonts && typeof document.fonts.load === 'function') {
+  Promise.all(
+    CRITICAL_FONT_SPECS.map((spec) => document.fonts.load(spec, FONT_SAMPLE_TEXT))
+  )
+    .then(() => document.fonts.ready)
+    .then(showBody)
+    .catch(showBody);
 } else {
   showBody();
 }
-// Guaranteed fallback timeout so body is never left invisible
-setTimeout(showBody, 150);
+
+// Guaranteed safety timeout so the app is never left invisible on slow/offline networks
+setTimeout(showBody, 600);
 
 // Suppress benign browser ResizeObserver loop notification error
 window.addEventListener('error', (e) => {

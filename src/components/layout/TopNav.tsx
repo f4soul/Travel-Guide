@@ -280,7 +280,7 @@ export const TopNav = () => {
               {showProfileMenu && (
                 <motion.div
                   {...popoverTop}
-                  className="absolute right-0 top-[calc(100%+0.5rem)] z-[220] w-72 p-2 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl shadow-xl flex flex-col gap-1 isolate transform-gpu will-change-[transform,opacity] subpixel-antialiased [backface-visibility:hidden]"
+                  className="absolute right-0 top-[calc(100%+0.5rem)] z-[220] w-72 p-2 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl shadow-xl flex flex-col gap-1 isolate antialiased"
                   onClick={(e) => e.stopPropagation()}
                 >
                   {/* БЛОК 1: Карточка профиля путешественника (открывает AuthModal) */}

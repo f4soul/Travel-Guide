@@ -13,7 +13,7 @@ export const WelcomeScreen = ({ onStart, isInvite }: WelcomeScreenProps) => {
   return (
     <motion.div 
       {...backdropFade}
-      className="fixed inset-0 z-[600] flex items-center justify-center bg-[var(--bg-color)] text-[var(--text-color)] overflow-hidden transform-gpu will-change-[transform,opacity]"
+      className="fixed inset-0 z-[600] flex items-center justify-center bg-[var(--bg-color)] text-[var(--text-color)] overflow-hidden antialiased"
     >
       <div className="w-full h-full overflow-y-auto p-6 flex flex-col items-center justify-center">
         <div className="flex flex-col items-center justify-center max-w-md md:max-w-lg w-full my-auto py-8">

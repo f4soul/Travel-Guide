@@ -8,6 +8,7 @@ interface SegmentedTabsProps<T extends string> {
   value: T;
   onChange: (value: T) => void;
   className?: string;
+  buttonClassName?: string;
   size?: 'md' | 'sm' | 'xs';
   fullWidth?: boolean;
 }
@@ -24,6 +25,7 @@ export function SegmentedTabs<T extends string>({
   value,
   onChange,
   className = '',
+  buttonClassName = '',
   size = 'md',
   fullWidth = true,
 }: SegmentedTabsProps<T>) {
@@ -96,7 +98,7 @@ export function SegmentedTabs<T extends string>({
     <div
       ref={containerRef}
       className={`bg-[var(--highlight-bg)] ${
-        isXs ? 'p-0.5 rounded-lg' : 'p-1 rounded-xl'
+        isXs ? 'p-0.5 rounded-lg' : isSm ? 'p-1 rounded-xl' : 'p-1 rounded-xl h-[42px] box-border'
       } relative isolate select-none items-stretch ${
         fullWidth ? 'flex w-full' : 'inline-flex'
       } ${className}`}
@@ -129,18 +131,18 @@ export function SegmentedTabs<T extends string>({
             type="button"
             onClick={() => onChange(opt.value)}
             className={`relative self-stretch flex items-center justify-center gap-1.5 font-semibold whitespace-nowrap transition-colors duration-200 z-20 cursor-pointer border-none bg-transparent select-none ${
-              fullWidth ? (options.length > 2 ? 'flex-auto' : 'flex-1') : ''
+              options.length > 2 ? 'flex-auto' : 'flex-1'
             } ${
               isXs
                 ? 'px-2.5 py-0.5 text-xs leading-none rounded-md'
                 : isSm
                 ? 'px-3 py-1 text-xs rounded-lg'
-                : 'px-3.5 py-1.5 text-xs sm:text-sm rounded-lg'
+                : 'px-3.5 py-1.5 text-sm rounded-lg'
             } ${
               isActive
                 ? 'text-[var(--text-color)]'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-color)]'
-            }`}
+            } ${buttonClassName}`}
           >
             <span className="relative z-20 flex items-center gap-1.5 pointer-events-none">
               {opt.icon}

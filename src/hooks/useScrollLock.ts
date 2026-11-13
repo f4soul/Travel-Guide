@@ -100,6 +100,8 @@ const lockScroll = () => {
   lockCount++;
 };
 
+let resetPending = false;
+
 const unlockScroll = () => {
   if (typeof window === 'undefined') return;
 
@@ -107,7 +109,8 @@ const unlockScroll = () => {
     lockCount--;
     if (lockCount === 0) {
       const top = document.body.style.top;
-      const scrollY = top ? parseInt(top, 10) * -1 : savedScrollY;
+      const scrollY = resetPending ? 0 : top ? parseInt(top, 10) * -1 : savedScrollY;
+      resetPending = false;
 
       document.body.style.position = '';
       document.body.style.top = '';
@@ -148,8 +151,8 @@ const unlockScroll = () => {
 
 export const resetScrollLockPosition = () => {
   savedScrollY = 0;
-  if (typeof document !== 'undefined' && lockCount > 0) {
-    document.body.style.top = '0px';
+  if (lockCount > 0) {
+    resetPending = true;
   }
 };
 

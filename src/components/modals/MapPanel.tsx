@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { popoverBottom, selectList } from '../../lib/motionPresets';
+import { inputClearBtn, popoverBottom, selectList } from '../../lib/motionPresets';
 import { useDataStore, Note } from '../../store/useDataStore';
 import { useAppStore } from '../../store/useAppStore';
 import { useUiStore } from '../../store/useUiStore';
@@ -423,20 +423,24 @@ function MapSearchBox({
         />
         <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
 
-        {input && (
-          <button
-            type="button"
-            onMouseDown={(e) => {
-              e.preventDefault();
-              setInput('');
-              setSuggestions([]);
-            }}
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--text-muted)] hover:text-[var(--text-color)] rounded-full border-none bg-transparent flex items-center justify-center cursor-pointer"
-            title="Очистить"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        )}
+        <AnimatePresence initial={false}>
+          {input && (
+            <motion.button
+              key="clear-map-search"
+              {...inputClearBtn}
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                setInput('');
+                setSuggestions([]);
+              }}
+              className="absolute right-2 inset-y-0 my-auto w-7 h-7 text-[var(--text-muted)] hover:text-[var(--text-color)] rounded-full border-none bg-transparent flex items-center justify-center cursor-pointer"
+              title="Очистить"
+            >
+              <X className="w-4 h-4" />
+            </motion.button>
+          )}
+        </AnimatePresence>
 
         <AnimatePresence>
           {isFocused && suggestions.length > 0 && (
@@ -878,47 +882,51 @@ export const MapPanel = () => {
           )}
 
         {/* Floating Controls Bar for Selecting Location */}
-        {isSelectingLocation && (
-          <div
-            className="absolute left-3 right-3 max-w-md mx-auto z-[460]"
-            style={{ bottom: 'calc(20px + env(safe-area-inset-bottom, 0px))' }}
-          >
-            <div className="bg-[var(--surface-color)]/95 backdrop-blur-md border border-[var(--border-color)] rounded-2xl p-3.5 shadow-xl">
-              <p className="text-sm font-bold text-[var(--text-color)] mb-0.5 text-center">
-                Выбор геопозиции
-              </p>
-              <p className="text-xs text-[var(--text-muted)] mb-3 text-center">
-                Нажмите на карту или воспользуйтесь поиском сверху
-              </p>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsSelectingLocation(false);
-                    setActivePanel('notes');
-                  }}
-                  className="flex-1 h-[42px] flex items-center justify-center gap-1.5 rounded-xl bg-[var(--highlight-bg)] text-[var(--text-color)] text-sm font-medium hover:bg-[var(--border-color)] transition-colors cursor-pointer"
-                >
-                  <X className="w-4 h-4" /> Отмена
-                </button>
-                <button
-                  type="button"
-                  disabled={!draftLocation}
-                  onClick={() => {
-                    if (draftLocation) {
-                      setPendingNoteLocation(draftLocation);
+        <AnimatePresence>
+          {isSelectingLocation && (
+            <motion.div
+              key="location-picker-card"
+              {...popoverBottom}
+              className="absolute left-3 right-3 max-w-md mx-auto z-[460] pointer-events-auto"
+              style={{ bottom: 'calc(20px + env(safe-area-inset-bottom, 0px))' }}
+            >
+              <div className="bg-[var(--surface-color)]/95 backdrop-blur-md border border-[var(--border-color)] rounded-2xl p-3.5 shadow-xl">
+                <p className="text-sm font-bold text-[var(--text-color)] mb-0.5 text-center">
+                  Выбор геопозиции
+                </p>
+                <p className="text-xs text-[var(--text-muted)] mb-3 text-center">
+                  Нажмите на карту или воспользуйтесь поиском сверху
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
                       setIsSelectingLocation(false);
                       setActivePanel('notes');
-                    }
-                  }}
-                  className="flex-1 h-[42px] flex items-center justify-center gap-1.5 rounded-xl bg-[#22c55e] text-white text-sm font-semibold hover:bg-[#16a34a] transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                >
-                  <Check className="w-4 h-4" /> Готово
-                </button>
+                    }}
+                    className="flex-1 h-[42px] flex items-center justify-center gap-1.5 rounded-xl bg-[var(--highlight-bg)] text-[var(--text-color)] text-sm font-medium hover:bg-[var(--border-color)] transition-colors cursor-pointer"
+                  >
+                    <X className="w-4 h-4" /> Отмена
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!draftLocation}
+                    onClick={() => {
+                      if (draftLocation) {
+                        setPendingNoteLocation(draftLocation);
+                        setIsSelectingLocation(false);
+                        setActivePanel('notes');
+                      }
+                    }}
+                    className="flex-1 h-[42px] flex items-center justify-center gap-1.5 rounded-xl bg-[#22c55e] text-white text-sm font-semibold hover:bg-[#16a34a] transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <Check className="w-4 h-4" /> Готово
+                  </button>
+                </div>
               </div>
-            </div>
-          </div>
-        )}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Native Monolithic Spring Bottom Card for Selected Note */}
         <AnimatePresence>

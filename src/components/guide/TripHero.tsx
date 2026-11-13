@@ -1,5 +1,4 @@
 import React, { useMemo } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
 import { Clock, Calendar, Plane, ArrowRight } from 'lucide-react';
 import {
   TripInfo,
@@ -25,7 +24,6 @@ export interface TripHeroProps {
 }
 
 export const TripHero = React.memo(({ tripInfo, estimatedTime, firstH1Title }: TripHeroProps) => {
-  const shouldReduceMotion = useReducedMotion();
   const tripCode = useAppStore((s) => s.tripCode);
   const currentTrip = useLibraryStore((s) =>
     tripCode ? s.libraryTrips.find((t) => t.tripCode === tripCode) : undefined
@@ -71,11 +69,8 @@ export const TripHero = React.memo(({ tripInfo, estimatedTime, firstH1Title }: T
       id="trip-hero-section"
       className="w-full max-w-[640px] md:max-w-[640px] lg:max-w-[720px] mx-auto px-[18px] sm:px-5 md:px-[24px] lg:px-[28px] pt-2.5 pb-1"
     >
-      <motion.article
+      <article
         aria-label="Карточка поездки"
-        initial={shouldReduceMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: shouldReduceMotion ? 0 : 0.24, ease: 'easeOut' }}
         className="lib-accent relative overflow-hidden rounded-[1.35rem] sm:rounded-[1.75rem] bg-[var(--surface-color)] border border-[color-mix(in_srgb,var(--ta)_22%,var(--border-color))] shadow-sm"
       >
         {/* Мягкое радиальное свечение в цвет акцента поездки */}
@@ -231,7 +226,7 @@ export const TripHero = React.memo(({ tripInfo, estimatedTime, firstH1Title }: T
             </button>
           )}
         </div>
-      </motion.article>
+      </article>
     </div>
   );
 });

@@ -228,10 +228,13 @@ function App() {
   );
   const [guideLoadError, setGuideLoadError] = useState(false);
 
-  // Синхронное переключение текста гайда в том же кадре рендера при смене tripCode,
-  // чтобы новая шапка TripHero никогда не рендерилась поверх старого текста предыдущей поездки
+  // Синхронное переключение текста гайда и цветовых акцентов в том же кадре рендера при смене tripCode,
+  // чтобы новая шапка TripHero никогда не рендерилась поверх старого текста или старой палитры предыдущей поездки
   if (tripCode !== contentTripCode) {
     setContentTripCode(tripCode);
+    if (tripCode) {
+      applyStoredTripAccentsSync(tripCode);
+    }
     const syncCached = getCachedGuideSync(tripCode);
     if (syncCached) {
       setGuideContent(syncCached);
@@ -251,7 +254,9 @@ function App() {
     if (prevScrollTripCodeRef.current !== tripCode) {
       prevScrollTripCodeRef.current = tripCode;
       resetScrollLockPosition();
-      window.scrollTo({ top: 0, behavior: 'instant' });
+      if (!document.body.classList.contains('mobile-modal-open')) {
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      }
     }
   }, [tripCode]);
 
@@ -1047,7 +1052,7 @@ function App() {
           <motion.div 
             key="loader"
             {...backdropFade}
-            className="min-h-[100dvh] flex flex-col items-center justify-center bg-[var(--bg-color)] text-[var(--text-color)] p-6 z-10 transform-gpu will-change-[transform,opacity]"
+            className="min-h-[100dvh] flex flex-col items-center justify-center bg-[var(--bg-color)] text-[var(--text-color)] p-6 z-10 antialiased"
           >
             <div className="relative mb-5 flex items-center justify-center">
               <div className="absolute w-20 h-20 rounded-full bg-[var(--accent-color)]/10 blur-xl animate-pulse" />
@@ -1126,7 +1131,7 @@ function App() {
                     <motion.div
                       layout="position"
                       {...bannerTop}
-                      className="pointer-events-auto isolate transform-gpu will-change-[transform,opacity] bg-[var(--surface-color)] border border-[var(--accent-color)]/40 text-[var(--text-color)] px-3 sm:px-4 py-2.5 sm:py-3 rounded-2xl shadow-xl flex items-center justify-between gap-2 sm:gap-4 w-full"
+                      className="pointer-events-auto isolate antialiased bg-[var(--surface-color)] border border-[var(--accent-color)]/40 text-[var(--text-color)] px-3 sm:px-4 py-2.5 sm:py-3 rounded-2xl shadow-xl flex items-center justify-between gap-2 sm:gap-4 w-full"
                     >
                       <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0">
                         <div className="w-2 h-2 rounded-full bg-[var(--accent-color)] animate-pulse shrink-0" />

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { cardItem, popoverTop, popoverBottom } from '../../lib/motionPresets';
+import { cardItem, inlineBadgeChip, popoverTop, popoverBottom } from '../../lib/motionPresets';
 import { LibraryTrip } from '../../store/useLibraryStore';
 import {
   TripInfo,
@@ -160,7 +160,6 @@ export const TripPassportCard = React.memo(({
   return (
     <motion.div
       {...cardItem}
-      layout="position"
       onClick={() => onOpen(trip.tripCode)}
       onKeyDown={handleCardKeyDown}
       role="button"
@@ -212,7 +211,7 @@ export const TripPassportCard = React.memo(({
             {isMenuOpen && (
               <motion.div
                 {...(menuUp ? popoverBottom : popoverTop)}
-                className="pointer-events-auto isolate transform-gpu will-change-[transform,opacity] w-56 sm:w-52 p-1.5 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl shadow-xl flex flex-col gap-0.5"
+                className="pointer-events-auto isolate antialiased w-56 sm:w-52 p-1.5 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl shadow-xl flex flex-col gap-0.5"
                 onClick={(e) => e.stopPropagation()}
               >
                 <button
@@ -341,34 +340,40 @@ export const TripPassportCard = React.memo(({
               <span className="leading-none translate-y-[-0.5px]">{trip.tripCode}</span>
             </button>
 
-            {(isOfflineReady || trip.meta.isLocked || trip.meta.hasPin) && (
-              <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]/75">
+            <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]/75">
+              <AnimatePresence initial={false}>
                 {isOfflineReady && (
-                  <span
-                    className="inline-flex items-center"
+                  <motion.span
+                    key="badge-offline"
+                    {...inlineBadgeChip}
+                    className="inline-flex items-center overflow-hidden"
                     title="Путеводитель сохранён — доступен без интернета"
                   >
-                    <CloudOff className="w-3.5 h-3.5" strokeWidth={1.9} />
-                  </span>
+                    <CloudOff className="w-3.5 h-3.5 shrink-0" strokeWidth={1.9} />
+                  </motion.span>
                 )}
                 {trip.meta.isLocked && (
-                  <span
-                    className="inline-flex items-center"
+                  <motion.span
+                    key="badge-locked"
+                    {...inlineBadgeChip}
+                    className="inline-flex items-center overflow-hidden"
                     title="Поездка закрыта для новых участников"
                   >
-                    <Lock className="w-3.5 h-3.5" strokeWidth={1.9} />
-                  </span>
+                    <Lock className="w-3.5 h-3.5 shrink-0" strokeWidth={1.9} />
+                  </motion.span>
                 )}
                 {trip.meta.hasPin && (
-                  <span
-                    className="inline-flex items-center"
+                  <motion.span
+                    key="badge-pin"
+                    {...inlineBadgeChip}
+                    className="inline-flex items-center overflow-hidden"
                     title="Защищено PIN-кодом"
                   >
-                    <KeyRound className="w-3.5 h-3.5" strokeWidth={1.9} />
-                  </span>
+                    <KeyRound className="w-3.5 h-3.5 shrink-0" strokeWidth={1.9} />
+                  </motion.span>
                 )}
-              </span>
-            )}
+              </AnimatePresence>
+            </span>
           </div>
         </div>
 

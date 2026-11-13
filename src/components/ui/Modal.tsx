@@ -120,7 +120,7 @@ export const Modal: React.FC<ModalProps> = ({
                 role="dialog"
                 aria-modal="true"
                 {...modalPanel}
-                className={`w-full ${maxWidthMap[maxWidth]} pointer-events-auto bg-[var(--surface-color)] rounded-t-[2rem] sm:rounded-[2rem] shadow-2xl overflow-hidden border-t sm:border border-[var(--border-color)] flex flex-col h-auto max-h-[90dvh] sm:max-h-[88vh] relative isolate transform-gpu will-change-[transform,opacity] antialiased [backface-visibility:hidden] ${className}`}
+                className={`w-full ${maxWidthMap[maxWidth]} pointer-events-auto bg-[var(--surface-color)] rounded-t-[2rem] sm:rounded-[2rem] shadow-2xl overflow-hidden border-t sm:border border-[var(--border-color)] flex flex-col h-auto max-h-[90dvh] sm:max-h-[88vh] relative isolate antialiased ${className}`}
               >
                 {/* Индикатор-ручка для мобильной нижней шторки */}
                 {showHandle && (
@@ -131,7 +131,7 @@ export const Modal: React.FC<ModalProps> = ({
                 {headerContent ? (
                   headerContent
                 ) : title || icon || showCloseButton || headerActions ? (
-                  <div className="px-4 py-3 sm:px-6 sm:py-4.5 border-b border-[var(--border-color)] flex items-center justify-between shrink-0 bg-inherit">
+                  <div className="relative z-20 px-4 py-3 sm:px-6 sm:py-4 border-b border-[var(--border-color)] flex items-center justify-between shrink-0 bg-[var(--surface-color)]">
                     <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 pr-2">
                       {icon && (
                         <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-[var(--highlight-bg)] border border-[var(--border-color)] flex items-center justify-center text-[var(--accent-color)] shrink-0 [&>svg]:w-4 [&>svg]:h-4 sm:[&>svg]:w-5 sm:[&>svg]:h-5">

@@ -81,12 +81,11 @@ export const ScrollToTop = () => {
       <button
         type="button"
         onClick={scrollToTop}
-        className="group h-8 px-3.5 md:w-10 md:h-10 md:px-0 flex items-center justify-center gap-1.5 rounded-full md:rounded-xl bg-[var(--surface-color)]/95 backdrop-blur-md border border-[var(--border-color)] hover:border-[var(--border-hover)] hover:bg-[var(--surface-color)] text-[var(--text-color)] shadow-md hover:shadow-lg transition-[background-color,border-color,box-shadow,color,transform] duration-150 ease-out cursor-pointer active:scale-95 shrink-0 select-none"
+        className="group w-9 h-9 md:w-10 md:h-10 flex items-center justify-center rounded-full bg-[var(--surface-color)]/95 backdrop-blur-md border border-[var(--border-color)] hover:border-[var(--border-hover)] hover:bg-[var(--surface-color)] text-[var(--text-color)] shadow-md hover:shadow-lg transition-[background-color,border-color,box-shadow,color,transform] duration-150 ease-out cursor-pointer active:scale-95 shrink-0 select-none box-border"
         title="Наверх"
         aria-label="Наверх"
       >
-        <ArrowUp className="w-3.5 h-3.5 md:w-4 md:h-4 text-[var(--accent-color)] md:text-[var(--text-muted)] md:group-hover:text-[var(--accent-color)] stroke-[2.2] transition-colors shrink-0" />
-        <span className="text-xs font-semibold tracking-tight md:hidden">Наверх</span>
+        <ArrowUp className="w-4 h-4 text-[var(--accent-color)] md:text-[var(--text-muted)] md:group-hover:text-[var(--accent-color)] stroke-[2.2] transition-colors shrink-0" />
       </button>
     </div>
   );

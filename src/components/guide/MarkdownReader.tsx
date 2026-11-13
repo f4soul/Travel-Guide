@@ -203,7 +203,7 @@ const HeaderActions = ({
             <motion.div
               {...popoverTop}
               style={{ fontSize: '13px', lineHeight: '1.4', fontWeight: 500 }}
-              className="pointer-events-auto isolate transform-gpu will-change-[transform,opacity] w-52 p-1.5 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl shadow-xl flex flex-col gap-0.5 text-[var(--text-color)] font-sans normal-case tracking-normal"
+              className="pointer-events-auto isolate antialiased w-52 p-1.5 bg-[var(--surface-color)] border border-[var(--border-color)] rounded-2xl shadow-xl flex flex-col gap-0.5 text-[var(--text-color)] font-sans normal-case tracking-normal"
               onClick={(e) => e.stopPropagation()}
             >
               <button

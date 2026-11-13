@@ -941,6 +941,96 @@ export function replaceMarkdownSection(
   return combined.replace(/\n{3,}/g, '\n\n').trim() + '\n';
 }
 
+function findSwapTargetSection(
+  sections: MarkdownSectionSlice[],
+  sectionIndex: number,
+  direction: 'up' | 'down'
+): MarkdownSectionSlice | null {
+  const current = sections.find((s) => s.index === sectionIndex);
+  if (!current) return null;
+
+  // Защищаем главный паспортный заголовок документа (первую секцию H1 в самом верху)
+  if (current.index === 0 && current.level === 1) return null;
+
+  if (direction === 'up') {
+    for (let i = sectionIndex - 1; i >= 0; i--) {
+      const candidate = sections[i];
+      if (candidate.index === 0 && candidate.level === 1) continue;
+      if (candidate.level === current.level && candidate.endLine === current.startLine) {
+        return candidate;
+      }
+      if (candidate.level < current.level) {
+        break;
+      }
+    }
+  } else {
+    for (let i = sectionIndex + 1; i < sections.length; i++) {
+      const candidate = sections[i];
+      if (candidate.level === current.level && current.endLine === candidate.startLine) {
+        return candidate;
+      }
+      if (candidate.level < current.level) {
+        break;
+      }
+    }
+  }
+
+  return null;
+}
+
+export function canMoveMarkdownSection(
+  sections: MarkdownSectionSlice[],
+  sectionIndex: number | 'all',
+  direction: 'up' | 'down'
+): boolean {
+  if (sectionIndex === 'all') return false;
+  return findSwapTargetSection(sections, sectionIndex, direction) !== null;
+}
+
+/**
+ * Перемещает выбранный раздел (вместе с его вложенными подразделами) на одну позицию вверх или вниз
+ * среди соседних разделов того же уровня.
+ */
+export function moveMarkdownSection(
+  fullMarkdown: string,
+  sectionIndex: number,
+  direction: 'up' | 'down'
+): { markdown: string; newIndex: number } | null {
+  const sections = parseMarkdownSections(fullMarkdown);
+  const current = sections.find((s) => s.index === sectionIndex);
+  const target = findSwapTargetSection(sections, sectionIndex, direction);
+  if (!current || !target) return null;
+
+  const first = direction === 'up' ? target : current;
+  const second = direction === 'up' ? current : target;
+
+  const lines = fullMarkdown.replace(/\r\n/g, '\n').split('\n');
+  const before = lines.slice(0, first.startLine);
+  const firstSlice = lines.slice(first.startLine, first.endLine).join('\n').trimEnd();
+  const secondSlice = lines.slice(second.startLine, second.endLine).join('\n').trimEnd();
+  const after = lines.slice(second.endLine);
+
+  const combined = [...before, secondSlice, '', firstSlice, '', ...after].join('\n');
+  const nextMarkdown = combined.replace(/\n{3,}/g, '\n\n').trim() + '\n';
+
+  const expectedStartLine =
+    direction === 'up'
+      ? first.startLine
+      : first.startLine + secondSlice.split('\n').length + 1;
+
+  const nextSections = parseMarkdownSections(nextMarkdown);
+  const moved =
+    nextSections.find(
+      (s) => s.level === current.level && s.title === current.title && Math.abs(s.startLine - expectedStartLine) <= 3
+    ) ||
+    nextSections.find((s) => s.level === current.level && s.title === current.title);
+
+  return {
+    markdown: nextMarkdown,
+    newIndex: moved ? moved.index : sectionIndex,
+  };
+}
+
 /**
  * Синхронизирует шапку Markdown-документа (# Страна, ### Город 1 → Город 2, **Даты**)
  * с полями Паспорта поездки из окна создания, чтобы карточка поездки и TripHero

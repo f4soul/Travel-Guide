@@ -14,7 +14,7 @@ import { ReassignSectionModal } from './ReassignSectionModal';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { ImageLightbox } from '../common/ImageLightbox';
 import { TravelerAvatar } from '../common/TravelerAvatar';
-import { noteMessageItem, popoverBottom } from '../../lib/motionPresets';
+import { composerTrayItem, noteMessageItem, popoverBottom, statusFlip } from '../../lib/motionPresets';
 import { auth } from '../../lib/firebase';
 import { resolveUserPhotoUrl } from '../../lib/authSync';
 import { sanitizeDisplayName } from '../../lib/nameGuard';
@@ -984,7 +984,7 @@ export const NotesPanel = () => {
                       key={note.id} 
                       layout="position"
                       {...noteMessageItem}
-                      className="flex gap-3 items-start w-full transform-gpu will-change-[transform,opacity]"
+                      className="flex gap-3 items-start w-full antialiased"
                     >
                       {/* Traveler Avatar (Google Photo or Unique Procedural SVG by UID) */}
                       <TravelerAvatar
@@ -1118,84 +1118,107 @@ export const NotesPanel = () => {
           <form 
             ref={composerFormRef}
             onSubmit={handleSubmit} 
-            className={`shrink-0 p-3 sm:p-4 pb-[calc(12px+env(safe-area-inset-bottom,0px))] sm:pb-[calc(16px+env(safe-area-inset-bottom,0px))] bg-[var(--bg-color)] border-t transition-[border-color] duration-200 flex flex-col gap-2.5 ${
+            className={`shrink-0 p-3 sm:p-4 pb-[calc(12px+env(safe-area-inset-bottom,0px))] sm:pb-[calc(16px+env(safe-area-inset-bottom,0px))] bg-[var(--bg-color)] border-t transition-[border-color] duration-200 flex flex-col ${
               isInputExpanded ? 'border-transparent' : 'border-[var(--border-color)]'
             }`}
           >
-            {/* Top row when editing */}
-            {editingId && (
-              <div className="flex justify-between items-center text-xs text-[var(--accent-color)] font-medium px-1 shrink-0">
-                <div className="flex items-center gap-1.5">
-                  <Pencil className="w-3.5 h-3.5" />
-                  <span>Редактирование заметки</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCancelEdit}
-                  className="underline hover:opacity-80 border-none bg-transparent cursor-pointer p-0 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-color)] transition-colors"
-                >
-                  Отмена
-                </button>
-              </div>
-            )}
-
-            {/* Attachments preview list */}
-            {(pendingAttachments.length > 0 || currentLocation) && (
-              <div className="flex flex-col gap-2 max-h-32 overflow-y-auto panel-content-scroll shrink-0">
-                {currentLocation && (
-                  <div className="flex items-center gap-2 p-[6px] bg-[var(--surface-color)] border border-[var(--accent-color)] rounded-lg">
-                    <div className="w-[36px] h-[36px] bg-[var(--accent-color)]/10 rounded-md flex items-center justify-center shrink-0">
-                      <MapPin className="w-4 h-4 text-[var(--accent-color)]" />
-                    </div>
-                    <div className="flex flex-col flex-1 min-w-0">
-                      <span className="text-xs text-[var(--text-color)] truncate font-medium" title={currentLocation.name || "Моя геопозиция"}>{currentLocation.name || "Моя геопозиция"}</span>
-                      <span className="text-[10px] text-[var(--text-muted)]">Прикреплено</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setCurrentLocation(null)}
-                      className="w-6 h-6 flex items-center justify-center text-[var(--text-muted)] hover:text-red-400 transition-colors border-none bg-transparent cursor-pointer shrink-0"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                )}
-                {pendingAttachments.map((att, idx) => (
-                  <div key={idx} className="flex items-center gap-2 p-[6px] bg-[var(--surface-color)] border border-[var(--border-color)] rounded-lg select-none">
-                    {att.previewUrl ? (
-                      <img 
-                        src={att.previewUrl} 
-                        alt="preview" 
-                        draggable={false}
-                        className="w-[36px] h-[36px] object-cover rounded-md shrink-0 pointer-events-none select-none"
-                        style={{ WebkitTouchCallout: 'none', userSelect: 'none' }}
-                      />
-                    ) : (
-                      <div className="w-[36px] h-[36px] bg-[var(--bg-color)] rounded-md flex items-center justify-center shrink-0">
-                        <Paperclip className="w-4 h-4 text-[var(--text-muted)]" />
+            {/* Верхний трей (плашка редактирования + вложения): плоский AnimatePresence без внешнего gap,
+                отступ pb-2 живёт ВНУТРИ каждого overflow-hidden блока — нулевой скачок при размонтировании */}
+            <div className="flex flex-col max-h-40 overflow-y-auto overflow-x-hidden panel-content-scroll shrink-0">
+              <AnimatePresence initial={false}>
+                {editingId && (
+                  <motion.div
+                    key="editing-note-banner"
+                    {...composerTrayItem}
+                    className="overflow-hidden shrink-0"
+                  >
+                    <div className="flex justify-between items-center text-xs text-[var(--accent-color)] font-medium px-1 pb-2">
+                      <div className="flex items-center gap-1.5">
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>Редактирование заметки</span>
                       </div>
-                    )}
-                    <div className="flex flex-col flex-1 min-w-0">
-                      <span className="text-xs text-[var(--text-color)] truncate">{att.file.name}</span>
-                      <span className="text-[10px] text-[var(--text-muted)]">
-                        {att.uploading ? 'Загрузка...' : 'Готово'}
-                      </span>
-                    </div>
-                    {att.uploading ? (
-                      <Loader2 className="w-4 h-4 animate-spin text-[var(--accent-color)] shrink-0 mx-1" />
-                    ) : (
                       <button
                         type="button"
-                        onClick={() => removePendingAttachment(idx)}
-                        className="w-6 h-6 flex items-center justify-center text-[var(--text-muted)] hover:text-red-400 transition-colors border-none bg-transparent cursor-pointer shrink-0"
+                        onClick={handleCancelEdit}
+                        className="underline hover:opacity-80 border-none bg-transparent cursor-pointer p-0 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-color)] transition-colors"
                       >
-                        <X className="w-4 h-4" />
+                        Отмена
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  </motion.div>
+                )}
+
+                {currentLocation && (
+                  <motion.div
+                    key="attached-gps-location"
+                    {...composerTrayItem}
+                    className="overflow-hidden shrink-0"
+                  >
+                    <div className="pb-2">
+                      <div className="flex items-center gap-2 p-[6px] bg-[var(--surface-color)] border border-[var(--accent-color)] rounded-lg">
+                        <div className="w-[36px] h-[36px] bg-[var(--accent-color)]/10 rounded-md flex items-center justify-center shrink-0">
+                          <MapPin className="w-4 h-4 text-[var(--accent-color)]" />
+                        </div>
+                        <div className="flex flex-col flex-1 min-w-0">
+                          <span className="text-xs text-[var(--text-color)] truncate font-medium" title={currentLocation.name || "Моя геопозиция"}>{currentLocation.name || "Моя геопозиция"}</span>
+                          <span className="text-[10px] text-[var(--text-muted)]">Прикреплено</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setCurrentLocation(null)}
+                          className="w-6 h-6 flex items-center justify-center text-[var(--text-muted)] hover:text-red-400 transition-colors border-none bg-transparent cursor-pointer shrink-0"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
+
+                {pendingAttachments.map((att, idx) => (
+                  <motion.div
+                    key={`${att.file.name}-${att.file.lastModified}-${idx}`}
+                    {...composerTrayItem}
+                    className="overflow-hidden shrink-0"
+                  >
+                    <div className="pb-2">
+                      <div className="flex items-center gap-2 p-[6px] bg-[var(--surface-color)] border border-[var(--border-color)] rounded-lg select-none">
+                        {att.previewUrl ? (
+                          <img 
+                            src={att.previewUrl} 
+                            alt="preview" 
+                            draggable={false}
+                            className="w-[36px] h-[36px] object-cover rounded-md shrink-0 pointer-events-none select-none"
+                            style={{ WebkitTouchCallout: 'none', userSelect: 'none' }}
+                          />
+                        ) : (
+                          <div className="w-[36px] h-[36px] bg-[var(--bg-color)] rounded-md flex items-center justify-center shrink-0">
+                            <Paperclip className="w-4 h-4 text-[var(--text-muted)]" />
+                          </div>
+                        )}
+                        <div className="flex flex-col flex-1 min-w-0">
+                          <span className="text-xs text-[var(--text-color)] truncate">{att.file.name}</span>
+                          <span className="text-[10px] text-[var(--text-muted)]">
+                            {att.uploading ? 'Загрузка...' : 'Готово'}
+                          </span>
+                        </div>
+                        {att.uploading ? (
+                          <Loader2 className="w-4 h-4 animate-spin text-[var(--accent-color)] shrink-0 mx-1" />
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => removePendingAttachment(idx)}
+                            className="w-6 h-6 flex items-center justify-center text-[var(--text-muted)] hover:text-red-400 transition-colors border-none bg-transparent cursor-pointer shrink-0"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </motion.div>
                 ))}
-              </div>
-            )}
+              </AnimatePresence>
+            </div>
 
             {/* Smoothly Expanding Composer Card with custom pill scrollbar below the Maximize/Minimize button */}
             <div
@@ -1327,17 +1350,23 @@ export const NotesPanel = () => {
                 );
               })()}
 
-              {isInputExpanded && inputText.length > 0 && (
-                <div className="shrink-0 px-3 pt-1 flex justify-end pointer-events-none select-none">
-                  <span className="text-[11px] font-medium text-[var(--text-muted)]/80 tabular-nums leading-none">
-                    {pluralizeRu(inputText.length, 'символ', 'символа', 'символов')}
-                  </span>
-                </div>
-              )}
+              <AnimatePresence initial={false}>
+                {isInputExpanded && inputText.length > 0 && (
+                  <motion.div
+                    key="composer-char-counter"
+                    {...statusFlip}
+                    className="shrink-0 px-3 pt-1 flex justify-end pointer-events-none select-none"
+                  >
+                    <span className="text-[11px] font-medium text-[var(--text-muted)]/80 tabular-nums leading-none">
+                      {pluralizeRu(inputText.length, 'символ', 'символа', 'символов')}
+                    </span>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
 
             {/* Bottom Actions Row */}
-            <div className="flex items-center justify-between gap-3 pt-0.5 shrink-0">
+            <div className="flex items-center justify-between gap-3 mt-2.5 pt-0.5 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"
