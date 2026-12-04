@@ -46,25 +46,8 @@ const db = initializeFirestore(app, {
 
 const auth = getAuth(app);
 
-// Optional App Check initialization (reCAPTCHA Enterprise)
-const recaptchaSiteKey = import.meta.env.VITE_RECAPTCHA_ENTERPRISE_SITE_KEY;
-if (typeof window !== 'undefined' && recaptchaSiteKey) {
-  import('firebase/app-check').then(({ initializeAppCheck, ReCaptchaEnterpriseProvider }) => {
-    try {
-      initializeAppCheck(app, {
-        provider: new ReCaptchaEnterpriseProvider(recaptchaSiteKey),
-        isTokenAutoRefreshEnabled: true
-      });
-      console.log('Firebase App Check initialized successfully');
-    } catch (err) {
-      console.warn('App Check initialization failed:', err);
-    }
-  }).catch((e) => {
-    console.warn('Error loading firebase/app-check:', e);
-  });
-}
-
 export {
+
   app,
   auth,
   db,
